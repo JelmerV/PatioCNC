@@ -47,7 +47,7 @@ impl Rig {
                 egui::CentralPanel::default()
                     .frame(egui::Frame::NONE)
                     .show(root, |ui| canvas(ui, &mut self.app));
-                crate::toolhost::dialog(root.ctx(), &mut self.app);
+                crate::toolhost::follow(root.ctx(), &mut self.app);
             },
         );
         // The shared overflow is painted as three dots, without a text glyph.
@@ -212,7 +212,7 @@ fn point_conversion_is_announced_before_editing_without_opening_a_menu() {
         assert!(r
             .labels
             .iter()
-            .any(|(s, p)| s.contains(tr("Polygon")) && p.y < before.top()));
+            .any(|(s, p)| s.contains(tr("Plain path")) && p.y < before.top()));
         assert!(r.label("Simplify within").is_none());
         assert_ne!(r.app.canvas.ghost.owner, "simplify");
     }

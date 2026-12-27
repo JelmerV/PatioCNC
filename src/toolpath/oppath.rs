@@ -518,16 +518,7 @@ impl PathBuilder {
     /// Stops the program after the operation with `pause`'s message (empty: the standard one); `None`: no pause.
     pub(super) fn pause(&mut self, pause: Option<&str>, k: usize, safe_z: f64) {
         if let Some(msg) = pause {
-            let msg: String = msg
-                .replace(['″', '"'], "in")
-                .replace(['(', ')'], "-")
-                .chars()
-                .filter(|c| c.is_ascii() && !c.is_ascii_control())
-                .collect::<String>()
-                .trim()
-                .chars()
-                .take(80)
-                .collect();
+            let msg: String = super::tool_label(msg).trim().chars().take(80).collect();
             // an operation that has cut nothing has nothing to lift out of, and before the first tool change no height may be used
             if !self.items.is_empty() {
                 self.rapid(None, None, Some(safe_z), MoveKind::Retract);

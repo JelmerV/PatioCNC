@@ -6,6 +6,7 @@
 //! without a G (`X23.000`), comments and the message of a stop left out.
 use crate::i18n::{tr, tr_f, tr_n};
 use crate::model::ProjectData;
+use crate::modes::XyZero;
 use crate::opkind::OpKind;
 use crate::toolpath::Output;
 use crate::Units;
@@ -41,16 +42,37 @@ fn runs(data: &ProjectData, o: &crate::model::Operation) -> bool {
     }
 }
 
+/// The zero in the program's stock comment ([`crate::toolpath::zero_text`]), which is always in English, in the language shown.
+/// `None` for the words of a post of its own.
+fn zero_told(comment: &str) -> Option<String> {
+    let (xy, z) = comment
+        .strip_prefix("XY0 = ")?
+        .split_once(" of stock, Z0 = ")?;
+    let corner = XyZero::ALL.into_iter().find(|c| c.words() == xy)?;
+    let z = match z {
+        "top surface" => tr("top surface").to_string(),
+        "stock bottom" => tr("stock bottom").to_string(),
+        _ => {
+            let height = z.strip_prefix("stock bottom + ")?;
+            tr_f("stock bottom + {height}", &[("height", &height)])
+        }
+    };
+    Some(tr_f(
+        "XY0 = {corner} of stock, Z0 = {z}",
+        &[("corner", &crate::setupsheet::zero_name(corner)), ("z", &z)],
+    ))
+}
+
 pub fn describe(data: &ProjectData, out: &Output, units: Units) -> Vec<Row> {
-    describe_until(data, out, units, &|| false).unwrap_or_default()
+    describe_until(data, out, [units; 2], &|| false).unwrap_or_default()
 }
 
 /// [`describe`] that gives up when `stop` says so (the generator's cancellation): `None` then. It reads the whole program, so it
-/// asks `stop` every few thousand lines.
+/// asks `stop` every few thousand lines. `gap`: the units of the room under an air cut.
 fn describe_until(
     data: &ProjectData,
     out: &Output,
-    units: Units,
+    [units, gap]: [Units; 2],
     stop: &dyn Fn() -> bool,
 ) -> Option<Vec<Row>> {
     let un = units.name();
@@ -63,7 +85,7 @@ fn describe_until(
         (out.comments == crate::post::CommentStyle::None)
             .then(|| crate::toolpath::zero_text(&data.stock, units))
     });
-    if let Some(z) = zero {
+    if let Some(z) = zero.map(|z| zero_told(&z).unwrap_or(z)) {
         // "in G54" only when the program selects it: a post without coordinate systems (Marlin, zero set with G92) writes none
         rows.push(row(
             tr("Zero"),
@@ -274,13 +296,15 @@ fn describe_until(
         .map(|(i, _)| (i + 1).to_string())
         .collect();
     if !air.is_empty() {
+        // rounded down: it is the least there is
+        let room = (crate::opsettings::AIR_GAP / gap.factor() * 100.0).floor() / 100.0;
         rows.push(row(
             tr("Air cut"),
             crate::i18n::tr_nf(
                 air.len() as u64,
-                "Operation {ops} runs lifted off the stock: its lowest move stays at least 2 mm above it, so nothing is cut.",
-                "Operations {ops} run lifted off the stock: their lowest moves stay at least 2 mm above it, so nothing is cut.",
-                &[("ops", &air.join(", "))],
+                "Operation {ops} runs lifted off the stock: its lowest move stays at least {gap} {un} above it, so nothing is cut.",
+                "Operations {ops} run lifted off the stock: their lowest moves stay at least {gap} {un} above it, so nothing is cut.",
+                &[("ops", &air.join(", ")), ("gap", &crate::toolpath::num(room)), ("un", &gap.name())],
             ),
             true,
         ));
@@ -337,8 +361,9 @@ fn describe_until(
 }
 
 /// Writes the summary at the top of the program as comments, so whoever opens the file at the machine reads what it will do. The rows
-/// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. Nothing else in the
-/// program changes (the comments are ignored by every sender and by the 3D replay).
+/// are the ones of the "What this will do" box, in plain ASCII without brackets and wrapped to short lines. A warning's label is in
+/// capitals: a mark such as `(!)` is not safe there, as GRBL ends a comment at the first `)` and holds the feed at a `!` even in a
+/// comment. Nothing else in the program changes (the comments are ignored by every sender and by the 3D replay).
 pub fn add_header(out: &mut Output, data: &ProjectData, units: Units) {
     add_header_until(out, data, units, &|| false);
 }
@@ -354,6 +379,8 @@ pub(crate) fn add_header_until(
         return true;
     }
     // always in English: the file may be read at a machine set to any language, and a G-code comment is plain ASCII
+    // (its line about an air cut gives the room under it in millimetres in every program, as it always has)
+    let units = [units, Units::Metric];
     let Some(rows) = crate::i18n::english(|| describe_until(data, out, units, stop)) else {
         return false;
     };
@@ -371,7 +398,7 @@ pub(crate) fn add_header_until(
                 format!(
                     "{}:",
                     if r.warn {
-                        format!("{} (!)", r.label)
+                        r.label.to_ascii_uppercase()
                     } else {
                         r.label.to_string()
                     }
@@ -542,6 +569,24 @@ mod tests {
         assert!(get(&r, "Before you start").unwrap().warn);
     }
 
+    /// Every zero a job can have is said word for word as the G-code has it, but through the words that are translated.
+    #[test]
+    fn every_zero_is_read_from_the_program() {
+        let mut st = crate::shapes::blank_project().data.stock;
+        st.zh = 2.5;
+        for corner in XyZero::ALL {
+            st.zr = corner.wire().into();
+            for zm in ["top", "h", "bottom"] {
+                st.zm = zm.into();
+                for units in [Units::Metric, Units::Imperial] {
+                    let text = crate::toolpath::zero_text(&st, units);
+                    assert_eq!(zero_told(&text), Some(text.clone()), "{text}");
+                }
+            }
+        }
+        assert_eq!(zero_told("XY0 = the middle of the vice"), None);
+    }
+
     #[test]
     fn a_tool_change_is_announced() {
         let p = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -597,6 +642,12 @@ mod tests {
         let r = describe(&f.data, &out, Units::Imperial);
         let air = get(&r, "Air cut").unwrap();
         assert!(air.warn && air.text.contains("Operation 1 runs"));
+        // never more than the 2 mm there are; the text of the program keeps its words
+        let mut text = out.clone();
+        add_header(&mut text, &f.data, Units::Imperial);
+        let head = text.lines[..20].join("\n");
+        assert!(head.contains(" 2 mm above it"), "{head}");
+        assert!(air.text.contains("at least 0.07 in above"), "{}", air.text);
         assert!(get(&r, "Cutting").unwrap().text.contains(" in of cutting"));
     }
 

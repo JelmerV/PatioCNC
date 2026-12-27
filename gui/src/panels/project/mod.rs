@@ -10,11 +10,13 @@ use patiocnc_core::opkind::{self, OpKind, Setting};
 use super::*;
 
 mod cards;
+mod drawn;
 mod gallery;
 mod imports;
 mod inspector;
 mod navigator;
 mod operations;
+pub use cards::show_setting;
 pub use navigator::show_objects;
 mod placement;
 
@@ -92,14 +94,18 @@ pub fn left_panel(ui: &mut Ui, app: &mut App) {
 
 /// Design's drawing warnings (`checks::drawing`), at the top of the left panel: what is wrong with the drawing, known without a
 /// toolpath.
-fn drawing_warnings_card(ui: &mut Ui, found: &[patiocnc_core::checks::Finding]) {
+fn drawing_warnings_card(
+    ui: &mut Ui,
+    d: &patiocnc_core::ProjectData,
+    found: &[patiocnc_core::checks::Finding],
+) {
     for f in found {
         let level = if f.kind.is_info() {
             crate::app::Level::Info
         } else {
             crate::app::Level::Warning
         };
-        crate::msg::line(ui, level, &f.msg).on_hover_text(tr(f.kind.title()));
+        crate::msg::line(ui, level, &f.told(d)).on_hover_text(tr(f.kind.title()));
     }
     ui.add_space(4.0);
 }
@@ -117,6 +123,10 @@ impl App {
     /// either the operation cards or those tabs without navigating away.
     pub(super) fn inspect_project(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
+        // an open tool comes first, in every step; which subject is under it stays as it is
+        if self.show_tool(ui) {
+            return true;
+        }
         let selected = !self.doc.selection().is_empty();
         if !selected && matches!(self.ui.inspector, Some((_, Subject::Shapes))) {
             self.ui.inspector = None;
@@ -175,10 +185,19 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         .into_iter()
         .flat_map(|out| &out.notes)
         .filter(|note| {
-            note.level == patiocnc_core::toolpath::NoteLevel::Info
-                && note.code != patiocnc_core::toolpath::NoteCode::NoShapes
+            use patiocnc_core::role::ToolRole;
+            use patiocnc_core::toolpath::{NoteCode, NoteLevel};
+            // what the card says itself: that nothing is picked, and what the machine makes of its first tool's feeds
+            let own = match note.code {
+                NoteCode::NoShapes => true,
+                NoteCode::CustomFeedsHeld => {
+                    note.ctx.as_ref().and_then(|c| c.role) != Some(ToolRole::Second)
+                }
+                _ => false,
+            };
+            note.level == NoteLevel::Info && !own
         })
-        .filter_map(|note| Some((note.op?, note.plain().to_owned())))
+        .filter_map(|note| Some((note.op?, crate::widgets::localize(ui, note.plain()))))
         .collect();
     let mut saved_preset = None;
     let mut preset_update: Option<patiocnc_core::model::Operation> = None;
@@ -195,7 +214,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         Default::default()
     };
     let (cuts, sheet) = (app.cuts(), app.active_sheet());
-    let job_failed = ops && app.job_failed();
     let mach_names: Vec<(String, String)> = app
         .libs
         .machines
@@ -257,7 +275,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
             } = app;
             let presets = prefs.operation_presets.clone();
             if let Some(found) = drawing_warnings.as_deref().filter(|f| !f.is_empty()) {
-                drawing_warnings_card(ui, found);
+                drawing_warnings_card(ui, doc.data(), found);
             }
             if job && crate::widgets::sidebar_header(ui, "machine", tr("Machine")) {
                 ui.horizontal(|ui| {
@@ -309,7 +327,6 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                         op_states: &op_states,
                         cuts: &cuts,
                         sheet,
-                        job_failed,
                         op_notes: &op_notes,
                         presets: &presets,
                         spd,

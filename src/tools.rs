@@ -10,11 +10,11 @@
 //!
 //! [`REGISTRY`] is an explicit ordered list (no runtime discovery); [`check_registry`] rejects duplicate ids, clashing
 //! shortcuts and malformed forms. The GUI's action list reads its labels, palette words and keys from the descriptors, and one
-//! host window (`gui/src/toolhost.rs`) draws every registered tool, so a new tool adds a module here and a registry entry, not
+//! host (`gui/src/toolhost.rs`) draws every registered tool in the inspector, so a new tool adds a module here and a registry entry, not
 //! fields to `App` or branches to the frame. Tools write the typed vocabulary of [`crate::settings`]; [`TypedTool`] turns a
 //! tool with typed parameters into the object-safe contract.
 pub use improve::{Improve, PlanSearch, StopFlag};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
@@ -27,7 +27,7 @@ use crate::selection::Selection;
 use crate::settings::{
     check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
 };
-use crate::shapes;
+use crate::shapes::keep::{Became, Succession};
 use crate::sheets::{self, SheetView};
 use crate::workflow::StepOf;
 
@@ -41,6 +41,7 @@ pub mod fit_joints;
 pub mod improve;
 pub mod nest;
 pub mod offset;
+pub mod to_curve;
 
 /// A tool's stable id: never translated, never reused.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -58,11 +59,11 @@ pub struct Chord {
 #[derive(Clone, Copy, Debug)]
 pub struct ToolDescriptor {
     pub id: ToolId,
-    /// Menu and palette label (a translation key, with "…" when it opens a window).
+    /// Menu and palette label (a translation key, with "…" when it asks for values).
     pub name: &'static str,
-    /// Window title and undo step label (a translation key).
+    /// Title and undo step label (a translation key).
     pub title: &'static str,
-    /// What the window's help button says (a translation key).
+    /// What its help mark says (a translation key).
     pub help: &'static str,
     /// What the Apply button says on hover while nothing is selected (a translation key).
     pub needs: &'static str,
@@ -75,10 +76,8 @@ pub struct ToolDescriptor {
     pub shortcut: Option<Chord>,
     /// The settings form, in screen order.
     pub fields: &'static [FieldSpec],
-    /// Whether the window stays open after a change ([`Finish::Repeat`]) or closes ([`Finish::Once`]).
+    /// Whether the tool stays open after a change ([`Finish::Repeat`]) or ends ([`Finish::Once`]).
     pub finish: Finish,
-    /// What the button that commits says (a translation key): "Apply", "OK", "Clean up"...
-    pub apply: &'static str,
     /// What the tool works on.
     pub scope: Scope,
     /// True when it works on the picked points while a shape's points are edited ([`ToolContext::points`]).
@@ -87,12 +86,12 @@ pub struct ToolDescriptor {
     pub button: Option<&'static str>,
 }
 
-/// The window's lifecycle after a commit.
+/// What a tool does once Apply has changed something. The buttons are the same for all: Apply and Close.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Finish {
-    /// Apply and Close: the window stays open, to go again.
+    /// It stays open, to go again.
     Repeat,
-    /// OK and Cancel: the window closes once the tool changed something (it stays open with the note when nothing changed).
+    /// It ends (it stays open with the note when nothing changed).
     Once,
 }
 
@@ -111,7 +110,7 @@ pub enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Points<'a> {
     pub shape: ObjectId,
-    /// Point indices of that shape.
+    /// Its nodes as Edit points shows them, a polyline's as the curve it can become (`LoopData::points_at_nodes`).
     pub picked: &'a BTreeSet<usize>,
 }
 
@@ -310,10 +309,10 @@ pub struct PlanKey {
 pub enum Unavailable {
     /// Nothing is selected.
     NoSelection,
-    /// The selection holds a linked result, or is locked: the reason is a translation key. The window opens and says it.
+    /// The selection holds a linked result, or is locked: the reason is a translation key. The tool opens and says it.
     Refused(&'static str),
     /// The selection lacks what the tool works on (two closed outlines, a corner...): the reason is a translation key. Like
-    /// [`Unavailable::NoSelection`], it keeps the window shut and greys out the action.
+    /// [`Unavailable::NoSelection`], it keeps the tool shut and greys out the action.
     Needs(&'static str),
 }
 
@@ -347,7 +346,7 @@ impl ToolError {
     }
 }
 
-/// How a note reads in the window: a warning tells what went wrong or was left out, an info what the tool does.
+/// How a note reads: a warning tells what went wrong or was left out, an info what the tool does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteLevel {
     Info,
@@ -388,8 +387,8 @@ impl ToolNote {
 pub enum PlanEdit {
     /// Shape `id` becomes `shape` (keeping its id and its place in the list).
     Replace { id: ObjectId, shape: LoopData },
-    /// Shape `id` goes, with its manual tabs.
-    Remove { id: ObjectId },
+    /// Shape `id` goes; `to` says what became of it.
+    Remove { id: ObjectId, to: Removed },
     /// `shape` is added at the end; its id is a local handle, made a fresh document id when the plan is applied. It was made from the
     /// shapes `from`, whose group it goes into (none: from the whole selection).
     Add {
@@ -420,6 +419,19 @@ pub enum PlanEdit {
         name: String,
         record: crate::model::Generated,
     },
+}
+
+/// What became of a shape a plan takes away: where its manual tabs and chosen start go (`shapes::keep`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Removed {
+    /// It was joined into this shape: the tabs go there.
+    Into(ObjectId),
+    /// It was the same outline as this shape, which stays as it is: the tabs go there if it is linked to their operation.
+    CopyOf(ObjectId),
+    /// New shapes were made of it, which do not take them over: they are lost.
+    Remade,
+    /// Nothing is left of it.
+    Gone,
 }
 
 /// How a plan's [`PlanEdit::Record`] names the `k`-th shape the plan adds (a reserved id, never saved).
@@ -486,7 +498,9 @@ impl ToolPlan {
             .iter()
             .any(|e| matches!(e, PlanEdit::Add { shape, .. } if !shape.is_native()));
         let removed = self.edits.iter().filter_map(|e| match e {
-            PlanEdit::Remove { id } if adds_polyline && !self.kept_native.contains(id) => Some(*id),
+            PlanEdit::Remove { id, .. } if adds_polyline && !self.kept_native.contains(id) => {
+                Some(*id)
+            }
             _ => None,
         });
         let mut ids = self.to_polyline.clone();
@@ -503,7 +517,7 @@ impl ToolPlan {
         Some(texts.join(" "))
     }
 
-    /// The warnings as one text: what a window says about a plan before it is applied (an info note tells what the tool did,
+    /// The warnings as one text: what the tool says about a plan before it is applied (an info note tells what the tool did,
     /// which is only true afterwards). `None` when there are none.
     pub fn warning(&self) -> Option<String> {
         let texts: Vec<&str> = self
@@ -566,7 +580,8 @@ impl ToolPlan {
     fn write(&self, d: &mut ProjectData) -> (Selection, lift::Made) {
         let mut from: Vec<&[ObjectId]> = vec![];
         let mut replaced: Vec<ObjectId> = vec![];
-        let mut removed: Vec<ObjectId> = vec![];
+        let mut became = Succession::default();
+        let mut removed: Vec<(ObjectId, Removed)> = vec![];
         let mut added: Vec<LoopData> = vec![];
         let mut texts: Vec<i64> = vec![];
         let mut moves: Vec<(Selection, f64, f64)> = vec![];
@@ -578,12 +593,11 @@ impl ToolPlan {
             match e {
                 PlanEdit::Replace { id, shape } => {
                     if let Some(slot) = d.loops.iter_mut().find(|l| l.id == *id) {
-                        *slot = shape.clone();
-                        slot.id = *id;
+                        became.replace(slot, shape.clone());
                         replaced.push(*id);
                     }
                 }
-                PlanEdit::Remove { id } => removed.push(*id),
+                PlanEdit::Remove { id, to } => removed.push((*id, *to)),
                 PlanEdit::Add { shape, from: f } => {
                     added.push(shape.clone());
                     from.push(f);
@@ -600,6 +614,16 @@ impl ToolPlan {
                 } => regroup = Some((members, name.clone(), r.clone())),
             }
         }
+        let gone: HashMap<ObjectId, Removed> = removed.into_iter().collect();
+        for l in d.loops.iter().filter(|l| gone.contains_key(&l.id)) {
+            let to = match gone[&l.id] {
+                Removed::Into(id) => Became::Into(id),
+                Removed::CopyOf(id) => Became::CopyOf(id),
+                Removed::Remade | Removed::Gone => Became::Gone,
+            };
+            became.say(l.clone(), to);
+        }
+        became.carry(d);
         if !moves.is_empty() {
             let changes = crate::commands::translate_each_changes(d, &moves);
             // moves of objects that exist are always valid; a refused batch leaves the copy as it was
@@ -608,10 +632,8 @@ impl ToolPlan {
             }
         }
         crate::commands::modify::place(d, &places);
-        if !removed.is_empty() {
-            let gone: std::collections::HashSet<ObjectId> = removed.iter().copied().collect();
-            d.loops.retain(|l| !gone.contains(&l.id));
-            shapes::tabs_drop(&mut d.ops, &removed);
+        if !gone.is_empty() {
+            d.loops.retain(|l| !gone.contains_key(&l.id));
         }
         crate::commands::drawing::unmake_texts(d, &texts);
         let start = d.loops.len();
@@ -871,6 +893,7 @@ pub static REGISTRY: &[&dyn ShapeTool] = &[
     &corners::CORNERS_TOOL,
     &offset::OFFSET,
     &clean::CLEAN,
+    &to_curve::TO_CURVE,
     &nest::NEST,
     &fingers::FINGERS,
     &fit_joints::FIT_JOINTS,

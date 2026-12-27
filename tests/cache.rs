@@ -75,18 +75,40 @@ fn load_rel(rel: &str) -> ProjectData {
         .data
 }
 
+// Show the first difference without dumping an entire program into the CI log.
+fn assert_sequence<T: PartialEq + std::fmt::Debug>(label: &str, kind: &str, a: &[T], b: &[T]) {
+    assert_eq!(a.len(), b.len(), "{label}: {kind} count differed");
+    for (index, (left, right)) in a.iter().zip(b).enumerate() {
+        assert_eq!(left, right, "{label}: {kind} at index {index} differed");
+    }
+}
+
 pub(crate) fn assert_outputs_identical(
     label: &str,
     a: &patiocnc_core::Output,
     b: &patiocnc_core::Output,
 ) {
-    assert_eq!(a.lines, b.lines, "{label}: G-code lines differed");
+    assert_sequence(label, "G-code line", &a.lines, &b.lines);
     assert_eq!(a.notes, b.notes, "{label}: notes differed");
-    assert_eq!(a.moves.len(), b.moves.len(), "{label}: move count differed");
+    assert_sequence(label, "source entry", &a.source, &b.source);
     assert_eq!(
-        a.tab_marks.len(),
-        b.tab_marks.len(),
-        "{label}: tab marks differed"
+        a.program.meta, b.program.meta,
+        "{label}: program metadata differed"
+    );
+    assert_sequence(label, "event", &a.program.events, &b.program.events);
+    assert_sequence(label, "move", &a.moves, &b.moves);
+    assert_sequence(label, "tab mark", &a.tab_marks, &b.tab_marks);
+    assert_eq!(a.numbered, b.numbered, "{label}: numbering differed");
+    assert_eq!(a.extension, b.extension, "{label}: file extension differed");
+    assert_eq!(
+        a.line_ending, b.line_ending,
+        "{label}: line ending differed"
+    );
+    assert_eq!(a.comments, b.comments, "{label}: comment style differed");
+    assert_eq!(
+        a.cut_time_min.to_bits(),
+        b.cut_time_min.to_bits(),
+        "{label}: cutting time differed"
     );
     assert_eq!(
         a.time_min.to_bits(),

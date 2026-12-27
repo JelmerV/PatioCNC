@@ -1,7 +1,7 @@
 //! Inlay pocket and inlay plug settings ([`InlaySettings`]): the flat end mill that clears the pocket's floor or cuts the plug
 //! out, and the room under the plug and its cut-out depth. Ported in Ext 7c.
 use super::{custom_feeds, OpEnv, OpTools};
-use crate::model::{OpParams, Tool};
+use crate::model::{Held, OpParams, Tool};
 use crate::opkind::OpKind;
 use serde::Serialize;
 
@@ -26,7 +26,7 @@ pub struct InlayMill {
     /// again.
     pub tool: Tool,
     /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held.
-    pub held: String,
+    pub held: Held,
     /// Its depth per pass: the operation's pass depth when positive, else the end mill's, mm.
     pub pass: f64,
 }
@@ -48,7 +48,7 @@ pub(super) fn resolve(p: &OpParams, vbit: &Tool, tools: &OpTools, env: &OpEnv) -
         mill: p.roles().second.id().and(tools.second.as_ref()).map(|t| {
             let (tool, held) = match &p.custom2 {
                 Some(cf) => custom_feeds(cf, t, &env.limits),
-                None => (t.clone(), String::new()),
+                None => (t.clone(), Held::default()),
             };
             InlayMill {
                 pass: p.pass_depth.filter(|v| *v > 0.0).unwrap_or(tool.pd),
@@ -107,7 +107,7 @@ mod tests {
             InlaySettings {
                 mill: Some(InlayMill {
                     tool: tool("flat"),
-                    held: String::new(),
+                    held: Held::default(),
                     pass: 1.5,
                 }),
                 vbit_pass: tool("vbit").pd,
@@ -156,7 +156,7 @@ mod tests {
         limited.limits.feed_max = Some(2500.0);
         let m = inlay_of(&p, Some(tool("flat")), &limited).mill.unwrap();
         assert_eq!(m.tool.feed, 2500.0);
-        assert!(m.held.contains("feed"), "{}", m.held);
+        assert!(m.held.what.contains("feed"), "{}", m.held.what);
         let tools = OpTools {
             main: Some(tool("vbit")),
             second: Some(tool("flat")),

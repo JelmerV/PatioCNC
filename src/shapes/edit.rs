@@ -1,5 +1,6 @@
 //! Shape transforms, corner rounding, point editing, simplification, offset, and boolean combine.
 
+use crate::curve::primitive::PrimitiveValue;
 use crate::ids::ObjectId;
 use crate::model::native::affine;
 use crate::selection::Selection;
@@ -7,6 +8,7 @@ use crate::selection::Selection;
 use crate::model::*;
 
 use super::construct::{new_point, rounded_rect};
+use super::drawn::{line_nodes, set_line_nodes};
 use super::ops::{as_copy, tab_anchor};
 use super::query::{bbox, bbox_many, fraction_at, point_at_fraction, points};
 use super::{to_i, S};
@@ -143,8 +145,14 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
     }
 }
 
-/// Change a rectangle's corner radius, keeping its bounding box.
+/// Change a rectangle's corner radius, keeping its size and place.
 pub fn set_corner_radius(l: &mut LoopData, r: f64) {
+    let p = l
+        .primitive()
+        .and_then(|p| p.with(PrimitiveValue::Radius(r.max(0.0))));
+    if p.is_some_and(|p| l.set_primitive(p).is_ok()) {
+        return;
+    }
     if l.rc.is_none() {
         return;
     }
@@ -294,15 +302,34 @@ fn dp_keep(pts: &[[f64; 2]], tol: f64, keep: &mut [bool]) {
 }
 
 /// Removes points that lie within `tol` mm of the line through their neighbours (Douglas-Peucker).
-/// Returns (points before, points after). A shape that changes becomes a plain polygon.
+/// Returns (points before, points after). A shape that changes becomes a plain polygon; a curve shape of straight lines alone stays
+/// one, and one with arcs or curves is left as it is.
 pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
-    let pts = points(l);
-    let n = pts.len();
-    if n <= min_points(l) {
+    let nodes = line_nodes(l);
+    let curve = l.native().map(|n| n.contour().node_count());
+    let pts = nodes.unwrap_or_else(|| points(l));
+    let n = curve.unwrap_or(pts.len());
+    if pts.len() != n || n <= min_points(l) {
         return (n, n);
     }
+    let kept = simplified(&pts, l.closed(), tol);
+    if kept.len() < min_points(l) || kept.len() == n {
+        return (n, n);
+    }
+    if curve.is_some() {
+        let done = set_line_nodes(l, &kept);
+        return (n, if done { kept.len() } else { n });
+    }
+    l.pts = kept.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect();
+    make_polygon(l);
+    (n, kept.len())
+}
+
+/// The points of a path that [`simplify`] keeps.
+fn simplified(pts: &[[f64; 2]], closed: bool, tol: f64) -> Vec<[f64; 2]> {
+    let n = pts.len();
     let mut keep = vec![false; n];
-    if l.closed() {
+    if closed {
         // split the ring at the point farthest from point 0 and simplify both halves
         let far = (1..n)
             .max_by(|&a, &b| {
@@ -328,20 +355,13 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
     } else {
         keep[0] = true;
         keep[n - 1] = true;
-        dp_keep(&pts, tol, &mut keep);
+        dp_keep(pts, tol, &mut keep);
     }
-    let kept: Vec<[f64; 2]> = pts
-        .iter()
+    pts.iter()
         .zip(&keep)
         .filter(|(_, &k)| k)
         .map(|(p, _)| *p)
-        .collect();
-    if kept.len() < min_points(l) || kept.len() == n {
-        return (n, n);
-    }
-    l.pts = kept.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect();
-    make_polygon(l);
-    (n, kept.len())
+        .collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

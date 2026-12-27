@@ -62,6 +62,33 @@ fn each_kind_is_found() {
     assert!(f[0].msg.contains("Operation 1"), "{}", f[0].msg);
 }
 
+/// A line of text counts as one thing, as in the list of objects, not as the outlines of its letters.
+#[test]
+fn a_text_counts_once() {
+    let mut d = project();
+    let spec: crate::model::TextSpec = serde_json::from_value(serde_json::json!({
+        "content": "WELCOME", "font": "Hack", "size": 10.0, "spacing": 0.0, "align": "Left",
+    }))
+    .unwrap();
+    d.groups.push(crate::model::ShapeGroup {
+        id: 9,
+        name: "WELCOME".into(),
+        locked: false,
+        text: Some(spec),
+        linked: None,
+        generated: None,
+    });
+    let letter = crate::model::LoopData {
+        grp: Some(9),
+        ops: vec![],
+        ..d.loops[0].clone()
+    };
+    d.loops.extend([letter.clone(), letter.clone(), letter]);
+    let found = drawing(&d);
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!((found[0].kind, found[0].count), (Kind::NoOperation, 1));
+}
+
 /// A relief and a photo cut a model or a picture: they have no shapes to miss (the app said there was nothing to cut).
 #[test]
 fn an_operation_that_cuts_a_model_is_not_reported_empty() {

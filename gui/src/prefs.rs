@@ -28,6 +28,7 @@ pub struct Settings {
     pub autosave_seconds: Option<u64>,
     pub rounded_rectangles: bool,
     pub rect_radius: Option<f64>,
+    pub navigation: crate::navigation::Mode,
     pub display_dpi: Option<f64>,
     pub split_vertical: bool,
     pub toolpath_opacity: Option<f32>,
@@ -153,14 +154,16 @@ pub fn take_notes() -> Vec<String> {
 }
 
 pub fn save(s: &Settings) {
-    if let Some(p) = path() {
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        if let Ok(j) = serde_json::to_string_pretty(s) {
-            let _ = patiocnc_core::persist::write_atomic(&p, j.as_bytes());
-        }
+    let _ = try_save(s);
+}
+
+pub(crate) fn try_save(s: &Settings) -> std::io::Result<()> {
+    let p = path().ok_or(std::io::ErrorKind::NotFound)?;
+    if let Some(d) = p.parent() {
+        std::fs::create_dir_all(d)?;
     }
+    let j = serde_json::to_string_pretty(s)?;
+    patiocnc_core::persist::write_atomic(&p, j.as_bytes())
 }
 
 /// Change one thing in the stored settings without touching the rest.

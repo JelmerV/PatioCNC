@@ -6,22 +6,35 @@ use patiocnc_core::commands::curves::{self, CurveCommandError};
 use patiocnc_core::commands::join::{self, JoinError};
 use patiocnc_core::commands::tools::CommitError;
 use patiocnc_core::commands::Outcome;
-use patiocnc_core::curve::{Contour, CurveError, SegType};
+use patiocnc_core::curve::{Contour, CurveError, Handle, NodeType, SegType};
 use patiocnc_core::i18n::{tr, tr_f, tr_nf};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::why;
+use std::rc::Rc;
 
 impl App {
-    /// The curve whose nodes are being edited, and its contour: the Edit points session on a native shape.
-    pub fn edited_curve(&self) -> Option<(ObjectId, &Contour)> {
+    /// The shape whose nodes are being edited, and its contour: the one a polyline becomes with the first edit, while it still is one
+    /// (`curves::shape_to_edit`, decision AD2). `None` for a shape that must stay a polyline: its points are edited.
+    pub fn edited_curve(&self) -> Option<(ObjectId, Rc<Contour>)> {
         let id = self.canvas.node_edit?;
-        curves::contour_of(&self.doc, id).map(|c| (id, c))
+        let l = self.doc.data().loops.iter().find(|l| l.id == id)?;
+        let mut memo = self.canvas.edited_contour.borrow_mut();
+        if let Some((_, c)) = memo.as_ref().filter(|(of, _)| of == l) {
+            return c.clone().map(|c| (id, c));
+        }
+        let c = l.lifted().ok();
+        let c = c.and_then(|l| Some(Rc::new(l.native()?.contour().clone())));
+        *memo = Some((l.clone(), c.clone()));
+        c.map(|c| (id, c))
     }
 
     /// What a curve command did: its value, or `None` with the reason said in the message bar (a refusal of the document,
     /// such as the point budget, is said by `report_refusal`).
-    fn curve_command<T>(&mut self, r: Result<Outcome<T>, CurveCommandError>) -> Option<T> {
+    pub(crate) fn curve_command<T>(
+        &mut self,
+        r: Result<Outcome<T>, CurveCommandError>,
+    ) -> Option<T> {
         match r {
             Ok(o) => self.command(Ok(o)),
             Err(CurveCommandError::Edit(e)) => self.command::<T>(Err(e)),
@@ -55,7 +68,7 @@ impl App {
         let Some((id, c)) = self.edited_curve() else {
             return false;
         };
-        match edit(c) {
+        match edit(&c) {
             Ok(n) => self.set_curve(id, n, false),
             Err(e) => {
                 self.say_curve_refusal(&e);
@@ -121,9 +134,6 @@ impl App {
         let r = curves::set_seg_kinds(&mut self.doc, id, &sel, kind);
         if let Some(k) = self.curve_command(r) {
             self.canvas.node_sel = sel.iter().filter_map(|&n| k.remap.node(n)).collect();
-            self.canvas.node_corners = (self.canvas.node_corners.iter())
-                .filter_map(|&n| k.remap.node(n))
-                .collect();
             if k.arc_err.is_some() {
                 let tol = curves::arc_to_cubic_tolerance(self.doc.data());
                 self.say(
@@ -153,13 +163,29 @@ impl App {
         fmt_fine_len(self.ui.disp_in, mm)
     }
 
+    /// The selected nodes of the curve being edited stay on the points they were on after a step that is no edit of its nodes. `was` is
+    /// the curve before it, and `place` where a place of it is now.
+    pub(crate) fn follow_nodes(
+        &mut self,
+        was: Option<(ObjectId, Rc<Contour>)>,
+        place: impl Fn([f64; 2]) -> [f64; 2],
+    ) {
+        let (Some((id, was)), Some((now_id, now))) = (was, self.edited_curve()) else {
+            return;
+        };
+        if id == now_id && was != now {
+            let sel = &self.canvas.node_sel;
+            self.canvas.node_sel = patiocnc_core::shapes::nodes_after(&was, &now, sel, &place);
+        }
+    }
+
     /// Reverses the curves in the selection; the selected nodes of the edited curve stay on the same points (only when that
     /// curve is in the selection: otherwise it is not reversed and its nodes keep their numbers).
     pub fn reverse_selected_curves(&mut self) {
         let sel = self.doc.selection().clone();
         let remap = self
             .edited_curve()
-            .filter(|(id, _)| sel.contains(id))
+            .filter(|(id, _)| sel.contains(id) && curves::contour_of(&self.doc, *id).is_some())
             .map(|(_, c)| c.reversed().1);
         let r = curves::reverse_curves(&mut self.doc, &sel);
         if self.curve_command(r).is_some() {
@@ -170,58 +196,90 @@ impl App {
                     .iter()
                     .filter_map(|&k| m.node(k))
                     .collect();
-                self.canvas.node_corners = (self.canvas.node_corners.iter())
-                    .filter_map(|&k| m.node(k))
-                    .collect();
             }
         }
     }
 
-    /// Why Make smooth cannot run now (`why::curve_make_smooth`).
-    pub fn curve_smooth_why(&self) -> Option<String> {
+    /// Why the selected nodes cannot be given the type `t` now (`why::curve_node_type`).
+    pub fn curve_type_why(&self, t: NodeType) -> Option<String> {
         let c = self.edited_curve().map(|(_, c)| c);
-        let (sel, released) = (&self.canvas.node_sel, &self.canvas.node_corners);
-        why::curve_make_smooth(self.doc.data(), self.canvas.node_edit, c, sel, released)
+        let sel = &self.canvas.node_sel;
+        why::curve_node_type(self.doc.data(), self.canvas.node_edit, c.as_deref(), sel, t)
             .map(|k| tr(k).into())
     }
 
-    /// Why Make corner cannot run now (`why::curve_make_corner`).
-    pub fn curve_corner_why(&self) -> Option<String> {
-        let c = self.edited_curve().map(|(_, c)| c);
-        let (sel, released) = (&self.canvas.node_sel, &self.canvas.node_corners);
-        why::curve_make_corner(self.doc.data(), self.canvas.node_edit, c, sel, released)
-            .map(|k| tr(k).into())
-    }
-
-    /// Make smooth: the selected nodes that can be get their handles aligned (`curves::make_smooth`, one step), and
-    /// a node released by Make corner turns its handles together again. Nodes it is not defined for are left as they are.
-    pub fn make_curve_smooth(&mut self) {
+    /// Gives the selected nodes the type `t`, as one step. The ones that cannot take it stay as they were: the message bar says which
+    /// and why, and the drawing marks them.
+    pub fn set_curve_type(&mut self, t: NodeType) {
         let Some((id, _)) = self.edited_curve() else {
             return;
         };
         let sel = self.canvas.node_sel.clone();
-        let r = curves::make_smooth(&mut self.doc, id, &sel);
-        if self.curve_command(r).is_some() {
-            self.canvas.node_corners.retain(|n| !sel.contains(n));
-        }
-    }
-
-    /// Make corner: the selected smooth nodes are released, so the next drag of one of their handles moves it alone. Nothing
-    /// moves now; the nodes show as corners and the message bar says what comes next.
-    pub fn make_curve_corner(&mut self) {
-        let Some((_, c)) = self.edited_curve() else {
+        let r = curves::set_node_types(&mut self.doc, id, &sel, t);
+        let Some(r) = self.curve_command(r).filter(|r| !r.refused.is_empty()) else {
             return;
         };
-        let smooth: Vec<usize> = (self.canvas.node_sel.iter())
-            .copied()
-            .filter(|&n| c.is_smooth(n))
-            .collect();
-        self.canvas.node_corners.extend(smooth);
-        self.say(
-            Level::Info,
-            tr("Drag a handle of the node: it now moves alone, and the node becomes a corner.")
-                .into(),
-        );
+        let n = r.set as u64;
+        let mut said = vec![match t {
+            NodeType::Corner => tr_nf(
+                n,
+                "{n} node is a corner now.",
+                "{n} nodes are corners now.",
+                &[],
+            ),
+            NodeType::Smooth => tr_nf(
+                n,
+                "{n} node is smooth now.",
+                "{n} nodes are smooth now.",
+                &[],
+            ),
+            NodeType::Symmetric => tr_nf(
+                n,
+                "{n} node is symmetric now.",
+                "{n} nodes are symmetric now.",
+                &[],
+            ),
+        }];
+        // the nodes with the same reason together, each reason once
+        let mut by_why: Vec<(&str, Vec<usize>)> = vec![];
+        for (n, e) in &r.refused {
+            let why = tr(why::curve_edit(e));
+            match by_why.iter_mut().find(|(w, _)| *w == why) {
+                Some((_, nodes)) => nodes.push(n + 1),
+                None => by_why.push((why, vec![n + 1])),
+            }
+        }
+        for (why, nodes) in by_why {
+            const NAMED: usize = 5;
+            let mut names: Vec<String> = nodes.iter().take(NAMED).map(usize::to_string).collect();
+            if nodes.len() > NAMED {
+                names.push("\u{2026}".into());
+            }
+            said.push(tr_nf(
+                nodes.len() as u64,
+                "Node {nodes} stayed as it was: {why}.",
+                "Nodes {nodes} stayed as they were: {why}.",
+                &[("nodes", &names.join(", ")), ("why", &why)],
+            ));
+        }
+        self.say(Level::Info, said.join(" "));
+        let refused = r.refused.iter().map(|(n, _)| *n).collect();
+        self.canvas.refused_nodes = self.edited_curve().map(|(_, c)| (c, sel, refused));
+    }
+
+    /// Handle `h` of the segment `seg` of the curve being edited takes the typed length (mm) or angle (degrees), a frame of
+    /// one step, as a drag; the node does with it what its type says. A value the curve cannot take is refused and the
+    /// reason said.
+    pub fn type_handle(&mut self, seg: usize, h: Handle, length: Option<f64>, angle: Option<f64>) {
+        let Some((id, c)) = self.edited_curve() else {
+            return;
+        };
+        match c.with_handle_polar(seg, h, length, angle) {
+            Ok(m) => {
+                self.set_curve(id, m, true);
+            }
+            Err(e) => self.say_curve_refusal(&e),
+        }
     }
 
     /// The shape Open or close curve works on, as a selection for `why`: the curve whose nodes are being edited (the
@@ -244,7 +302,8 @@ impl App {
         let Some(id) = self.open_close_target().iter().next().copied() else {
             return;
         };
-        let Some(c) = curves::contour_of(&self.doc, id) else {
+        let l = curves::shape_to_edit(&self.doc, id).ok();
+        let Some(c) = l.as_ref().and_then(|l| Some(l.native()?.contour())) else {
             return;
         };
         match c.with_closed(!c.closed) {
@@ -252,6 +311,21 @@ impl App {
                 self.set_curve(id, n, false);
             }
             Err(e) => self.say_curve_refusal(&e),
+        }
+    }
+
+    /// Convert to path: the selected shapes keep their outline and lose the values they were drawn with.
+    pub fn selected_shapes_to_paths(&mut self) {
+        let sel = self.doc.selection().clone();
+        let r = curves::convert_to_paths(&mut self.doc, &sel);
+        if let Some(n) = self.curve_command(r) {
+            let m = tr_nf(
+                n as u64,
+                "{n} shape is a plain path now: its outline is the same.",
+                "{n} shapes are plain paths now: their outlines are the same.",
+                &[],
+            );
+            self.say(Level::Info, m);
         }
     }
 

@@ -18,19 +18,11 @@ pub(super) fn paint(f: &OverlayFrame) {
     let stale = prep.stale.as_ref();
     let opacity = app.ui.prefs.toolpath_opacity.unwrap_or(0.4).clamp(0.1, 1.0);
     let fade = opacity;
-    // the operations of the toolpath by id, as they were when it was made (the list may have changed since)
-    let made_ops = app
-        .tp
-        .state
-        .out_from
-        .as_ref()
-        .map_or(&app.doc.data().ops, |d| &d.ops);
+    let made_ops = app.tp.made_ops(app.doc.data());
+    let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
     if let Some(o) = &app.tp.state.output {
         // a pen draws a line as wide as the pen, in its ink colour when it has one: so the 2D view shows what the paper will get
-        let pens: Vec<Option<(f64, Option<Color32>)>> = app
-            .doc
-            .data()
-            .ops
+        let pens: Vec<Option<(f64, Option<Color32>)>> = made_ops
             .iter()
             .map(|op| {
                 if op.p.kind != patiocnc_core::opkind::OpKind::Draw {
@@ -55,7 +47,6 @@ pub(super) fn paint(f: &OverlayFrame) {
             .len()
             .max(pens.len())
             .max((moves.map(|m| m.op + 1)).max().unwrap_or(0));
-        let stale_stroke = Stroke::new(1.0_f32, th.rapid().gamma_multiply(0.45 * opacity.max(0.6)));
         let mut op_styles: Vec<OpStyle> = Vec::with_capacity(n_ops);
         for op in 0..n_ops {
             let op_fade = if app
@@ -87,19 +78,13 @@ pub(super) fn paint(f: &OverlayFrame) {
                 op_styles.push((cut, rapid, None));
             }
         }
-        // each sheet's toolpath, in the sheet's own coordinates: drawn where that sheet lies now, because a sheet moves with everything
-        // on it. One of a sheet that is gone is not drawn
-        let made = (app.tp.state.out_from.as_deref()).map_or(vec![], patiocnc_core::sheets::all);
-        let now = patiocnc_core::sheets::all(app.doc.data());
-        let corner = |sheet: usize| {
-            let id = made.get(sheet)?.id;
-            now.iter().find(|s| s.id == id).map(|s| [s.x, s.y])
-        };
+        // each sheet's toolpath, in the sheet's own coordinates
+        let places = app.part_places();
         let first = app.tp.state.first.as_ref().map_or(0, |p| p.index);
         let mut parts = vec![(first, o)];
         parts.extend(others.iter().map(|p| (p.index, &p.output)));
-        for (k, (sheet, out)) in parts.into_iter().enumerate() {
-            let Some(at) = corner(sheet) else { continue };
+        for (k, ((sheet, out), at)) in parts.into_iter().zip(places).enumerate() {
+            let Some(at) = at else { continue };
             let mut op_styles = op_styles.clone();
             for (op, style) in op_styles.iter_mut().enumerate() {
                 if stale.is_some_and(|s| s.has(sheet, op)) {

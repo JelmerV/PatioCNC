@@ -489,16 +489,15 @@ pub(crate) fn holding(d: &ProjectData, f: impl Fn(&LoopData) -> bool) -> HashSet
 /// The inlay operations that cannot be cut because their shapes are repeated: an Inlay pocket or plug on a shape of a Part with
 /// more than one instance that is cut, or on an original of a live array with more than one cell (a shape, or an instance that places
 /// it at any depth). A plug is made for one placement
-/// of the pocket, so the copies must be made shapes of their own first. One note per operation, naming it and the Part or array.
-pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
+/// of the pocket, so the copies must be made shapes of their own first. One sentence per operation, naming it and the Part or array,
+/// with its place in `ops`.
+pub fn inlay_conflicts(d: &ProjectData) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     let cut = cut_counts(d);
     let times = |p: &PartDef| cut.get(&p.id).copied().unwrap_or(0);
     let repeated: Vec<_> = d.arrays.iter().map(|g| (g, repeated_by(d, g))).collect();
-    for o in d
-        .ops
-        .iter()
-        .filter(|o| matches!(o.p.kind, OpKind::Inlay | OpKind::Plug))
+    for (k, o) in
+        (d.ops.iter().enumerate()).filter(|(_, o)| matches!(o.p.kind, OpKind::Inlay | OpKind::Plug))
     {
         let op = crate::objects::operation_name(o);
         if let Some(p) = d
@@ -508,12 +507,12 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
         {
             let plug = |g: &ShapeGroup| matches!(&g.linked, Some(shapes::linked::Feature::InlayPlug { pocket, plug, .. }) if o.id == *pocket || o.id == *plug);
             if p.groups.iter().any(plug) {
-                out.push(tr_f("{op}: linked inlay in group '{part}', which is cut {n} times, but its plug follows one pocket: delete the other copies or set them not to be cut.",
-                    &[("op", &op), ("part", &p.name), ("n", &times(p))]));
+                out.push((k, tr_f("{op}: linked inlay in group '{part}', which is cut {n} times, but its plug follows one pocket: delete the other copies or set them not to be cut.",
+                    &[("op", &op), ("part", &p.name), ("n", &times(p))])));
                 continue;
             }
-            out.push(tr_f("{op}: inlay in group '{part}', which is there {n} times, but its plug follows one pocket: ungroup the copies first.",
-                &[("op", &op), ("part", &p.name), ("n", &times(p))]));
+            out.push((k, tr_f("{op}: inlay in group '{part}', which is there {n} times, but its plug follows one pocket: ungroup the copies first.",
+                &[("op", &op), ("part", &p.name), ("n", &times(p))])));
             continue;
         }
         let arrays: BTreeSet<i64> = d
@@ -530,7 +529,7 @@ pub fn inlay_conflicts(d: &ProjectData) -> Vec<String> {
             .iter()
             .find(|(g, parts)| g.cell_count() > 1 && (arrays.contains(&g.id) || in_parts(parts)))
         {
-            out.push(tr_f("{op}: inlay on a live array ({n} copies): flatten the array first (Array → Flatten).", &[("op", &op), ("n", &g.cell_count())]));
+            out.push((k, tr_f("{op}: inlay on a live array ({n} copies): flatten the array first (Array → Flatten).", &[("op", &op), ("n", &g.cell_count())])));
         }
     }
     out
@@ -804,6 +803,9 @@ pub(crate) fn write_back(
     for g in groups.iter_mut() {
         let own = opened.groups.iter().position(|was| was.id == g.id);
         let own = own.map(|k| (&opened.groups[k], k));
+        if shapes::numbers::relisted(g, &d.parts[k].loops, &loops) {
+            continue;
+        }
         if own.is_some_and(|(was, _)| sub.groups.iter().any(|now| now == was)) {
             if let Some((_, at)) = own {
                 g.clone_from(&d.parts[k].groups[at]);

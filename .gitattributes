@@ -8,3 +8,7 @@ tests/golden/** -text -diff
 tests/fixtures/tx35-phase4a/*.nc -text
 # Reference exports of the TX-35 Bore check are CRLF, as the post writes them: never convert them.
 examples/machines/tx35/bore-check/*.nc -text
+
+# G-code fixtures, snapshots and exports (.nc) are misdetected as nesC by GitHub Linguist:
+# highlight them as G-code and exclude them from repository language statistics.
+*.nc linguist-language=G-code linguist-detectable=false

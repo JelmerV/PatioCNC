@@ -98,7 +98,7 @@ impl Strategy for Draw {
                 notes.push(
                     Note::of_op(
                         k,
-                        tr_f("{pre}there are no closed shapes to fill.", &[("pre", &pre)]),
+                        tr_f("⚠ {pre}no lines fill its shapes: only closed shapes can be filled. Close them, or turn the filling off.", &[("pre", &pre)]),
                     )
                     .code(NoteCode::DrawNoClosedShapes)
                     .setting(Setting::Hatch),
@@ -126,9 +126,15 @@ impl Strategy for Draw {
         }
         if strokes.is_empty() {
             notes.push(
-                Note::of_op(k, tr_f("{pre}nothing to draw.", &[("pre", &pre)]))
-                    .code(NoteCode::DrawNothing)
-                    .setting(Setting::Shapes),
+                Note::of_op(
+                    k,
+                    tr_f(
+                        "⚠ {pre}nothing is drawn: its shapes hold no line to follow.",
+                        &[("pre", &pre)],
+                    ),
+                )
+                .code(NoteCode::DrawNothing)
+                .setting(Setting::Shapes),
             );
         }
         let stroke_bytes: usize = strokes

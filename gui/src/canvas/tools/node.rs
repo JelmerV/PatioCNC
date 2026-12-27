@@ -1,17 +1,18 @@
 //! Edit points. The tool: a click on a shape starts editing its points. The session (started by the tool, a double click in
 //! Select or the Edit points context row): drag a point (the selected points follow), drag a box to select points, click an edge to
 //! add a point, click another shape to edit that one; Delete removes the selected points, the arrows move them, a tool's key
-//! leaves for that tool, and Esc drops the point selection, then ends the session. On a native curve shape the session edits
-//! its nodes and handles instead (`curve_nodes`).
+//! leaves for that tool, and Esc drops the point selection, then ends the session. On a curve shape, and on a polyline that can become
+//! one, the session edits its nodes and handles instead (`curve_nodes`): the points here are those of a polyline that must stay one,
+//! because its fillet or finger joint can still be changed.
 use super::curve_nodes;
 use super::{CanvasEvent, CanvasKey, Hooks, Session, ToolFrame};
 use crate::app::{App, Mode, NodeDrag};
 use crate::canvas::nodes::{node_at, set_mode};
 use crate::canvas::snap;
 use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use patiocnc_core::commands::drawing;
 use patiocnc_core::i18n::tr;
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 
 /// The Edit points tool, before a shape is picked.
@@ -49,14 +50,20 @@ pub(super) const SESSION: Session = Session {
         cancel,
         preview: |_, _, _, _, _| None,
         paint,
-        hint: |app| match app.canvas.node_drag {
-            NodeDrag::Move { .. } | NodeDrag::Curve { .. } | NodeDrag::CurveHandle { .. } => {
+        hint: |app| {
+            match app.canvas.node_drag {
+            NodeDrag::Move { .. } | NodeDrag::Curve { .. } | NodeDrag::CurveBend { .. } => {
                 tr("Shift: only horizontal, vertical or 45° \u{b7} Alt or Ctrl: no snapping")
             }
+            NodeDrag::CurveHandle { .. } => tr(
+                "Alt: this handle alone \u{b7} Shift: only horizontal, vertical or 45° \u{b7} Ctrl: no snapping",
+            ),
+            NodeDrag::CurvePull { .. } => tr("Alt or Ctrl: no snapping"),
             _ if app.edited_curve().is_some() => tr(
-                "Drag a node or a handle \u{b7} click a segment to add a node \u{b7} Del removes",
+                "Drag a node, handle or segment \u{b7} click a segment to add a node \u{b7} Del removes",
             ),
             _ => tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes"),
+        }
         },
     },
 };
@@ -76,14 +83,7 @@ fn edited(app: &App) -> Option<(ObjectId, Vec<[f64; 2]>)> {
 fn begin(app: &mut App) {
     if let Some((_, c)) = app.edited_curve() {
         let n = c.node_count();
-        // a released node that is not smooth any more (its handle was dragged alone, or an undo) is a corner: let go
-        let smooth: std::collections::BTreeSet<usize> =
-            (0..n).filter(|&k| c.is_smooth(k)).collect();
         app.canvas.node_sel.retain(|&i| i < n);
-        // (not during a handle drag, so that Esc gives back a released node as it was)
-        if !matches!(app.canvas.node_drag, NodeDrag::CurveHandle { .. }) {
-            app.canvas.node_corners.retain(|k| smooth.contains(k));
-        }
         return;
     }
     match edited(app) {
@@ -94,8 +94,7 @@ fn begin(app: &mut App) {
 
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
     if let Some((id, c)) = app.edited_curve() {
-        let c = c.clone();
-        return curve_nodes::event(app, f, e, id, c);
+        return curve_nodes::event(app, f, e, id, (*c).clone());
     }
     let Some((id, pts)) = edited(app) else { return };
     let shift = f.keys.shift;
@@ -143,8 +142,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
             let step = [desired[0] - applied[0], desired[1] - applied[1]];
             if step[0].abs() > 1e-9 || step[1].abs() > 1e-9 {
                 let nodes = app.canvas.node_sel.clone();
-                let ids = Selection::from([id]);
-                let r = patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, true, |l| {
+                let r = drawing::edit_points(&mut app.doc, id, true, |l| {
                     shapes::move_points(l, &nodes, step[0], step[1]);
                 });
                 app.command(r);
@@ -191,11 +189,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
                 return;
             };
             if let Some(k) = shapes::insert_point(&mut l, w, f.tol) {
-                let ids = Selection::from([id]);
-                let r =
-                    patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |s| {
-                        *s = l.clone()
-                    });
+                let r = drawing::edit_points(&mut app.doc, id, false, |s| *s = l);
                 app.command(r);
                 app.canvas.node_sel.clear();
                 app.canvas.node_sel.insert(k);
@@ -220,11 +214,7 @@ fn key(app: &mut App, k: CanvasKey) {
                 return;
             };
             if shapes::delete_points(&mut probe, &app.canvas.node_sel) {
-                let ids = Selection::from([id]);
-                let r =
-                    patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |l| {
-                        *l = probe.clone()
-                    });
+                let r = drawing::edit_points(&mut app.doc, id, false, |l| *l = probe);
                 app.command(r);
                 app.canvas.node_sel.clear();
             }
@@ -232,8 +222,7 @@ fn key(app: &mut App, k: CanvasKey) {
         CanvasKey::Arrows { x, y, shift } if !app.canvas.node_sel.is_empty() => {
             let [dx, dy] = crate::canvas::arrow_step(app, x, y, shift);
             let nodes = app.canvas.node_sel.clone();
-            let ids = Selection::from([id]);
-            let r = patiocnc_core::commands::edit_shapes(&mut app.doc, None, &ids, false, |l| {
+            let r = drawing::edit_points(&mut app.doc, id, false, |l| {
                 shapes::move_points(l, &nodes, dx, dy)
             });
             app.command(r);
@@ -247,9 +236,6 @@ fn cancel(app: &mut App) -> bool {
     if edited(app).is_none() {
         return false;
     }
-    if curve_nodes::cancel_drag(app) {
-        return true;
-    }
     if app.canvas.node_sel.is_empty() {
         app.canvas.leave_node_edit();
     } else {
@@ -261,12 +247,16 @@ fn cancel(app: &mut App) -> bool {
 /// A point dragged: the closed hand. Otherwise over a point: the open hand; over an edge, where a click adds a point: the cross.
 fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
     if let Some((_, c)) = app.edited_curve() {
-        return curve_nodes::cursor(app, f, c);
+        return curve_nodes::cursor(app, f, &c);
     }
     let (id, pts) = edited(app)?;
     match app.canvas.node_drag {
         NodeDrag::Move { .. } => f.pointer.map(|_| egui::CursorIcon::Grabbing),
-        NodeDrag::Box { .. } | NodeDrag::Curve { .. } | NodeDrag::CurveHandle { .. } => None,
+        NodeDrag::Box { .. }
+        | NodeDrag::Curve { .. }
+        | NodeDrag::CurveHandle { .. }
+        | NodeDrag::CurvePull { .. }
+        | NodeDrag::CurveBend { .. } => None,
         NodeDrag::None => {
             let w = f.hover?;
             if node_at(app, &pts, w).is_some() {
@@ -283,7 +273,7 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
 /// point.
 fn paint(app: &App, painter: &egui::Painter, f: &ToolFrame, _: Option<[f64; 2]>) {
     if let Some((_, c)) = app.edited_curve() {
-        return curve_nodes::paint(app, painter, f, c);
+        return curve_nodes::paint(app, painter, f, &c);
     }
     let Some(node_shape) = app
         .canvas

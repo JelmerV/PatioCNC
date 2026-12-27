@@ -3,10 +3,10 @@ use super::super::oppath::{Cancel, GenError, MoveKind, PathBuilder};
 use super::super::order::{visit_order, Place};
 use super::super::ToolGeo;
 use super::{
-    no_toolpath_note, op_header_comment, open_skipped_note, prepare_cut, OpInput, Planned,
-    PrepInput, PreparedState, ResolvedTools, TypedStrategy,
+    no_toolpath_note, op_header_comment, open_skipped_note, prepare_cut, tool_width, OpInput,
+    Planned, PrepInput, PreparedState, ResolvedTools, TypedStrategy,
 };
-use crate::i18n::tr_f;
+use crate::i18n::tr_nf;
 use crate::model::Tool;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonSettings, DrillSettings, ResolvedOp};
@@ -62,16 +62,15 @@ impl TypedStrategy for Drill {
             // a native circle is drilled at its centre as drawn, any other shape at the centre of its box
             let circle = l.circle();
             holes.push(circle.map_or([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], |(c, _)| c));
-            if (b[2] - b[0]).max(b[3] - b[1]) > setup.tool.dia * 1.1 + 1e-6 {
-                wide += 1;
-            }
             if circle.is_none() && !l.is_circle() && !l.is_point() {
                 odd += 1;
+            } else if (b[2] - b[0]).max(b[3] - b[1]) > setup.tool.dia * 1.1 + 1e-6 {
+                wide += 1;
             }
         }
         if wide > 0 {
             notes.push(
-                Note::of_op(k, tr_f("{pre}{n} hole(s) are wider than the tool, so they will come out the tool's size (use Bore to cut them to size).", &[("pre", &pre), ("n", &wide)]))
+                Note::of_op(k, tr_nf(wide as u64, "⚠ {pre}{n} hole is wider than the {v} {un} tool and comes out at the tool's size. Use Bore to cut it to size.", "⚠ {pre}{n} holes are wider than the {v} {un} tool and come out at the tool's size. Use Bore to cut them to size.", &[("pre", &pre), ("v", &tool_width(&setup.tool, input.units)), ("un", &input.units.name())]))
                     .code(NoteCode::DrillHoleWider)
                     .setting(Setting::Tool)
                     .tool(ToolRole::Main, Some(&setup.tool.id))
@@ -83,9 +82,11 @@ impl TypedStrategy for Drill {
             notes.push(
                 Note::of_op(
                     k,
-                    tr_f(
-                        "{pre}{n} shape(s) are not circles; drilled at their centre.",
-                        &[("pre", &pre), ("n", &odd)],
+                    tr_nf(
+                        odd as u64,
+                        "⚠ {pre}{n} shape is not a circle: only a hole is drilled at its centre.",
+                        "⚠ {pre}{n} shapes are not circles: only a hole is drilled at the centre of each.",
+                        &[("pre", &pre)],
                     ),
                 )
                 .code(NoteCode::DrillNonCircle)
@@ -97,7 +98,9 @@ impl TypedStrategy for Drill {
             notes.push(open_skipped_note(k, &pre, setup.open.len()));
         }
         if holes.is_empty() {
-            notes.push(no_toolpath_note(k, &pre, &setup.tool));
+            if setup.open.is_empty() {
+                notes.push(no_toolpath_note(k, &pre, &setup.tool, input.units));
+            }
             return Ok(PreparedState::new(notes, DrillPrep::Empty, 0));
         }
         let bytes = holes.len() * std::mem::size_of::<[f64; 2]>()

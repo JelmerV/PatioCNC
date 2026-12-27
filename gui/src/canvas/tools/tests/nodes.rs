@@ -27,7 +27,7 @@ type Id = patiocnc_core::ids::ObjectId;
 
 impl Rig {
     /// A native shape of `c`, made by the core's command, its points being edited with nothing picked.
-    fn curve(c: Contour) -> (Self, Id) {
+    pub(super) fn curve(c: Contour) -> (Self, Id) {
         let mut r = Rig::new();
         r.app.add_contour(c);
         let id = r.app.doc.data().loops[0].id;
@@ -36,15 +36,15 @@ impl Rig {
         assert_eq!(r.app.canvas.node_edit, Some(id));
         (r, id)
     }
-    fn contour(&self, id: Id) -> Contour {
+    pub(super) fn contour(&self, id: Id) -> Contour {
         contour_of(&self.app.doc, id)
             .expect("still a curve")
             .clone()
     }
-    fn steps(&self) -> usize {
+    pub(super) fn steps(&self) -> usize {
         self.app.doc.history().undo_len()
     }
-    fn run(&mut self, id: ActionId) {
+    pub(super) fn run(&mut self, id: ActionId) {
         let ctx = self.ctx.clone();
         self.app.run_action(&ctx, id);
     }
@@ -58,7 +58,7 @@ fn a_curve_shows_its_nodes_and_the_handles_of_the_selected_one() {
     assert_eq!(
         (session(&r.app).expect("running").hooks.hint)(&r.app),
         patiocnc_core::i18n::tr(
-            "Drag a node or a handle \u{b7} click a segment to add a node \u{b7} Del removes"
+            "Drag a node, handle or segment \u{b7} click a segment to add a node \u{b7} Del removes"
         )
     );
     // a node takes the open hand; a point of the flattening between nodes is a segment, where a click adds a node
@@ -477,18 +477,17 @@ fn open_or_close_works_on_the_curve_being_edited() {
     assert!(r.contour(other).closed);
 }
 
-/// Every way out of the session lets go of the picked nodes and of the nodes Make corner released, not only of the shape:
+/// Every way out of the session lets go of the picked nodes, not only of the shape:
 /// Esc, converting the curve to a polyline, and a click on a shape that cannot be edited.
 #[test]
-fn leaving_the_session_leaves_no_picked_or_released_node_behind() {
+fn leaving_the_session_leaves_no_picked_node_behind() {
     let picked = |r: &mut Rig| {
         r.app.canvas.node_sel = set(&[2]);
-        r.app.canvas.node_corners = set(&[2]);
     };
     let clean = |r: &Rig, how: &str| {
         let c = &r.app.canvas;
         assert!(c.node_edit.is_none(), "{how}: ended");
-        assert!(c.node_sel.is_empty() && c.node_corners.is_empty(), "{how}");
+        assert!(c.node_sel.is_empty() && c.refused_nodes.is_none(), "{how}");
         assert!(matches!(c.node_drag, crate::app::NodeDrag::None), "{how}");
     };
     // Esc with nothing picked (the first Esc drops the picked nodes) ends the session

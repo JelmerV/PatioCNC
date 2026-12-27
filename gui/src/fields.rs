@@ -11,21 +11,22 @@ use patiocnc_core::settings::{FieldContext, FieldKind, FieldSpec, FieldValue, Va
 pub mod number;
 pub mod row;
 
-/// Draws the fields of `values` as one [`row::Section`] (the fields with a value first, then the on/off fields as check boxes)
-/// and applies the user's changes. True when a value changed.
+/// Draws the fields of `values` as one [`row::Section`] (the fields with a value first, then the on/off fields as check boxes; in a form
+/// whose values all belong to a check box, in the order of the form) and applies the user's changes. True when a value changed.
 pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> bool {
     let form = values.form();
     // a field whose condition does not hold is not shown (it keeps its value)
     let shown = |f: &FieldSpec| f.when != When::Own && values.shown(f.key);
     let mut rows: Vec<(&'static FieldSpec, FieldValue)> = form
         .iter()
-        .filter(|f| f.kind != FieldKind::Bool && shown(f))
-        .chain(
-            form.iter()
-                .filter(|f| f.kind == FieldKind::Bool && shown(f)),
-        )
+        .filter(|f| shown(f))
         .filter_map(|f| values.get(f.key).map(|v| (f, v.clone())))
         .collect();
+    // the ticks go last, but where every value belongs to a tick each stays under its own
+    let of_tick = |f: &FieldSpec| f.kind == FieldKind::Bool || matches!(f.when, When::Flag { .. });
+    if !form.iter().all(of_tick) {
+        rows.sort_by_key(|(f, _)| f.kind == FieldKind::Bool);
+    }
     let mut flags: Vec<bool> = rows
         .iter()
         .map(|(_, v)| matches!(v, FieldValue::Bool(true)))

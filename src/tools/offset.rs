@@ -2,8 +2,8 @@
 //! *Keep the original shapes* the results are added; otherwise a result replaces its original. Open shapes are skipped, and a
 //! shape that vanishes when shrunk is left alone; both are reported in one [`ToolNote`] ([`note`]). The geometry is `shapes::offset_loop`.
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
-    ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
+    ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::commands::modify::OffsetSkips;
 use crate::i18n::{n_, tr_n, tr_nf};
@@ -127,7 +127,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Repeat,
-    apply: n_("Apply"),
     scope: Scope::Selection,
     points: false,
     button: Some(n_(
@@ -229,7 +228,7 @@ impl TypedTool for Offset {
 }
 
 /// The edits for offsetting the selection by `dist` mm (negative shrinks), keeping the originals or not. Also used by
-/// `commands::modify::offset`, which takes any distance (the form's limits are the window's).
+/// `commands::modify::offset`, which takes any distance (the limits are the form's).
 pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, OffsetSkips) {
     if dist < 0.0 {
         edits_for(ctx, Direction::Inward, -dist, keep)
@@ -329,7 +328,10 @@ fn plan_with(
             if l.is_native() && res.iter().all(|s| s.is_native()) {
                 kept_native.push(l.id);
             }
-            out.push(PlanEdit::Remove { id: l.id });
+            out.push(PlanEdit::Remove {
+                id: l.id,
+                to: Removed::Remade,
+            });
         }
         out.extend(res.into_iter().map(|shape| PlanEdit::Add {
             shape,

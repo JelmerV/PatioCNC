@@ -47,6 +47,14 @@ pub struct Opts {
     pub corner_deg: f64,
     /// How far the result may stray from the traced edge, in pixels of the picture: more is simpler, with fewer points.
     pub tolerance_px: f64,
+    /// Extra Gaussian passes inside the crop before thresholding.
+    pub blur_passes: u8,
+    /// Extra moving-average passes before corner detection and fitting.
+    pub smoothing: u8,
+    /// Final polyline simplification tolerance in source pixels (zero skips it).
+    pub simplify_px: f64,
+    /// Fit geometric features before fitting the remaining freehand spans.
+    pub smart_cleanup: bool,
 }
 
 impl Default for Opts {
@@ -62,6 +70,10 @@ impl Default for Opts {
             smooth: true,
             corner_deg: CORNER_DEG,
             tolerance_px: TOLERANCE_PX,
+            blur_passes: 0,
+            smoothing: 0,
+            simplify_px: 0.0,
+            smart_cleanup: false,
         }
     }
 }
@@ -70,6 +82,18 @@ impl Default for Opts {
 pub const CORNER_DEG: f64 = 35.0;
 /// The default tolerance: well under a pixel, so the shape follows the picture closely without stair steps.
 pub const TOLERANCE_PX: f64 = 0.4;
+
+/// Lays a picture on white, as a viewer shows it. To do before every resize: the filter averages the channels one by one, so the
+/// colour hidden under transparent pixels would bleed into the ones beside them.
+pub(crate) fn lay_on_white(rgba: &mut image::RgbaImage) {
+    for pixel in rgba.pixels_mut() {
+        let alpha = u16::from(pixel[3]);
+        for channel in &mut pixel.0[..3] {
+            *channel = 255 - (((255 - u16::from(*channel)) * alpha + 127) / 255) as u8;
+        }
+        pixel[3] = 255;
+    }
+}
 
 /// A decoded picture, as brightness only (transparent areas count as white).
 pub struct Bitmap {
@@ -88,13 +112,18 @@ impl Bitmap {
         }
         if w.max(h) > MAX_SIDE {
             let f = MAX_SIDE as f64 / w.max(h) as f64;
+            if img.has_alpha() {
+                let mut rgba = img.into_rgba8();
+                lay_on_white(&mut rgba);
+                img = rgba.into();
+            }
             img = img.resize_exact(
                 ((w as f64 * f).round() as u32).max(2),
                 ((h as f64 * f).round() as u32).max(2),
                 image::imageops::FilterType::Triangle,
             );
         }
-        let rgba = img.to_rgba8();
+        let rgba = img.into_rgba8();
         let luma = rgba
             .pixels()
             .map(|p| {
@@ -140,12 +169,23 @@ impl Bitmap {
                 (x0, y0, x1, y1) = (bx0, by0, bx1, by1);
             }
         }
+        // Expand towards the interior when a narrow crop touches the last row or column.
+        x0 = x0.min(self.w - 2);
+        y0 = y0.min(self.h - 2);
         (x0, y0, x1.max(x0 + 2), y1.max(y0 + 2))
     }
 
     pub fn binary(&self, o: &Opts) -> BinaryImage {
         let (x0, y0, x1, y1) = self.region(o);
         let mut b = BinaryImage::new_w_h(x1 - x0, y1 - y0);
+        if o.blur_passes > 0 {
+            for (i, v) in self.field(o, false).into_iter().enumerate() {
+                if v > 0.0 {
+                    b.set_pixel(i % b.width, i / b.width, true);
+                }
+            }
+            return b;
+        }
         for y in y0..y1 {
             for x in x0..x1 {
                 if self.is_ink(y * self.w + x, o) {
@@ -157,7 +197,7 @@ impl Bitmap {
     }
 
     /// The traced region as a height field: positive on the shape, zero where the brightness meets the threshold.
-    fn field(&self, o: &Opts) -> Vec<f32> {
+    fn field(&self, o: &Opts, outline: bool) -> Vec<f32> {
         let (x0, y0, x1, y1) = self.region(o);
         let level = o.threshold as f32 - 0.5;
         let sign = if o.invert { -1.0 } else { 1.0 };
@@ -167,7 +207,9 @@ impl Bitmap {
                 f.push(sign * (level - self.luma[y * self.w + x] as f32));
             }
         }
-        if hard_edged(&f, x1 - x0, y1 - y0) {
+        // Blurring signed brightness before testing its sign also works for inverted ink.
+        let auto = outline && hard_edged(&f, x1 - x0, y1 - y0);
+        for _ in 0..o.blur_passes.min(6) + u8::from(auto) {
             blur(&mut f, x1 - x0, y1 - y0);
         }
         f
@@ -182,8 +224,10 @@ impl Bitmap {
 
     pub fn trace(&self, o: &Opts) -> Result<Imported, String> {
         let (wmm, hmm) = self.size_mm(o);
-        let bin = self.binary(o);
-        let k = wmm / bin.width as f64; // mm per pixel
+        let (x0, y0, x1, y1) = self.region(o);
+        let (w, h) = (x1 - x0, y1 - y0);
+        let rounds = o.smoothing.min(12) as usize;
+        let k = wmm / w as f64; // mm per pixel
         let min_px = (o.speck_mm2 / (k * k)).ceil().max(1.0) as usize;
         let f = fit::Fit {
             corner_rad: o.corner_deg.clamp(0.0, 180.0).to_radians(),
@@ -192,20 +236,41 @@ impl Bitmap {
             flat_px: 0.01 / k, // curves become lines within 0.01 mm
         };
         let mut loops: Vec<LoopData> = vec![];
+        let trace_path = |pts: Vec<[f64; 2]>, closed: bool| {
+            if o.smart_cleanup {
+                if closed {
+                    if let Some(circle) = fit::smart::circle(&pts, k, hmm) {
+                        return Some(circle);
+                    }
+                }
+                if let Some(clean) = fit::smart::lines(&pts, closed, &f) {
+                    if let Some(path) = to_loop(clean, k, hmm, closed) {
+                        return Some(path);
+                    }
+                }
+            }
+            let fitted = if closed {
+                fit::closed(&pts, &f)
+            } else {
+                fit::open(&pts, &f)
+            };
+            to_loop(fitted, k, hmm, closed)
+        };
         match o.mode {
             Mode::Outline => {
-                let field = self.field(o);
+                let field = self.field(o, true);
                 let min_area = o.speck_mm2.max(0.0) / (k * k);
-                for c in contour::contours(&field, bin.width, bin.height) {
+                for c in contour::contours(&field, w, h) {
                     if contour::area(&c).abs() < min_area {
                         continue;
                     }
-                    if let Some(l) = to_loop(fit::closed(&c, &f), k, hmm, true) {
+                    if let Some(l) = trace_path(ease(c, true, rounds), true) {
                         loops.push(l);
                     }
                 }
             }
             Mode::Centerline => {
+                let bin = self.binary(o);
                 let clusters = bin.to_clusters(false);
                 // drop the specks first, so they do not leave stray dots
                 let mut keep = BinaryImage::new_w_h(bin.width, bin.height);
@@ -221,16 +286,16 @@ impl Bitmap {
                 let spur = ((0.5 / k).ceil() as usize).max(2);
                 for (pts, closed) in skeleton_paths(&skel, bin.width, bin.height, spur) {
                     // a skeleton runs through pixel centres in steps: ease them out before fitting
-                    let pts = ease(&pts, closed, 3);
-                    let pts = if closed {
-                        fit::closed(&pts, &f)
-                    } else {
-                        fit::open(&pts, &f)
-                    };
-                    if let Some(l) = to_loop(pts, k, hmm, closed) {
+                    let pts = ease(pts, closed, 3 + rounds);
+                    if let Some(l) = trace_path(pts, closed) {
                         loops.push(l);
                     }
                 }
+            }
+        }
+        if o.simplify_px > 0.0 {
+            for path in loops.iter_mut().filter(|l| l.native().is_none()) {
+                crate::shapes::simplify(path, o.simplify_px.min(4.0) * k);
             }
         }
         let mut warnings = vec![];
@@ -512,9 +577,8 @@ fn blur(f: &mut [f32], w: usize, h: usize) {
 }
 
 /// Moving averages over neighbouring points (the ends of an open line stay put): stair steps become slopes.
-fn ease(p: &[[f64; 2]], closed: bool, rounds: usize) -> Vec<[f64; 2]> {
+fn ease(mut p: Vec<[f64; 2]>, closed: bool, rounds: usize) -> Vec<[f64; 2]> {
     let n = p.len();
-    let mut p = p.to_vec();
     if n < 3 {
         return p;
     }
@@ -591,6 +655,64 @@ mod tests {
             }
         }
         Bitmap { w, h, luma }
+    }
+
+    #[test]
+    fn extra_blur_removes_noise_before_both_traces() {
+        let b = picture();
+        let mut o = Opts {
+            speck_mm2: 0.0,
+            ..Opts::default()
+        };
+        assert_eq!(b.trace(&o).unwrap().loops.len(), 3);
+        assert!(b.binary(&o).get_pixel(50, 2));
+        o.blur_passes = 4;
+        assert_eq!(b.trace(&o).unwrap().loops.len(), 2);
+        o.mode = Mode::Centerline;
+        assert!(!b.binary(&o).get_pixel(50, 2));
+        assert!(b.binary(&o).get_pixel(15, 15));
+        assert!(!b.trace(&o).unwrap().loops.is_empty());
+    }
+
+    #[test]
+    fn smoothing_and_simplification_are_independent() {
+        let b = picture();
+        let mut o = Opts {
+            speck_mm2: 20.0,
+            corner_deg: 180.0,
+            ..Opts::default()
+        };
+        let original = b.trace(&o).unwrap();
+        o.smoothing = 8;
+        let smooth = b.trace(&o).unwrap();
+        assert_ne!(original.loops[0].pts, smooth.loops[0].pts);
+        o.simplify_px = 0.5;
+        let simple = b.trace(&o).unwrap();
+        assert_eq!(simple.loops.len(), 2);
+        assert!(simple
+            .loops
+            .iter()
+            .zip(&smooth.loops)
+            .all(|(a, b)| a.closed() && a.pts.len() < b.pts.len()));
+        let line = vec![[0., 0.], [1., 1.], [2., 0.]];
+        assert_eq!(ease(line, false, 1), [[0., 0.], [1., 0.5], [2., 0.]]);
+    }
+
+    #[test]
+    fn blurred_crop_at_last_pixel_stays_inside_picture() {
+        let mut b = Bitmap {
+            w: 4,
+            h: 4,
+            luma: vec![255; 16],
+        };
+        b.luma[15] = 0;
+        let o = Opts {
+            crop: true,
+            blur_passes: 1,
+            ..Opts::default()
+        };
+        assert_eq!(b.region(&o), (2, 2, 4, 4));
+        assert!(b.trace(&o).is_ok());
     }
 
     fn area(l: &LoopData) -> f64 {
@@ -827,10 +949,7 @@ mod tests {
                 img.put_pixel(x, y, image::Luma([0]));
             }
         }
-        let mut png = vec![];
-        img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
-            .unwrap();
-        let b = Bitmap::load(&png).unwrap();
+        let b = Bitmap::load(&png(img)).unwrap();
         assert_eq!((b.w, b.h), (20, 10));
         let r = b
             .trace(&Opts {
@@ -840,6 +959,117 @@ mod tests {
             })
             .unwrap();
         assert_eq!(r.loops.len(), 1);
-        assert!(Bitmap::load(b"not a picture").is_err());
+    }
+
+    fn png(img: impl Into<image::DynamicImage>) -> Vec<u8> {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        img.into()
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .unwrap();
+        bytes.into_inner()
+    }
+
+    #[test]
+    fn png_alpha_is_composited_over_white() {
+        let img = image::RgbaImage::from_fn(2, 2, |x, y| {
+            let alpha = [0, 127, 128, 255][(2 * y + x) as usize];
+            image::Rgba([0, 0, 0, alpha])
+        });
+        let b = Bitmap::load(&png(img)).unwrap();
+        assert_eq!(b.luma, [255, 128, 127, 0]);
+        assert!(!b.is_ink(1, &Opts::default()));
+        assert!(b.is_ink(2, &Opts::default()));
+    }
+
+    #[test]
+    fn resizing_does_not_mix_hidden_colours_into_visible_pixels() {
+        let img = image::RgbaImage::from_fn(3200, 4, |x, _| {
+            if x % 2 == 0 {
+                image::Rgba([0; 4])
+            } else {
+                image::Rgba([255; 4])
+            }
+        });
+        let b = Bitmap::load(&png(img)).unwrap();
+        assert_eq!((b.w, b.h), (1600, 2));
+        assert!(b.luma.iter().all(|&y| y == 255));
+    }
+
+    #[test]
+    fn resize_caps_the_long_side_and_keeps_at_least_two_pixels() {
+        for (w, h, expected) in [
+            (1599, 900, (1599, 900)),
+            (1600, 900, (1600, 900)),
+            (1601, 900, (1600, 899)),
+            (900, 1601, (899, 1600)),
+            (8000, 2, (1600, 2)),
+            (2, 8000, (2, 1600)),
+        ] {
+            let b = Bitmap::load(&png(image::GrayImage::new(w, h))).unwrap();
+            assert_eq!((b.w, b.h), expected, "{w}x{h}");
+            assert_eq!(b.luma.len(), b.w * b.h);
+        }
+    }
+
+    #[test]
+    fn undersized_images_are_rejected_before_resizing() {
+        for (w, h) in [(1, 1), (1, 2000), (2000, 1)] {
+            let result = Bitmap::load(&png(image::GrayImage::new(w, h)));
+            assert_eq!(result.err().unwrap(), tr("The picture is too small."));
+        }
+    }
+
+    #[test]
+    fn rejects_empty_invalid_and_truncated_files() {
+        let bytes = png(image::GrayImage::new(8, 8));
+        for data in [
+            &[][..],
+            b"not a picture",
+            &bytes[..8],
+            &bytes[..bytes.len() / 2],
+        ] {
+            assert!(Bitmap::load(data).is_err());
+        }
+    }
+
+    #[test]
+    fn empty_images_warn_in_both_trace_modes() {
+        for pixel in [image::Rgba([255; 4]), image::Rgba([0; 4])] {
+            let b = Bitmap::load(&png(image::RgbaImage::from_pixel(8, 4, pixel))).unwrap();
+            for mode in [Mode::Outline, Mode::Centerline] {
+                let opts = Opts {
+                    mode,
+                    crop: true,
+                    ..Opts::default()
+                };
+                assert_eq!(b.region(&opts), (0, 0, 8, 4));
+                let result = b.trace(&opts).unwrap();
+                assert!(result.loops.is_empty());
+                assert_eq!(result.warnings.len(), 1);
+            }
+        }
+    }
+
+    #[test]
+    fn cropping_a_single_pixel_in_the_last_corner_stays_in_bounds() {
+        let mut img = image::GrayImage::from_pixel(8, 4, image::Luma([255]));
+        img.put_pixel(7, 3, image::Luma([0]));
+        let b = Bitmap::load(&png(img)).unwrap();
+        let opts = Opts {
+            crop: true,
+            ..Opts::default()
+        };
+        assert_eq!(b.region(&opts), (6, 2, 8, 4));
+        assert!(b.binary(&opts).get_pixel(1, 1));
+    }
+
+    #[test]
+    fn trimming_a_two_pixel_side_stays_inside_the_bitmap() {
+        let b = Bitmap::load(&png(image::GrayImage::new(2, 8000))).unwrap();
+        let opts = Opts {
+            trim_pct: 45.0,
+            ..Opts::default()
+        };
+        assert_eq!(b.region(&opts), (0, 720, 2, 880));
     }
 }

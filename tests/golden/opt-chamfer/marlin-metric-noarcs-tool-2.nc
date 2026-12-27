@@ -1,6 +1,6 @@
 ; Summary, written by PatioCNC
 ; Zero:                   XY0 = lower-left corner of stock, Z0 = top surface
-; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
+; SPINDLE:                Not run by the program: it stops -M0- to ask you to start it at the
 ; speed shown, and again before a tool change and at the end to stop it.
 ; There is no work coordinate system: jog to the zero of the job and set
 ; it with G92 X0 Y0 Z0 first.

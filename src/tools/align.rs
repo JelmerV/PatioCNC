@@ -129,7 +129,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Repeat,
-    apply: n_("Apply"),
     scope: Scope::Selection,
     points: false,
     button: Some(n_(

@@ -130,6 +130,14 @@ pub fn all(d: &ProjectData) -> Vec<SheetView<'_>> {
         .collect()
 }
 
+/// Whether the sheet at `place` in [`all`] has clamps of its own, not those that every sheet shares.
+pub fn has_own_clamps(d: &ProjectData, place: Option<usize>) -> bool {
+    let sheet = place
+        .and_then(|k| k.checked_sub(1))
+        .and_then(|k| d.sheets.get(k));
+    sheet.is_some_and(|s| s.clamps.is_some())
+}
+
 /// The sheet with this id (`ObjectId::NONE`: the first); the first when it is gone.
 pub fn or_first(d: &ProjectData, id: ObjectId) -> SheetView<'_> {
     let sheets = all(d);

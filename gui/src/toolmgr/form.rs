@@ -221,11 +221,10 @@ pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
             } else {
             ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut length is how deep the flutes reach and shank dia. the bit above them{stickout}; 0 means unknown and switches those checks off for this tool.", &[("stickout", &if app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on) { tr(", stick-out how far the tip stands below the holder") } else { "" })])).small().weak()).wrap());
             if let Some(m) = &app.doc.data().machine {
-                let warn = m.hold_text(&t);
-                if !warn.is_empty() {
-                    let col = crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode);
+                let held = m.limits().held(&t, patiocnc_core::Units::Metric);
+                if !held.what.is_empty() {
                     ui.add_space(4.0);
-                    crate::checkui::warn_line(ui, col, &tr_f("\"{machine}\" holds this tool to {warn}.", &[("machine", &m.name), ("warn", &warn)]))
+                    crate::msg::line(ui, crate::msg::held(&held), &tr_f("\"{machine}\" holds this tool to {warn}.", &[("machine", &m.name), ("warn", &held.what)]))
                         .tip(tr("The G-code uses the machine's limits, not the tool's values. Change them in File → Machines."));
                 }
             }

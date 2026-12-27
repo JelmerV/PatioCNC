@@ -56,7 +56,7 @@ runs for the same PR or branch when a new one starts.
   core is built (it needs none of them); the wait fails on an installer error
   (with the end of its log) or after ten minutes, never hangs.
 - The `test` job also runs the tests of these scripts
-  ([`test_ci_scripts.py`](test_ci_scripts.py), [`test_sprint.py`](test_sprint.py), [`test_modgraph.py`](test_modgraph.py)):
+  ([`test_ci_scripts.py`](test_ci_scripts.py), [`test_sprint.py`](test_sprint.py), [`test_modgraph.py`](test_modgraph.py), [`test_check_docs.py`](test_check_docs.py)):
   `python3 -m unittest discover -s .github/ci -p 'test_*.py'`.
 - **Docs and file sizes** runs [`check-sizes.py`](check-sizes.py) (no new `.rs`/`.md`/`.py` file over 40 KB; the files
   in [`large-files.txt`](large-files.txt) may not grow more than 10 %) and [`check-docs.py`](check-docs.py) without building Rust: relative links, heading
@@ -67,7 +67,7 @@ runs for the same PR or branch when a new one starts.
   test" in [development](../../docs/engineering/development.md)): Linux core-rest's
   `test_registration::every_integration_test_file_is_registered` fails and
   names any file Cargo would otherwise skip.
-- **Build and smoke** on Windows (and on macOS only when the workflow is run by hand, without failing the run) builds both binaries, exercises
+- **Build and smoke** on Windows and macOS builds both binaries, exercises
   the CLI integration suite, and runs the headless GUI TX-35 walkthrough. Each
   of its filtered `cargo test` steps pipes its log through
   [`expect-tests.py`](expect-tests.py), which fails when the filter ran no
@@ -76,7 +76,15 @@ runs for the same PR or branch when a new one starts.
   G-code byte for byte with the CLI's output. Linux covers these same tests in
   the full workspace suite. PRs limited to Markdown in `docs/` or `.agents/`, `README.md`, `ROADMAP.md`,
   `CHANGELOG.md` or any `AGENTS.md`/`CLAUDE.md` ([`docs-only.py`](docs-only.py)) keep the Linux checks and skip the native jobs. Pushes to
-  `main` and manual dispatches always run all three platforms. For native
+  `main` run Linux and Windows. Manual runs add a non-blocking Mac job.
+  Every Tuesday at 04:17 UTC, Tests runs just the Mac job and reports failures.
+  On macOS, the job also builds the universal DMG, mounts it read-only and
+  checks the Applications shortcut, signature and minimum OS for both slices.
+  Compare job duration and failures in Actions before making this a PR check.
+  For release evidence, record the commit, macOS version and chip, then
+  [test installation and first launch](../../docs/plans/macos.md#release-walkthrough)
+  from a browser download on a clean Mac. CI cannot verify Gatekeeper prompts
+  or interactive behavior. For native
   window captures, use **Screenshots**.
 - Under **Committed golden-file changes**, the `test` job lists changed
   `tests/data/*.snapshot.nc` snapshots and `tests/golden/` G-code and notes.

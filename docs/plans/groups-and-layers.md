@@ -44,7 +44,7 @@ This plan unifies Groups, Parts and vector imports into **one multi-level nested
 - **No change to toolpath strategies, post engine or `patio-verify`:** `expand::for_cutting` still produces flat `ProjectData` with `parts` and `instances` cleared. Golden G-code outputs stay unchanged, except where a fixture saved again in the one format changes for a reason the PR gives (G21).
 - **No 1-to-1 LightBurn operation-per-layer rewrite:** `OpParams.layers` stays many-to-many (G6).
 - **No parametric/linked feature redesign:** `ShapeGroup` remains for `text`, `linked` (Linked Offset/Fillet/Inlay, Tile Fill) and `generated` (Box, Fit Joints, Relief from shapes) records; only bare vector import `ShapeGroup`s and `LoopData.ug` are retired.
-- **No replacement of Workspace U4a:** GL2 stops the canvas jump now; U4a waits until this sprint has merged, and (`docs/plans/workspace.md`) then moves Checks into the header and deletes `checksbar` permanently.
+- **No replacement of Workspace U4a:** GL2 stopped the canvas jump; U4a came after this sprint had merged, moved Checks into the header and deleted `checksbar`.
 
 ## Before the sprint starts
 
@@ -62,7 +62,7 @@ Checked against `origin/main` (`01a5ea8`, which holds #226) on 2026-12-22: every
 - **#278 (0.9.1)**, merged: Dutch and German are complete, so the sprint ends with a translation of its new texts.
 
 - **Workspace U2a, U2b and U3c (#224, #241, #252)** are merged, so nothing here waits for them. GL6 builds on their navigator; the *Make Part* entries GL5 removes are now also in `gui/src/canvas/palette.rs`.
-- **Workspace U4a** is held until this sprint merges. GL2 keeps `checkui::bar` as one notice of `gui/src/notices.rs` so U4a can delete it cleanly.
+- **Workspace U4a** was held until this sprint had merged. GL2 kept `checkui::bar` as one notice of `gui/src/notices.rs`, and U4a deleted it.
 - **PDF import (#273)** uses the same `place_import` command as SVG and DXF, so G4 covers it too.
 
 ## Core contracts

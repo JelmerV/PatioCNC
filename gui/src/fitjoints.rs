@@ -1,7 +1,7 @@
-//! The Fit joints window's own lines (`patiocnc_core::tools::fit_joints`, drawn by `toolhost`): what was found in the
-//! selection, after the window's first line, and under the form the joints one by one, each switched on or off and given
+//! The Fit joints tool's own lines (`patiocnc_core::tools::fit_joints`, drawn by `toolhost`): what was found in the
+//! selection, after the panel's first line, and under the form the joints one by one, each switched on or off and given
 //! its own fit. A choice is kept by the feature's key, so it reaches every copy of the feature; it is a value of the form
-//! (`tools::fit_joints::FEATURES`), so the preview, OK and the fitted set's record all have it. Both read the joints worked
+//! (`tools::fit_joints::FEATURES`), so the preview, Apply and the fitted set's record all have it. Both read the joints worked
 //! out once per document version, selection and setting (`App::joint_marks`), as the joints overlay does.
 use crate::app::App;
 use eframe::egui;
@@ -56,7 +56,7 @@ fn row_text(ui: &egui::Ui, r: &Row) -> String {
 }
 
 impl App {
-    /// What the Fit joints window found in the selection (its summary line), lengths in the unit shown.
+    /// What Fit joints found in the selection (its summary line), lengths in the unit shown.
     pub(crate) fn fit_joints_found(&mut self, ui: &egui::Ui) -> Option<String> {
         self.joint_marks()
             .as_ref()
@@ -104,51 +104,60 @@ impl App {
             ui.weak(tr(
                 "A choice holds for every copy of the joint. View > Joints of fitted shapes shows them in the drawing.",
             ));
-            egui::ScrollArea::vertical()
-                .id_salt("fit_joints_scroll")
-                .max_height(200.0)
-                .show(ui, |ui| {
-                    for r in &f.rows {
-                        ui.horizontal(|ui| {
-                            let mut on = r.on;
-                            let text = row_text(ui, r);
-                            let box_ = crate::widgets::check(ui, &mut on, text);
-                            if r.starts_off {
-                                box_.on_hover_text(tr(
-                                    "It meets nothing on another selected part, or may not be a joint: it stays as drawn unless you switch it on.",
-                                ));
-                            }
-                            if on != r.on {
-                                edit = Some((r.key, on, r.fit, r.starts_off));
-                            }
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    let mut pick = r.fit;
-                                    egui::ComboBox::from_id_salt(("fit_joints_fit", r.key))
-                                        .selected_text(fit_label(r.fit))
-                                        .width(crate::widgets::combo_fit(
-                                            ui,
-                                            &OWN_FITS.map(fit_label),
-                                        ))
-                                        .show_ui(ui, |ui| {
-                                            for o in OWN_FITS {
-                                                ui.selectable_value(&mut pick, o, fit_label(o));
-                                            }
-                                        })
-                                        .response
-                                        .on_hover_text(tr("This joint's own fit"));
-                                    if pick != r.fit {
-                                        edit = Some((r.key, r.on, pick, r.starts_off));
-                                    }
-                                },
-                            );
-                        });
-                        if let Some(why) = r.problem {
-                            crate::msg::line(ui, crate::app::Level::Error, why);
-                        }
+            let texts: Vec<String> = f.rows.iter().map(|r| row_text(ui, r)).collect();
+            let fits = crate::widgets::combo_fit(ui, &OWN_FITS.map(fit_label));
+            // every fit beside its joint, or every one under it when the longest row has no room for that
+            let gap = ui.spacing().item_spacing.x;
+            let ends = ui.spacing().icon_width
+                + ui.spacing().icon_spacing
+                + 2.0 * (gap + ui.spacing().button_padding.x);
+            let widest = texts.iter().map(|t| crate::panels::tw(ui, t)).fold(0.0, f32::max);
+            let beside = widest + ends + fits <= ui.available_width();
+            for (r, text) in f.rows.iter().zip(texts) {
+                let mut on = r.on;
+                let mut pick = r.fit;
+                let check = |ui: &mut egui::Ui, on: &mut bool| {
+                    let box_ = crate::widgets::check(ui, on, text);
+                    if r.starts_off {
+                        box_.on_hover_text(tr(
+                            "It meets nothing on another selected part, or may not be a joint: it stays as drawn unless you switch it on.",
+                        ));
                     }
-                });
+                };
+                let choice = |ui: &mut egui::Ui, pick: &mut Option<Fit>| {
+                    egui::ComboBox::from_id_salt(("fit_joints_fit", r.key))
+                        .selected_text(fit_label(r.fit))
+                        .width(fits)
+                        .show_ui(ui, |ui| {
+                            for o in OWN_FITS {
+                                ui.selectable_value(pick, o, fit_label(o));
+                            }
+                        })
+                        .response
+                        .on_hover_text(tr("This joint's own fit"));
+                };
+                if beside {
+                    ui.horizontal(|ui| {
+                        check(ui, &mut on);
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            choice(ui, &mut pick)
+                        });
+                    });
+                } else {
+                    check(ui, &mut on);
+                    let under = ui.spacing().icon_width + ui.spacing().icon_spacing;
+                    ui.horizontal(|ui| {
+                        ui.add_space(under);
+                        choice(ui, &mut pick);
+                    });
+                }
+                if on != r.on || pick != r.fit {
+                    edit = Some((r.key, on, pick, r.starts_off));
+                }
+                if let Some(why) = r.problem {
+                    crate::msg::line(ui, crate::app::Level::Error, why);
+                }
+            }
         });
         if let Some((key, on, fit, starts_off)) = edit {
             let Some(values) = self.tools.host.values_of(fj::ID) else {
@@ -166,7 +175,7 @@ impl App {
 }
 
 impl App {
-    /// The window on a selection it was not open on before: the choices for single joints made on other shapes go, and
+    /// The tool on a selection it was not open on before: the choices for single joints made on other shapes go, and
     /// those of the fitted sets these shapes were in come (`commands::fit_joints::carried_overrides`).
     pub(crate) fn fit_joints_fresh(&mut self) {
         let carried = patiocnc_core::commands::fit_joints::carried_overrides_at(
@@ -180,7 +189,7 @@ impl App {
         );
     }
 
-    /// "Fit afresh from the shapes as they are" for the fitted set `at`: one step; the window closes when it
+    /// "Fit afresh from the shapes as they are" for the fitted set `at`: one step; the tool ends when it
     /// changed something, and says why when it did not.
     pub(crate) fn fit_joints_afresh(&mut self, at: impl Into<SetAt>) -> bool {
         let Some(values) = self.tools.host.values_of(fj::ID) else {
@@ -234,8 +243,8 @@ pub(crate) fn load_box_sample(a: &mut App) {
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
 }
 
-/// For tests: [`load_box_sample`] fitted with one joint switched off, the set selected and the Fit joints window open on
-/// it, so the window shows every line it has: the set's settings and "Joints one by one" open.
+/// For tests: [`load_box_sample`] fitted with one joint switched off, the set selected and Fit joints open on
+/// it, so the panel shows every line it has: the set's settings and "Joints one by one" open.
 #[cfg(test)]
 pub(crate) fn open_on_fitted_sample(a: &mut App) {
     use patiocnc_core::commands::fit_joints::{fit_selection, FitParams};

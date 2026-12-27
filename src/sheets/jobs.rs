@@ -169,9 +169,7 @@ pub struct SheetOutput {
 /// from can lie on different sheets, so each job alone no longer shows them.
 pub fn prepare(data: &ProjectData) -> Result<Vec<Job<'_>>, GenError> {
     // an inlay on a repeated Part or live array has no one placement: refused before anything is expanded
-    if let Some(e) = crate::parts::inlay_conflicts(data).into_iter().next() {
-        return Err(GenError::failed(NoteCode::InlayPlacement, e));
-    }
+    toolpath::inlays_placed_once(data)?;
     shapes::linked::check_cutting(data).map_err(|e| GenError::failed(NoteCode::LinkedShape, e))?;
     let mut jobs = jobs(data);
     if let [only] = jobs.as_mut_slice() {

@@ -4,7 +4,7 @@
 (Tools:                  T1 3 mm flat end mill, T2 Fine pen 0.5 mm, T3 6 mm flat end mill. The)
 (                        program pauses 2 times for you to change the tool -to the pen Fine pen)
 (                        0.5 mm, then 6 mm: 6 mm flat end mill-.)
-(At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
+(AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Pauses:                 The program stops 1 time with the spindle off: 'Operation 1 done:)
 (                        resume when ready'. Resume it when you are ready; the spindle starts)

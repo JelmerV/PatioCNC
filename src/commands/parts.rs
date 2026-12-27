@@ -163,14 +163,23 @@ pub fn commit_session_with(
     let opened = parts::edit_session(doc.data(), instance);
     let outside = TabsOutside::of(doc.data(), instance, sub, tabs);
     let mut boards = vec![];
-    let out = run(doc, Some(&label), |d| {
+    // what a shape in the group lost while that was open was asked for or said there
+    let shapes = (sub.loops.iter()).chain(sub.parts.iter().flat_map(|p| &p.loops));
+    let plain: HashSet<ObjectId> = (shapes.filter(|l| l.primitive().is_none()))
+        .map(|l| l.id)
+        .collect();
+    let write = |d: &mut ProjectData| {
         if parts::instance(d, instance).is_none() {
             return false;
         }
         // before the shapes: what lies on or beyond a sheet that grew moves here as it did there
         boards = crate::sheets::plugs::boards_from_session(d, sub);
         parts::write_back(d, instance, sub, tabs).is_some()
-    })?;
+    };
+    let out = doc.on_purpose_for(
+        |id| plain.contains(&id),
+        |doc| run(doc, Some(&label), write),
+    )?;
     for note in boards {
         doc.add_note(note);
     }

@@ -13,6 +13,7 @@ mod hint;
 mod nodes;
 mod palette;
 pub(crate) mod placed;
+mod press;
 mod rulers;
 mod shapes_mesh;
 mod snap;
@@ -35,6 +36,7 @@ use self::handles::*;
 pub use self::hint::{tool_hint, tool_running, view3d_hint, HINTS};
 use self::interact::CanvasFrame;
 use self::nodes::*;
+pub(crate) use self::press::Held;
 use self::render::{sync_textures, RenderPrep};
 pub(crate) use self::rulers::RULER;
 use self::snap::*;
@@ -44,16 +46,20 @@ pub(crate) use self::tools::{on_screen, CurveMarks, CurveMarksKey};
 /// Whether Esc belongs to the drawing this frame: a session (tabs, points), an open tool window, a drag, rotate handles or a
 /// drawing tool. Those answer Esc before a docked inspector override is dismissed (a floating panel still closes first).
 pub fn claims_escape(app: &App) -> bool {
+    app.tools.any_open() || works_in_drawing(app)
+}
+
+/// [`claims_escape`] without the tool windows.
+pub fn works_in_drawing(app: &App) -> bool {
     tools::session(app).is_some()
-        || app.tools.any_open()
-        || !matches!(app.canvas.drag, Drag::None)
+        || app.canvas.dragging()
         || app.canvas.rotate_mode
         || (app.canvas.mode != Mode::Select && app.ui.canvas_policy().draw)
 }
 
 /// Whether this frame's Esc ended the typing in a text field, the search box or a name: egui has let go of the field already. Called
 /// every frame, as it remembers when a field had the keyboard.
-fn left_text_field(ctx: &egui::Context) -> bool {
+pub(crate) fn left_text_field(ctx: &egui::Context) -> bool {
     let (id, frame) = (
         egui::Id::unique("text_field_frame"),
         ctx.cumulative_frame_nr(),
@@ -79,6 +85,11 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             })
         });
     }
+    // a drag on the drawing has Esc before anything else, and leaves nothing for the other keys to change
+    let dragging = app.canvas.dragging();
+    if dragging && ctx.input(|i| i.key_pressed(Key::Escape)) {
+        return app.put_drag_back();
+    }
     // egui releases focus at the start of Escape's frame. A menu still owns
     // that key until its contents are drawn, including a row's command menu.
     // A right-click is for the drawing, also when it took the keyboard from a field.
@@ -93,7 +104,15 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // are the keys that mean something only inside a mode or a drag: Esc, Enter and C while drawing a line, the arrows.
     // While a session runs the action list's plain keys are off, and the session has the keys to itself.
     let esc = ctx.input(|i| i.key_pressed(Key::Escape)) && !crate::objlist::dragging(ctx);
-    let keys = tools::keys(ctx);
+    let mut keys = tools::keys(ctx);
+    if dragging {
+        keys.retain(|k| {
+            !matches!(
+                k,
+                tools::CanvasKey::Delete | tools::CanvasKey::Arrows { .. }
+            )
+        });
+    }
     // a session (placing tabs, editing points) has the keys to itself: Esc goes one step back in it
     if let Some(s) = tools::session(app) {
         if esc {
@@ -114,19 +133,14 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
             app.close_tool_windows();
         } else if tools::cancel_pending(app) {
             // a registered tool dropped its pending input (the line's points, the measured points)
-        } else if !matches!(app.canvas.drag, Drag::None) {
-            // M2: the drag's content and selection come back, with no step and no reused id
-            app.canvas.drag = Drag::None;
-            let c = app.doc.cancel_continuous();
-            if c.any() {
-                app.after_edit(&c);
-            }
         } else if app.canvas.rotate_mode {
             app.canvas.rotate_mode = false;
             app.canvas.rot_pivot = None;
         }
-        // leaves rotate handles, keeps the selection
-        else if !app.doc.selection().is_empty() || !app.ui.op_sel.is_empty() {
+        // leaves rotate handles, keeps the selection; Preview's list of operations does not show it, so it is kept there too
+        else if !app.lists_operations()
+            && (!app.doc.selection().is_empty() || !app.ui.op_sel.is_empty())
+        {
             app.doc.sel_mut().clear();
             app.ui.op_sel.clear();
         } else if app.part_editing() && app.canvas.mode == Mode::Select {
@@ -255,6 +269,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     }
     tools::end_disallowed(app, &policy);
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
+    press::note_widget(&ctx, &resp);
     let rect = resp.rect;
     let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
     let zero = app.doc.data().stock.work_zero_xy();
@@ -302,33 +317,26 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     {
         ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
     }
-    if resp.hovered() {
-        let scroll = ctx.input(|i| i.smooth_scroll_delta.y);
-        if scroll != 0.0 {
-            let ns = (app.canvas.scale * (scroll * 0.0015).exp()).clamp(0.05, 500.0);
-            if let Some(m) = resp.hover_pos() {
-                let local = m - rect.min;
-                app.canvas.offset = local - (local - app.canvas.offset) * (ns / app.canvas.scale);
-            }
-            app.canvas.scale = ns;
+    let nav = crate::navigation::read(
+        &resp,
+        app.ui.prefs.navigation,
+        matches!(app.canvas.drag, Drag::None),
+    );
+    if nav.pan != egui::Vec2::ZERO {
+        app.canvas.offset += nav.pan;
+        app.canvas.view_touched = true;
+    }
+    if nav.zoom != 1.0 {
+        if let Some(m) = resp.hover_pos() {
+            (app.canvas.scale, app.canvas.offset) = crate::zoomcard::zoom_about(
+                app.canvas.scale,
+                app.canvas.offset,
+                m - rect.min,
+                nav.zoom,
+                0.05,
+                500.0,
+            );
             app.canvas.view_touched = true;
-        }
-        // a pinch on a trackpad, or Ctrl and the wheel
-        let pinch = crate::zoomcard::pinch(&ctx);
-        if (pinch - 1.0).abs() > 1e-4 {
-            if let Some(m) = resp.hover_pos() {
-                let (ns, no) = crate::zoomcard::zoom_about(
-                    app.canvas.scale,
-                    app.canvas.offset,
-                    m - rect.min,
-                    pinch,
-                    0.05,
-                    500.0,
-                );
-                app.canvas.scale = ns;
-                app.canvas.offset = no;
-                app.canvas.view_touched = true;
-            }
         }
     }
     // the rotate handles belong to one selection; a different selection ends them (Esc is handled with the other keys)
@@ -421,7 +429,11 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     };
 
     // ---------------------------------------------------------------- interaction
-    let inter = app.canvas_interact(&ctx, &resp, &frame);
+    let inter = if nav.captured {
+        Default::default()
+    } else {
+        app.canvas_interact(&ctx, &resp, &frame)
+    };
 
     // ---------------------------------------------------------------- render prep + pure paint
     sync_textures(&ctx, &app.doc, &mut app.canvas);
@@ -430,6 +442,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         placed: app.placed_shapes(),
         part_ghosts: app.part_edit_ghosts(),
         stale: app.stale(),
+        open_job: app.open_job(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
         loose_ends: overlays::LOOSE_ENDS
             .shown(app)

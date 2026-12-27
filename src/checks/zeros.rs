@@ -24,6 +24,7 @@ pub(super) fn zeros(d: &ProjectData, k: usize, _: &ProjectData) -> Vec<Finding> 
     }
     vec![Finding {
         sheet: None,
+        remedy: None,
         kind: Kind::ZeroMismatch,
         op: None,
         mv: None,
@@ -31,11 +32,8 @@ pub(super) fn zeros(d: &ProjectData, k: usize, _: &ProjectData) -> Vec<Finding> 
         count: 1,
         clamps: vec![],
         msg: tr_f(
-            "{sheet} has another Z zero than {first}. If you zero both files in the same place, one of them cuts too deep or in the air. Give both sheets the same Z zero, or set Z0 again before this file.",
-            &[
-                ("sheet", &sheets::numbered(d, k)),
-                ("first", &sheets::numbered(d, first)),
-            ],
+            "This sheet has another Z zero than {first}. Zeroed in the same place, one of the two cuts too deep or in the air. Give both the same Z zero, or set Z0 again before this file.",
+            &[("first", &sheets::numbered(d, first))],
         ),
     }]
 }

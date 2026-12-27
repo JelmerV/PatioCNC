@@ -499,17 +499,17 @@ fn problems(f: &ProjectFile) -> Vec<String> {
                 bad.push(format!("{tag}: ends at Z {z}, safe Z is {safe}"));
             }
         }
-        // nothing cut below the stock bottom without a warning
+        // nothing cut further below the stock's bottom than a through cut needs without a warning
         let bottom = -(if st.zm == "top" { st.t } else { st.zh });
         let air = d.ops.iter().all(|op| op.p.air);
         if let Some(deep) = t.deepest_cut_mm {
-            if !air
-                && deep < bottom - 0.01
-                && !o
-                    .notes
-                    .iter()
-                    .any(|x| x.contains("exceeds stock thickness") || x.contains("through"))
-            {
+            use patiocnc_core::toolpath::{Note, NoteCode, NoteLevel};
+            let said = |x: &Note| {
+                let of_depth = [NoteCode::DepthExceedsStock, NoteCode::InlayPlugTooTall];
+                x.level == NoteLevel::Warning && of_depth.contains(&x.code)
+            };
+            let under = patiocnc_core::checks::into_table(-deep, -bottom);
+            if !air && under && !o.notes.iter().any(said) {
                 bad.push(format!(
                     "{tag}: cuts to Z {deep}, below the stock bottom {bottom}, and no note says so"
                 ));

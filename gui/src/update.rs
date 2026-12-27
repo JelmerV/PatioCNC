@@ -15,11 +15,19 @@ use std::time::Duration;
 pub const REPO: &str = "JelmerV/PatioCNC";
 pub const CURRENT: &str = env!("CARGO_PKG_VERSION");
 
-/// Release notes (GitHub markdown) as plain text: headings without their #, bullets as •, no ** or `, links as their text.
+/// Release notes (GitHub markdown) as plain text: headings without their #, bullets as •, no ** or `, links as their text, and the text of a
+/// collapsed section without its tags.
 fn plain_notes(md: &str) -> String {
     let mut out = Vec::new();
     for line in md.lines() {
         let t = line.trim_end();
+        if matches!(t, "<details>" | "</details>") {
+            continue;
+        }
+        let t = t
+            .strip_prefix("<summary>")
+            .and_then(|t| t.strip_suffix("</summary>"))
+            .unwrap_or(t);
         let t = if t.starts_with('#') {
             t.trim_start_matches('#').trim_start()
         } else {
@@ -611,6 +619,11 @@ mod tests {
         assert_eq!(
             t,
             "What's new\n\nNew\n\u{2022} Tour. See the page and code.\n\nFull changelog: https://x"
+        );
+        let t = plain_notes("- **Linux x64:** [AppImage](https://x)\n<details>\n<summary>What's new</summary>\n\n- Tour\n</details>");
+        assert_eq!(
+            t,
+            "\u{2022} Linux x64: AppImage\nWhat's new\n\n\u{2022} Tour"
         );
     }
 }

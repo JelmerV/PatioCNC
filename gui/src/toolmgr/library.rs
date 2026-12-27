@@ -21,16 +21,23 @@ pub(super) enum LibAct {
 impl App {
     /// Write the libraries to disk (normalised copy; the live data keeps what the user is typing).
     pub fn save_tool_libs(&mut self) {
+        if let Err(e) = self.try_save_tool_libs() {
+            self.libs.tool_msg = e;
+        }
+    }
+
+    pub(crate) fn try_save_tool_libs(&mut self) -> Result<(), String> {
         self.libs.libs_dirty = false;
-        let Some(p) = libs_path() else { return };
-        let mut copy = self.libs.tool_libs.clone();
+        let p = libs_path().ok_or_else(|| tr("Settings and libraries").to_string())?;
+        let mut copy = self.libs.tool_libs_to_save();
         copy.repair();
         if let Some(dir) = p.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
         if let Err(e) = patiocnc_core::persist::write_if_changed(&p, copy.to_json().as_bytes()) {
-            self.libs.tool_msg = tr_f("Could not save the tool libraries: {e}", &[("e", &e)]);
+            return Err(tr_f("Could not save the tool libraries: {e}", &[("e", &e)]));
         }
+        Ok(())
     }
 
     /// Make the project's tools match the current library: tools the project brings along are
@@ -178,6 +185,8 @@ impl App {
     }
 
     pub(crate) fn after_lib_switch(&mut self, msg: Option<String>) {
+        // it was about the library before
+        self.libs.tool_question = None;
         self.libs.keep_project_tools = false;
         self.libs.tool_sel = self.libs.tool_libs.current().tools[0].id.clone();
         self.libs.confirm_tool_del = false;

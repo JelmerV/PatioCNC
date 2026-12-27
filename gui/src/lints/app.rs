@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "app/shared_geometry_tests.rs",
     "audit.rs",
+    "audit/tasks.rs",
     "fuzz.rs",
     "lints/app.rs",
     "lints/disabled.rs",
@@ -450,7 +451,6 @@ fn mut_app_functions_allowlist() {
         ("canvas/palette.rs", "tool_options_bar"),
         ("canvas/snap.rs", "read"),
         ("canvas/tabs.rs", "tab_bar"),
-        ("canvas/tools/curve_nodes.rs", "cancel_drag"),
         ("canvas/tools/curve_nodes.rs", "event"),
         ("canvas/tools/curve_nodes.rs", "key"),
         ("canvas/tools/line.rs", "event"),
@@ -482,15 +482,18 @@ fn mut_app_functions_allowlist() {
         ("canvas/tools/shape.rs", "event"),
         ("canvas/tools/text.rs", "event"),
         ("canvas/tools/trim.rs", "event"),
-        ("checkui.rs", "export_gate"),
+        ("checkui/gate.rs", "window"),
         ("cleanup.rs", "extras"),
         ("commands.rs", "window"),
         ("compareui.rs", "window"),
         ("csd.rs", "header"),
         ("dynin.rs", "add_points"),
         ("dynin.rs", "drive"),
+        ("editcurve.rs", "fields"),
+        ("editcurve.rs", "node_types"),
+        ("editcurve.rs", "type_buttons"),
+        ("editcurve.rs", "window"),
         ("editpoints.rs", "context"),
-        ("editpoints.rs", "curve_dialog"),
         ("exportui.rs", "window"),
         ("histui.rs", "window"),
         ("machmgr.rs", "body"),
@@ -516,7 +519,7 @@ fn mut_app_functions_allowlist() {
         ("text.rs", "begin_edit"),
         ("text.rs", "dialog"),
         ("text.rs", "place"),
-        ("toolhost.rs", "dialog"),
+        ("toolhost.rs", "follow"),
         ("toolmgr.rs", "body"),
         ("toolmgr.rs", "tool_manager"),
         ("toolmgr/form.rs", "tool_form"),
@@ -773,6 +776,8 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "gen_ms",
                 "gen_from",
                 "out_from",
+                "gen_units",
+                "out_units",
                 "checks",
                 "checks_ver",
                 "clamp_hits",
@@ -947,6 +952,29 @@ fn the_deny_attribute_covers_every_crate_root() {
         roots.iter().all(|r| repo_root.join(r).is_file()),
         "crate_roots invented a path: {roots:?}"
     );
+}
+
+/// Undo and Redo are buttons of the header and of no other place; the menus, the palette and the keys run the same action.
+#[test]
+fn undo_and_redo_are_buttons_of_the_header_only() {
+    let root = gui_src();
+    let mut files = Vec::new();
+    collect_rs(&root, &mut files);
+    let mut places = Vec::new();
+    for file in files {
+        let rel = file.strip_prefix(&root).unwrap().to_string_lossy();
+        let source = std::fs::read_to_string(&file).unwrap();
+        for call in strip_comments_and_strings(&source)
+            .split("action_icon_button(")
+            .skip(1)
+        {
+            let args = call.split(')').next().unwrap_or_default();
+            if args.contains("ActionId::Undo") || args.contains("ActionId::Redo") {
+                places.push(rel.to_string());
+            }
+        }
+    }
+    assert_eq!(places, ["csd.rs", "csd.rs"]);
 }
 
 /// The menus and the command palette take every item from the action list (`app::actions`): `menu.rs` builds its rows with

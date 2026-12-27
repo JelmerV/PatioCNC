@@ -1,4 +1,4 @@
-//! The status bar (workspace decision W9): three zones that never move. Left: what the active tool expects (the hints that were
+//! The status bar: three zones that never move. Left: what the active tool expects (the hints that were
 //! drawn over the drawing). Middle: where the pointer is on the drawing (the point a click would use), from the work zero, or else
 //! what the drawing holds and how much of it is selected. A note about what just happened takes the left and middle zones while it
 //! lasts. Right: the toolpath's state, the estimated time (a click opens the
@@ -135,7 +135,7 @@ fn hint_lines(ui: &Ui, w: f32) -> usize {
         .map(|h| {
             ui.painter()
                 .layout(
-                    tr(h).to_string(),
+                    crate::shortcuts::platform(tr(h)),
                     font.clone(),
                     egui::Color32::PLACEHOLDER,
                     w.max(1.0),
@@ -392,7 +392,7 @@ fn state_label(ui: &mut Ui, app: &App, slow: bool) {
             ));
             return;
         }
-        // the toolpath checks are worked out after the toolpath ("checking…"); their list opens from the bar under the header
+        // the toolpath checks are worked out after the toolpath ("checking…"); their list opens from the header
         crate::checkui::chip(ui, &app.tp);
         if app.tp.state.output.is_some() {
             return;
@@ -438,11 +438,11 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
     // middle one reads the pointer, since the feature is picked by clicking in the drawing)
     let feature = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection());
     let hint_text = match (
-        hint(ctx, app),
+        hint(ctx, app).map(crate::shortcuts::platform),
         feature.as_ref().filter(|_| pointer.is_some()),
     ) {
         (Some(h), Some(f)) => Some(format!("{f}  \u{b7}  {h}")),
-        (Some(h), None) => Some(h.to_string()),
+        (Some(h), None) => Some(h),
         (None, Some(f)) => Some(f.to_string()),
         (None, None) => None,
     };

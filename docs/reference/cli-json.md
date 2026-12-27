@@ -57,8 +57,8 @@ Status 1 without a report on stdout means that the report could not be written; 
 | `safe_height_mm`, `clamps` | The safe height, and the clamps' bounds and height, above the top of the stock |
 | `machine` | Name, post and travel. `default` is true when the project names no machine and these are the default machine's values |
 | `layers`, `groups`, `arrays` | `groups` holds placed texts (`text`) and imported drawings; `linked` marks shapes that follow others. An array's copies are not listed |
-| `shapes` | The shapes of the drawing: `kind` (`point`, `circle`, `ellipse`, `rectangle`, `line`, `open-path`, `curve` or `shape`), `closed`, `bounds_mm`, layer, group and array, and the `operations` that cut it, directly or through its layer |
-| `parts`, `instances` | Each Part or group with its shapes in its own coordinates, and where it is placed. The `instances` of a Part are the groups in it, placed in its coordinates. `skipped` instances are drawn but not cut |
+| `shapes` | The shapes of the drawing: `kind` (`point`, `circle`, `ellipse`, `rectangle`, `polygon`, `star`, `line`, `open-path`, `curve` or `shape`), `closed`, `bounds_mm`, layer, group and array, and the `operations` that cut it, directly or through its layer |
+| `parts`, `instances` | Each Part or group with its shapes in its own coordinates, and where it is placed. Resolve a shape’s `group` in the `groups` of its own Part or the top-level drawing. Group IDs can repeat across those scopes. The `instances` of a Part are the groups in it, placed in its coordinates. `skipped` instances are drawn but not cut |
 | `relief` | The name of the height map that relief and photo operations carve |
 | `operations` | `kind`, `depth_mm` (follows the stock for a through cut, the thickest of the sheets it cuts from; for a `chamfer` it is the chamfer's width), `pass_depth_mm` (`null`: the tool's), `tools` by `role` with `missing` when the project lacks that tool, the `shapes` and `layers` it cuts, and `sheet`, the number of the sheet an inlay's plug was put on (`null` beside its pocket, and for every other kind) |
 | `tools` | Geometry, speeds and the `operations` that use each |
@@ -79,7 +79,7 @@ One program per sheet that has something to cut. `sheet` is its number, as in `s
 
 Each problem has its `stage`, the `sheet` it is about (as in `programs`; `null` when it is about the project, and for the drawing's checks of a project with one sheet), how many shapes, moves or Parts it covers (`count`), and the fields of a [serialized diagnostic](../architecture/diagnostics.md#contract-for-consumers): `code`, `category`, `level` (`info`, `warning`, `error`), `op`, `operation`, `setting`, `role`, `tool`, `shapes`, `at`, `line`, `event`, `values`, `post_file`, `post_line` and `text`. `shapes` holds the ids of the drawn shapes; a copy or a placed Part's shape is reported as the shape it was made from. In a problem with a `sheet`, `at` is measured from that sheet's lower-left corner.
 
-The codes are the generator's (`NoteCode`), `check.<kind>` for the findings of `checks` (such as `check.clamp` and `check.cut-loose`), and `project.unreadable`, `project.refused`, `project.converted`, `machine.unreadable`, `machine.folder` and `geometry.relief-out-of-date`. Two stages can report the same fact, such as shapes beyond the stock, under codes of their own.
+The codes are the generator's (`NoteCode`), `check.<kind>` for the findings of `checks` (such as `check.clamp` and `check.cut-loose`), and `project.unreadable`, `project.refused`, `project.converted`, `machine.unreadable`, `machine.folder` and `geometry.relief-out-of-date`. Two stages can report the same fact, such as shapes beyond the stock, under codes of their own. When the checks of the drawing or of a program stop on a fault of their own, the report says so as `check.unchecked`, at level `error`, with the `stage` and the `piece` nobody looked at.
 
 ## Example
 

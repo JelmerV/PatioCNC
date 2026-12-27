@@ -116,6 +116,10 @@ pub fn fit_affine(src: &[LoopData], now: &[&LoopData]) -> Option<(Affine, f64)> 
     if src.len() != now.len() || src.is_empty() {
         return None;
     }
+    // the letters are set as polylines: a curve shape was edited by hand, however little it moved
+    if now.iter().any(|l| l.is_native()) && !src.iter().any(|l| l.is_native()) {
+        return None;
+    }
     if src
         .iter()
         .zip(now)

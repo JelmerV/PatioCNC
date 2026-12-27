@@ -1,11 +1,11 @@
 //! Finger joint: cuts tabs or slots into the edges of the selected rectangles, for plates that slot together. The fingers are
 //! as deep as the stock is thick, and remember how they were cut (`FingerSpec`), so a new stock thickness cuts them again
 //! (`commands::project::set_stock`). Each rectangle is replaced by its jointed outline (and its dogbone reliefs), which
-//! become the selection. OK closes the window once the fingers are cut.
+//! become the selection. The tool ends once the fingers are cut.
 use super::corners::{self, CutterFrom};
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
-    ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
+    ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::{n_, tr, tr_f, tr_nf};
 use crate::ids;
@@ -188,7 +188,6 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     shortcut: None,
     fields: FIELDS,
     finish: Finish::Once,
-    apply: n_("OK"),
     scope: Scope::Selection,
     points: false,
     button: None,
@@ -286,7 +285,7 @@ impl TypedTool for Fingers {
 pub fn has_rect(d: &ProjectData, sel: &Selection) -> bool {
     d.loops
         .iter()
-        .any(|l| sel.contains(&l.id) && l.rc.is_some() && l.closed())
+        .any(|l| sel.contains(&l.id) && shapes::is_rect(l) && l.closed())
 }
 
 /// The fingers of `p` cut into every selected rectangle, as deep as the sheet it lies on is thick, the dogbones (if any) for a cutter of
@@ -295,7 +294,7 @@ fn edits(ctx: &ToolContext, p: &Params, dog: Option<f64>) -> Planned {
     let d = ctx.data;
     let rects: Vec<usize> = ids::positions(d, ctx.selection)
         .into_iter()
-        .filter(|&i| d.loops[i].rc.is_some() && d.loops[i].closed())
+        .filter(|&i| shapes::is_rect(&d.loops[i]) && d.loops[i].closed())
         .collect();
     if p.edges.iter().all(|e| *e == Edge::Flat) {
         return Planned::nothing(ToolNote::warning(
@@ -348,7 +347,10 @@ fn edits(ctx: &ToolContext, p: &Params, dog: Option<f64>) -> Planned {
             ));
         };
         dogs += n;
-        edits.push(PlanEdit::Remove { id: l.id });
+        edits.push(PlanEdit::Remove {
+            id: l.id,
+            to: Removed::Remade,
+        });
         edits.extend(made.into_iter().map(|mut shape| {
             shape.ops = l.ops.clone();
             PlanEdit::Add {

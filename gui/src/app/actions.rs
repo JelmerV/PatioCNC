@@ -5,7 +5,7 @@
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use crate::frame::Side;
 use eframe::egui::{self, Key, Modifiers, Ui};
-use patiocnc_core::curve::SegType;
+use patiocnc_core::curve::{NodeType as Node, SegType};
 use patiocnc_core::drawing_export::Format;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::tools::{Chord, ToolDescriptor};
@@ -13,7 +13,10 @@ use patiocnc_core::usage::Surface;
 use patiocnc_core::workflow::{self, StepOf};
 
 mod reasons;
+mod shortcut;
 use reasons::*;
+pub use shortcut::Shortcut;
+use shortcut::{cmd, cmd_shift, plain};
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -98,8 +101,11 @@ pub enum ActionId {
     CurveCubics,
     CurveCorner,
     CurveSmooth,
+    CurveSymmetric,
     CurveReverse,
     CurveOpenClose,
+    CurveFromPolyline,
+    CurveToPath,
     CurveToPolyline,
     // Generate
     GenBox,
@@ -182,64 +188,6 @@ impl Group {
     }
 }
 
-/// A key combination (`Ctrl` is `Cmd` on a Mac, as everywhere in the app).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shortcut {
-    pub mods: Modifiers,
-    pub key: Key,
-}
-
-const fn plain(key: Key) -> Shortcut {
-    Shortcut {
-        mods: Modifiers::NONE,
-        key,
-    }
-}
-const fn cmd(key: Key) -> Shortcut {
-    Shortcut {
-        mods: Modifiers::COMMAND,
-        key,
-    }
-}
-const fn cmd_shift(key: Key) -> Shortcut {
-    Shortcut {
-        mods: Modifiers {
-            alt: false,
-            ctrl: false,
-            shift: true,
-            mac_cmd: false,
-            command: true,
-        },
-        key,
-    }
-}
-
-impl Shortcut {
-    /// As the menus and the shortcut window write it: "Ctrl+Shift+Z", "Del", "F1".
-    pub fn text(self) -> String {
-        let mut s = String::new();
-        if self.mods.command {
-            s.push_str("Ctrl+");
-        }
-        if self.mods.shift {
-            s.push_str("Shift+");
-        }
-        s.push_str(match self.key {
-            Key::Delete => "Del",
-            Key::Backspace => "Backspace",
-            Key::Num1 => "1",
-            Key::Num2 => "2",
-            Key::Num3 => "3",
-            k => k.name(),
-        });
-        s
-    }
-    /// A plain letter or Delete: off while tabs are placed or points edited (those modes have keys of their own).
-    fn is_plain(self) -> bool {
-        !self.mods.command && !self.mods.alt && !matches!(self.key, Key::F1 | Key::F2)
-    }
-}
-
 /// One user action.
 pub struct Action {
     pub id: ActionId,
@@ -273,6 +221,15 @@ impl Action {
         self.keys
             .iter()
             .copied()
+            .chain(if cfg!(target_os = "macos") {
+                match self.id {
+                    ActionId::Preferences => Some(cmd(Key::Comma)),
+                    ActionId::Quit => Some(cmd(Key::W)),
+                    _ => None,
+                }
+            } else {
+                None
+            })
             .chain(self.tool.and_then(|d| d.shortcut).and_then(chord))
     }
 }
@@ -325,7 +282,7 @@ macro_rules! act {
 }
 
 /// The action of a registered shape tool: label, palette words, step and key come from its descriptor (`patiocnc_core::tools`),
-/// so no metadata is written twice; it opens the tool's window in the tool host.
+/// so no metadata is written twice; it opens the tool in the inspector.
 macro_rules! tool_act {
     ($id:ident, $desc:path, $group:ident) => {
         Action {
@@ -389,7 +346,7 @@ pub static ACTIONS: &[Action] = &[
     act!(ExportDrawingDxf, n_("Export drawing as DXF…"), File, Any, keys: [], palette: Some("save drawing vector dxf cad"), why: drawing_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, false), short: n_("DXF…")),
     act!(ExportSelectionSvg, n_("Export selection as SVG…"), File, Any, keys: [], palette: Some("save selection vector svg"), why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Svg, true), short: n_("SVG…")),
     act!(ExportSelectionDxf, n_("Export selection as DXF…"), File, Any, keys: [], palette: Some("save selection vector dxf cad"), why: selection_export_why, run: |a, _| a.export_drawing_dialog(Format::Dxf, true), short: n_("DXF…")),
-    act!(Export, n_("Export G-code…"), File, Any, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog()),
+    act!(Export, n_("Export G-code…"), File, Export, keys: [cmd(Key::E)], palette: Some("nc save machine"), why: export_why, run: |a, _| a.export_gcode_dialog(), tip_with: export_tip),
     act!(SetupSheet, n_("Setup sheet…"), File, Any, keys: [], palette: Some("print paper job"), why: sheet_why, run: |a, _| a.setup_sheet_dialog()),
     act!(ToolLibrary, n_("Tool library…"), File, Any, keys: [], palette: Some("cutters bits"), why: ok, run: |a, _| a.ui.win.tools = true),
     act!(Machines, n_("Machines…"), File, Any, keys: [], palette: Some("post processor router"), why: ok, run: |a, _| a.ui.win.machines = true),
@@ -411,10 +368,8 @@ pub static ACTIONS: &[Action] = &[
     act!(Duplicate, n_("Duplicate"), Edit, Any, keys: [cmd(Key::D)], palette: Some("copy clone"), why: |a| some(patiocnc_core::why::groups::duplicate_independent(a.doc.data(), a.doc.selection())), run: |a, _| a.duplicate_selection()),
     act!(DuplicateLinked, n_("Duplicate as linked copy"), Edit, Any, keys: [cmd_shift(Key::D)], palette: Some("part block symbol instance reuse"), why: |a| some(patiocnc_core::why::groups::duplicate_linked(a.doc.data(), a.doc.selection())), run: |a, _| a.duplicate_linked(), tip: n_("The same group once more: a change inside one copy changes them all")),
     act!(PasteArtwork, n_("Paste SVG or picture"), Edit, Design, keys: [cmd(Key::V)], palette: Some("clipboard svg image bitmap"), why: |a| a.tools.pic.is_open().then(|| tr("Choose how to import the current picture first.").into()), run: |a, _| a.paste_artwork()),
-    act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: sel_why, run: |a, _| a.request_delete()),
+    act!(Delete, n_("Delete"), Edit, Any, keys: [plain(Key::Delete), plain(Key::Backspace)], palette: Some("remove erase"), why: delete_why, run: |a, _| a.request_delete()),
     act!(Rename, n_("Rename…"), Edit, Any, keys: [plain(Key::F2)], palette: Some("name object"), why: |a| (patiocnc_core::selection::unit_count(a.doc.data(), a.doc.selection()) != 1).then(|| tr("Select one object").into()), run: |a, ctx| {
-        // the object list is in the left panel, which `Export` does not have
-        if a.ui.step == Step::Export { a.ui.step = Step::Design; }
         if let Some(&id) = a.doc.selection().iter().next() { a.ui.reveal_panel(Side::Left); crate::panels::show_objects(ctx, a.ui.step); crate::objlist::start_rename(ctx, id); }
     }),
     act!(Group, n_("Group"), Edit, Any, keys: [cmd(Key::G)], palette: Some("join together"), why: |a| some(patiocnc_core::why::groups::group(a.doc.data(), a.doc.selection())), run: |a, _| a.group_selection()),
@@ -470,10 +425,17 @@ pub static ACTIONS: &[Action] = &[
     act!(CurveLines, n_("Segments to lines"), Modify, Design, keys: [], palette: Some("curve node segment straight"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Line), tip: n_("The segments at the selected nodes of the curve become straight lines")),
     act!(CurveArcs, n_("Segments to arcs"), Modify, Design, keys: [], palette: Some("curve node segment arc circle round"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Arc), tip: n_("The segments at the selected nodes of the curve become circular arcs")),
     act!(CurveCubics, n_("Segments to curves"), Modify, Design, keys: [], palette: Some("curve node segment bezier cubic handles"), why: |a| a.curve_segments_why(), run: |a, _| a.curve_segments_to(SegType::Cubic), tip: n_("The segments at the selected nodes of the curve become curves with handles. An arc becomes curves within a quarter of the job accuracy of it."), tip_with: |a| a.curve_cubics_tip()),
-    act!(CurveCorner, n_("Make corner"), Modify, Design, keys: [], palette: Some("curve node corner cusp break handle"), why: |a| a.curve_corner_why(), run: |a, _| a.make_curve_corner(), tip: n_("The next drag of a handle of the selected smooth nodes moves that handle alone")),
-    act!(CurveSmooth, n_("Make smooth"), Modify, Design, keys: [], palette: Some("curve node smooth tangent align handle"), why: |a| a.curve_smooth_why(), run: |a, _| a.make_curve_smooth(), tip: n_("The handles of the selected nodes line up through the node, each keeping its length")),
+    act!(CurveCorner, n_("Corner node"), Modify, Design, keys: [], palette: Some("curve type corner cusp break handle"), why: |a| a.curve_type_why(Node::Corner), run: |a, _| a.set_curve_type(Node::Corner), short: n_("Corner"), tip: n_("Each handle of the selected nodes moves on its own")),
+    act!(CurveSmooth, n_("Smooth node"), Modify, Design, keys: [], palette: Some("curve type smooth tangent align handle"), why: |a| a.curve_type_why(Node::Smooth), run: |a, _| a.set_curve_type(Node::Smooth), short: n_("Smooth"), tip: n_("The handles of the selected nodes stay in line through the node, each with its own length")),
+    act!(CurveSymmetric, n_("Symmetric node"), Modify, Design, keys: [], palette: Some("curve type symmetric mirror equal handle"), why: |a| a.curve_type_why(Node::Symmetric), run: |a, _| a.set_curve_type(Node::Symmetric), short: n_("Symmetric"), tip: n_("The handles of the selected nodes stay in line through the node and equally long")),
     act!(CurveReverse, n_("Reverse curve"), Modify, Design, keys: [], palette: Some("curve direction flip"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.reverse_selected_curves()),
     act!(CurveOpenClose, n_("Open or close curve"), Modify, Design, keys: [], palette: Some("curve closed open join"), why: |a| a.curve_close_why(), run: |a, _| a.toggle_curve_closed()),
+    tool_act!(
+        CurveFromPolyline,
+        patiocnc_core::tools::to_curve::DESCRIPTOR,
+        Modify
+    ),
+    act!(CurveToPath, n_("Convert to path"), Modify, Design, keys: [], palette: Some("curve rectangle ellipse polygon star plain outline"), why: |a| some(patiocnc_core::why::to_path(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.selected_shapes_to_paths(), tip: n_("The outline stays; the width, height, corners and fillet it was made with can then no longer be typed")),
     act!(CurveToPolyline, n_("Convert to polyline"), Modify, Design, keys: [], palette: Some("curve points flatten"), why: |a| some(patiocnc_core::why::curves_in(&patiocnc_core::tools::ToolContext::of(&a.doc))), run: |a, _| a.selected_curves_to_polylines(), tip: n_("The selected curves become polylines of their points; Undo brings the curves back")),
     // Generate
     tool_act!(GenBox, patiocnc_core::tools::boxes::DESCRIPTOR, Generate),
@@ -517,15 +479,15 @@ pub static ACTIONS: &[Action] = &[
     act!(ResetPanelWidths, n_("Reset panel widths"), View, Any, keys: [], palette: Some("default side panel width size layout"),
         why: |a| a.ui.panel_widths_at_default().then(|| tr("Side panels are already at their default widths").into()),
         run: |a, _| a.ui.reset_panel_widths()),
-    act!(Checks, n_("Checks"), View, Any, keys: [], palette: Some("toolpath warnings"), why: |a| crate::checkui::unavailable(&a.tp).map(str::to_owned),
-        run: |a,_| { a.ui.win.checks = true; a.ui.check_sel = None; }, tip: n_("All the warnings about the toolpath")),
+    act!(Checks, n_("Checks"), View, Any, keys: [], palette: Some("toolpath warnings"), why: ok,
+        run: App::toggle_checks, tip: n_("All the warnings about the toolpath"), checked: |a| a.ui.win.checks),
     act!(Arrange, n_("Arrange shapes"), View, Operations, keys: [plain(Key::A)], palette: Some("move shapes pick safe operations"), why: ok,
         run: |a, _| a.ui.arrange = !a.ui.arrange, checked: |a| a.ui.arrange),
-    act!(Stock, n_("Change stock"), View, Any, keys: [], palette: Some("material size zero thickness project"), why: ok, run: App::open_job_setup),
+    act!(Stock, n_("Job setup"), View, Any, keys: [], palette: Some("change stock material size zero thickness machine clamps project"), why: ok, run: App::open_job_setup, tip: n_("The machine, the stock with its zero, and the clamps")),
     // Steps
     act!(StepDesign, n_("Design"), Steps, Design, keys: [cmd(Key::Num1)], palette: Some("step drawing draw"), why: ok, run: |_, _| {}, tip: n_("Draw and set up the job: machine, stock, shapes")),
     act!(StepOperations, n_("Operations"), Steps, Operations, keys: [cmd(Key::Num2)], palette: Some("step toolpaths cuts"), why: ok, run: |_, _| {}, tip: n_("Add operations, tabs, start points and clamps")),
-    act!(StepExport, n_("Export"), Steps, Export, keys: [cmd(Key::Num3)], palette: Some("step 3d preview simulation gcode"), why: ok, run: |_, _| {}, tip: n_("Check the 3D simulation and the warnings, and export the G-code")),
+    act!(StepExport, n_("Preview"), Steps, Export, keys: [cmd(Key::Num3)], palette: Some("step 3d simulation gcode export"), why: ok, run: |_, _| {}, tip: n_("Replay the G-code in 3D and check the job before you export it")),
     // Help
     act!(Palette, n_("Command palette"), Help, Any, keys: [cmd(Key::K)], palette: None, why: ok, run: |a, _| { let c = &mut a.ui.commands; c.toggle(); }),
     act!(Tour, n_("Quick tour"), Help, Any, keys: [], palette: Some("help introduction"), why: ok, run: |a, _| a.ui.tour.start(), tip: n_("A two-minute look at where things are")),
@@ -538,7 +500,7 @@ pub static ACTIONS: &[Action] = &[
 
 /// The action `id`.
 pub fn action(id: ActionId) -> &'static Action {
-    // ACTIONS is in the order of ActionId (a test checks it)
+    // in the order of ActionId (a test checks it)
     &ACTIONS[id as usize]
 }
 
@@ -565,15 +527,18 @@ pub fn key_text(a: &Action) -> String {
 
 impl App {
     /// Runs `id`: when it cannot run now it only says why; otherwise it switches to its step first (`workflow::step_for`).
-    /// Started from a panel or window; [`App::run_action_from`] names another surface.
+    /// Started from a panel or window; else [`App::run_action_from`].
     pub fn run_action(&mut self, ctx: &egui::Context, id: ActionId) {
         self.run_action_from(ctx, id, Surface::Panel);
     }
 
-    /// [`App::run_action`], started from `surface` (the menu bar, the palette, a key, the right-click menu, the header):
+    /// [`App::run_action`], started from `surface` (menu bar, palette, key, right-click menu, header):
     /// the usage recorder keeps which, and whether the action could run.
     pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
+        if self.waits_for_drag(a) {
+            return;
+        }
         let why = (a.why)(self);
         crate::usage::action(id, surface, why.is_some());
         if let Some(why) = why {
@@ -605,9 +570,8 @@ impl App {
         }
     }
 
-    /// Ctrl+K always works. Focused workspace controls also allow help.
-    /// Tab placement and point editing reserve plain letters. Try more modifiers first
-    /// because egui's `consume_key` ignores an extra Shift.
+    /// Ctrl+K always works, help also in focused workspace controls. Tab placement and point editing reserve plain letters.
+    /// More modifiers first: `consume_key` ignores an extra Shift.
     pub fn action_keyboard(&mut self, ctx: &egui::Context) {
         let palette = action(ActionId::Palette);
         if palette
@@ -747,12 +711,14 @@ impl App {
         false
     }
 
-    /// An icon button for `id` (the header's Undo/Redo), with the action's label as its tip ("Undo Resize rectangle (Ctrl+Z)").
+    /// An icon button for `id` (the header's Undo/Redo), with the action's label as its tip ("Undo Resize rectangle (Ctrl+Z)"),
+    /// filled when it is the `primary` one of the step.
     pub fn action_icon_button(
         &mut self,
         ui: &mut Ui,
         id: ActionId,
         icon: crate::icons::Icon,
+        primary: bool,
     ) -> bool {
         let a = action(id);
         let why = (a.why)(self);
@@ -762,7 +728,8 @@ impl App {
         } else {
             format!("{} ({k})", label(self, a))
         };
-        let r = crate::icons::icon_button_why(ui, icon, false, why.as_deref(), &tip);
+        let r =
+            crate::icons::icon_button_why(ui, icon, primary && why.is_none(), why.as_deref(), &tip);
         if r.clicked() && why.is_none() {
             let ctx = ui.ctx().clone();
             self.run_action_from(&ctx, id, Surface::Header);

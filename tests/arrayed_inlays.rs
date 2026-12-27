@@ -73,7 +73,8 @@ fn said(d: &ProjectData, shape: &Selection) -> Option<(&'static str, Vec<String>
     let with = with_inlay(d, shape);
     let picker = parts::inlay_refused(d, shape);
     assert_eq!(why::add_operation(d, shape, OpKind::Inlay), picker);
-    let project = parts::inlay_conflicts(&with);
+    let project = parts::inlay_conflicts(&with).into_iter().map(|c| c.1);
+    let project: Vec<String> = project.collect();
     assert_eq!(picker.is_some(), !project.is_empty(), "{project:?}");
     for units in [Units::Metric, Units::Imperial] {
         let first = project.first().cloned();

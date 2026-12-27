@@ -94,6 +94,11 @@ impl App {
         self.ui.focus_operation(ctx, &mut self.doc, id);
     }
 
+    /// Whether the left panel lists the operations of the job in Preview: to look at, not to change.
+    pub(crate) fn lists_operations(&self) -> bool {
+        self.ui.step == Step::Export && !showing_objects(&self.ctx, self.ui.step)
+    }
+
     pub(crate) fn open_operation_gallery(&mut self, ctx: &egui::Context) {
         self.ui.step = Step::Operations;
         choose(ctx, self.ui.step, false);
@@ -117,7 +122,7 @@ impl App {
             fmt_len(ui, st.t)
         );
         let z = super::z_zero_label(ui, st);
-        let zero = format!("XY {} · Z0 {z}", super::label_of(super::ZEROS, &st.zr));
+        let zero = format!("XY {} · Z0 {z}", super::xy_zero_label(st));
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
         let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
@@ -126,7 +131,7 @@ impl App {
         } else {
             (
                 egui::Button::new(label).wrap(),
-                tr("Change stock").to_owned(),
+                tr("The machine, the stock with its zero, and the clamps").to_owned(),
             )
         };
         let job = ui.add(card.min_size(egui::vec2(w, 0.))).on_hover_text(tip);
@@ -142,7 +147,7 @@ impl App {
         }
     }
 
-    /// Returns true for the object tree. Only Design and Operations have a navigator.
+    /// Returns true for the object tree.
     pub(super) fn navigator(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
         // Leave a complete operation row below the switches and gallery, even
@@ -169,17 +174,20 @@ impl App {
                     choose(ui.ctx(), step, show);
                 }
             }
-            if !objects && step == Step::Operations && self.ui.op_sel.len() <= 1 {
-                self.selected_operation_menu(ui);
+            let one = step == Step::Export || step == Step::Operations && self.ui.op_sel.len() <= 1;
+            if !objects && one {
+                self.marked_operation_menu(ui);
             }
         });
         if objects {
-            if !self.ui.prefs.operation_presets.is_empty() {
+            if step != Step::Export && !self.ui.prefs.operation_presets.is_empty() {
                 crate::presetui::panel(ui, self, tr("Apply preset"));
             }
             return true;
         }
-        self.operation_gallery(ui);
+        if step != Step::Export {
+            self.operation_gallery(ui);
+        }
         self.operation_rows(ui);
         false
     }
@@ -287,17 +295,20 @@ impl App {
         let d = self.doc.data();
         // the project as it was when the toolpath was made: it may have changed since
         let from = tp.out_from.as_deref().unwrap_or(d);
-        let sheets = patiocnc_core::sheets::all(from);
+        let shown = |id: OperationId| {
+            self.canvas.solo_op.is_none_or(|solo| solo == id) && d.ops.iter().any(|o| o.id == id)
+        };
+        let seen: Vec<bool> = from.ops.iter().map(|o| shown(o.id)).collect();
+        let seen = |op: usize| seen.get(op).is_some_and(|&s| s);
         // each sheet's toolpath is drawn where the sheet lies
-        let near = tp.first.iter().chain(&tp.others).filter_map(|part| {
-            let at = sheets.get(part.index)?;
-            let q = [p[0] - at.x, p[1] - at.y];
-            let (op, dist) = patiocnc_core::selection::pick_cut(&part.output.moves, q, tol)?;
+        let parts = (tp.first.iter().chain(&tp.others)).zip(self.part_places());
+        let near = parts.filter_map(|(part, at)| {
+            let at = at?;
+            let q = [p[0] - at[0], p[1] - at[1]];
+            let (op, dist) = patiocnc_core::selection::pick_cut(&part.output.moves, q, tol, seen)?;
             Some((from.ops.get(op)?.id, dist))
         });
-        near.filter(|(id, _)| d.ops.iter().any(|o| o.id == *id))
-            .filter(|(id, _)| self.canvas.solo_op.is_none_or(|solo| solo == *id))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+        near.min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     pub(crate) fn save_operation_preset(

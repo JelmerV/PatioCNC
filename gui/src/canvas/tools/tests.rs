@@ -375,7 +375,7 @@ fn esc_clears_the_measurement_before_the_selection_and_then_the_tool() {
     assert_eq!(r.app.canvas.mode, Mode::Select);
 }
 
-/// Esc closes whichever tool window is open first, through the registry: the tool host's and every one of `WINDOWS`
+/// Esc ends whichever tool is open first, through the registry: the tool host's and every one of `WINDOWS`
 /// (Surface and Relief from shapes included); the selection stays for the next press.
 #[test]
 fn esc_closes_any_tool_window_before_the_selection() {
@@ -655,7 +655,9 @@ fn edit_points_picks_a_shape_drags_a_point_and_adds_one_on_an_edge() {
     assert_eq!(r.app.canvas.node_edit, Some(a));
     assert_eq!(
         (session(&r.app).expect("running").hooks.hint)(&r.app),
-        patiocnc_core::i18n::tr("Drag a point \u{b7} click an edge to add one \u{b7} Del removes")
+        patiocnc_core::i18n::tr(
+            "Drag a node, handle or segment \u{b7} click a segment to add a node \u{b7} Del removes"
+        )
     );
 
     let n = r.points(a).len();
@@ -984,8 +986,10 @@ fn double_clicking_placed_text_in_operations_enters_design_without_rotate_handle
 
 mod circle;
 mod click_toolpath;
-mod corners;
+mod drawn;
+mod gestures;
 mod groups;
+mod node_types;
 mod nodes;
 mod path;
 mod path_arcs;

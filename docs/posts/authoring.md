@@ -247,8 +247,8 @@ template that writes nothing for one of them stops the export, so a stop can nev
   give: the current position). `{G}` is the motion code. Write `{S}`, not `S{S}`: the word writes its letter, and a letter
   right before its own word is a load error.
 - `{name}` is a variable; `{name|comment}` makes it safe inside a comment (plain ASCII, `(` `)` as `-`, `″` and `"` as
-  `in`); `{name|plain}` makes it a plain message (ASCII, no `;` `(` `)`, a space between a letter and a number so "Z0" does
-  not read as a move, trimmed). `{{` and `}}` write braces.
+  `in`, `~` as `-` and no `!`: GRBL acts on both even in a comment); `{name|plain}` makes it a plain message (ASCII, no `;`
+  `(` `)` `!`, `~` as `-`, a space between a letter and a number so "Z0" does not read as a move, trimmed). `{{` and `}}` write braces.
 - A placeholder with no value takes the whitespace before it with it: `{G} {X} {Y} {Z}` writes `G0 X10 Z5` when Y did not
   change. A line with placeholders of which none has a value is left out (a move that writes nothing, a park the program
   does not have). A cut that moves no axis only sets the feed (the built-ins write `G1 F800`); with a `modal` F it writes no
@@ -302,7 +302,7 @@ built-ins have the first four (`line_numbers`, `arcs`, `start_code`, `end_code`,
 |---|---|---|
 | `line_numbers` | bool | the engine numbers every line (`N10`, step 10), after everything else |
 | `arcs` | bool | the engine fits arcs over the whole program, not only trochoidal loops |
-| `start_code`, `end_code` | text | the engine puts these lines in before the first lift and before the last line (blank lines and the spaces around a line left out; whole-line `( … )` in the comment style) |
+| `start_code`, `end_code` | text | the engine puts these lines in before the first lift and before the last line (blank lines and the spaces around a line left out; whole-line `( … )` in the comment style, its comments in plain ASCII without `!` and with `~` as `-`) |
 | `stop_spindle_before_tool_change` | bool | the generator (whether the program stops the spindle before a tool change) and the export's tool-changer check (below) |
 | `park_z` | number | the generator: the park height at the end (mm, work Z), and the lift before every tool change of an `atc` post |
 

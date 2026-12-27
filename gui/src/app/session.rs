@@ -114,6 +114,7 @@ impl App {
                 self.tp.state.gen_pending = true;
                 self.canvas.fit_pending = true;
                 self.doc.mark_dirty();
+                self.complete_welcome();
             }
             Err(e) => {
                 self.new_project();
@@ -122,9 +123,10 @@ impl App {
         }
     }
 
-    pub(super) fn reset_after_load(&mut self) {
+    pub(crate) fn reset_after_load(&mut self) {
         // the document was just replaced (`Document::replace`): ids normalized, history empty, nothing selected
         self.ui.inspector = None;
+        self.tools.host.leave_project();
         // edits of a Part that the project refused were given up
         if self.canvas.part_edit.take().is_some() {
             self.ui.error = None;
@@ -136,6 +138,8 @@ impl App {
         self.canvas.pick_cycle = None;
         self.canvas.solo_op = None;
         self.canvas.sheet = patiocnc_core::ids::ObjectId::NONE;
+        (self.ui.v3.goto_op, self.ui.v3.goto_line) = (None, None);
+        self.ui.v3.part = 0;
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.canvas.pen.clear();
@@ -149,8 +153,13 @@ impl App {
         self.ui.check_sel = None;
         self.libs.keep_project_tools = false;
         self.libs.keep_project_machine = false;
+        self.libs.forget_tool_question();
+        // (before the library takes the project's tools)
+        let library = &self.libs.tool_libs.current().tools;
+        let foreign = patiocnc_core::toolswap::foreign(self.doc.data(), library);
         let n = self.sync_tools();
         self.sync_machine();
+        self.ask_about_tools(foreign);
         // operations that moved to another cutter are a change to save; a library or machine copy brought up to date is not
         if n > 0 {
             self.doc.mark_dirty();
@@ -377,7 +386,7 @@ impl App {
         s.theme = Some(self.ui.theme_mode.clone());
         s.selection_anchor = Some(self.canvas.selection_anchor);
         s.show_left = Some(self.ui.show_left);
-        s.show_right = Some(self.ui.show_right);
+        s.show_right = Some(self.ui.show_right && !crate::toolhost::panel::borrowed(self));
         let lw = crate::frame::Side::Left.clamp(self.ui.left_width);
         let rw = crate::frame::Side::Right.clamp(self.ui.right_width);
         s.left_width = ((lw - crate::LEFT_W).abs() >= 0.5).then_some(lw.round());

@@ -237,7 +237,7 @@ impl Strategy for VCarve {
                 zmax = fd;
             } else if fd > zmax + 1e-9 {
                 notes.push(
-                    Note::of_op(k, tr_f("{pre}the flat depth ({v} {un}) is deeper than the V-carve depth, so it is {v2} {un2}.", &[("pre", &pre), ("v", &num(fl(fd))), ("un", &un), ("v2", &num(fl(zmax))), ("un2", &un)]))
+                    Note::of_op(k, tr_f("⚠ {pre}the flat depth is {v2} {un2} instead of {v} {un}: the V-carve goes no deeper. Raise its depth, or choose a wider bit.", &[("pre", &pre), ("v", &num(fl(fd))), ("un", &un), ("v2", &num(fl(zmax))), ("un2", &un)]))
                         .code(NoteCode::VcarveFlatDepthClamped)
                         .setting(Setting::Flat)
                         .value("flat", fd, Unit::Mm)
@@ -249,9 +249,9 @@ impl Strategy for VCarve {
                     // a flat depth is set here, so the end mill is not idle
                     FlatClearing::Idle => {}
                     FlatClearing::Missing => notes.push(
-                        Note::of_op(k, tr_f("{pre}the flat end mill is not in the tool list: the V-bit clears the floor.", &[("pre", &pre)])).code(NoteCode::VcarveFlatMillMissing).setting(Setting::Tool2).tool(ToolRole::Second, None)),
+                        Note::of_op(k, tr_f("⚠ {pre}the flat end mill is not in the tool list, so the V-bit clears the floor. Choose another one.", &[("pre", &pre)])).code(NoteCode::VcarveFlatMillMissing).setting(Setting::Tool2).tool(ToolRole::Second, None)),
                     FlatClearing::Unfit => notes.push(
-                        Note::of_op(k, tr_f("{pre}\"Clear with\" needs a flat end mill with its values set: the V-bit clears the floor.", &[("pre", &pre)])).code(NoteCode::VcarveFlatMillUnfit).setting(Setting::Tool2).tool(ToolRole::Second, None)),
+                        Note::of_op(k, tr_f("⚠ {pre}\"Clear with\" needs a flat end mill with all its values, so the V-bit clears the floor. Choose another one.", &[("pre", &pre)])).code(NoteCode::VcarveFlatMillUnfit).setting(Setting::Tool2).tool(ToolRole::Second, None)),
                     FlatClearing::Mill(mill) => {
                         // this operation's own values for the flat end mill (the V-bit's are `custom`)
                         custom_feeds_note(&mill.held, &mut notes, k, "flat end mill", Some(&mill.tool.id));
@@ -293,7 +293,7 @@ impl Strategy for VCarve {
                         }
                         if layers.is_empty() && wall_stock > 0.0 {
                             notes.push(
-                                Note::of_op(k, tr_f("{pre}The end mill has no room with {v} {un} of wall stock. The V-bit cuts the floor.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]))
+                                Note::of_op(k, tr_f("⚠ {pre}the end mill has no room with {v} {un} of wall stock, so the V-bit cuts the floor. Leave less, or choose a thinner end mill.", &[("pre", &pre), ("v", &num(fl(wall_stock))), ("un", &un)]))
                                     .code(NoteCode::VcarveFlatMillNoRoomWallStock)
                                     .setting(Setting::FlatStock)
                                     .tool(ToolRole::Second, Some(&rt.id))
@@ -301,7 +301,7 @@ impl Strategy for VCarve {
                             );
                         } else if layers.is_empty() {
                             notes.push(
-                                Note::of_op(k, tr_f("{pre}There is no room for the {v} {un} end mill at the clearing depths. The V-bit carves it all.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]))
+                                Note::of_op(k, tr_f("⚠ {pre}there is no room for the {v} {un} end mill, so the V-bit carves it all. Choose a thinner end mill.", &[("pre", &pre), ("v", &num(fl(rt.dia))), ("un", &un)]))
                                     .code(NoteCode::VcarveFlatMillNoRoom)
                                     .setting(Setting::Tool2)
                                     .tool(ToolRole::Second, Some(&rt.id))
@@ -363,7 +363,7 @@ impl Strategy for VCarve {
                 Note::of_op(
                     k,
                     tr_f(
-                        "{pre}Set a flat depth to use the clearing tool.",
+                        "⚠ {pre}the flat end mill is not used: set a flat depth for it to clear.",
                         &[("pre", &pre)],
                     ),
                 )
@@ -519,7 +519,11 @@ impl Strategy for VCarve {
             && floor_strategies.is_empty()
             && flat_clear.is_none()
         {
-            notes.push(super::no_toolpath_note(k, &pre, &setup.tool));
+            notes.push(if super::no_area(&setup.closed, &setup.region) {
+                super::no_area_note(k, &pre)
+            } else {
+                super::no_toolpath_note(k, &pre, &setup.tool, input.units)
+            });
             return Ok(Prepared::new(notes, VCarvePrep::Empty, 0));
         }
 

@@ -47,7 +47,7 @@ pub enum Mode {
     Measure,
 }
 
-/// The tabs of `Export`'s panel.
+/// The tabs of the Job summary. `Export` is *Summary*, under the key it always had.
 #[derive(PartialEq, Clone, Copy, Debug)]
 pub enum ExportTab {
     Export,
@@ -119,23 +119,36 @@ pub enum NodeDrag {
     Box {
         start: [f64; 2],
     },
-    /// Moving the selected nodes of a curve: `base` is where the grabbed node was, `from` the contour when the drag began
-    /// (each frame is made from it, so the preview is the contour that commits).
+    /// Moving the selected nodes of a curve: `node` is the grabbed one and `base` where it was, `from` the contour when the
+    /// drag began (each frame is made from it, so the preview is the contour that commits; so in the three below).
     Curve {
         start: [f64; 2],
+        node: usize,
         base: [f64; 2],
         from: patiocnc_core::curve::Contour,
     },
-    /// Moving handle `h` of cubic segment `seg` of a curve: `base` is where the handle was, `from` the contour when the drag
-    /// began.
+    /// Moving handle `h` of cubic segment `seg` of a curve: `base` is where the handle was.
     CurveHandle {
         start: [f64; 2],
         base: [f64; 2],
         seg: usize,
         h: patiocnc_core::curve::Handle,
         from: patiocnc_core::curve::Contour,
-        /// The node was released by Make corner: this handle moves alone.
-        alone: bool,
+    },
+    /// Pulling handles out of `node` of a curve, which shows none: handle `h` follows the pointer.
+    CurvePull {
+        start: [f64; 2],
+        node: usize,
+        h: patiocnc_core::curve::Handle,
+        from: patiocnc_core::curve::Contour,
+    },
+    /// Bending segment `seg` of a curve by its point `base`, which is at the parameter `t`.
+    CurveBend {
+        start: [f64; 2],
+        base: [f64; 2],
+        seg: usize,
+        t: f64,
+        from: patiocnc_core::curve::Contour,
     },
 }
 
@@ -255,6 +268,8 @@ pub struct Dlg {
 pub struct SheetPart {
     /// The sheet's place in `sheets::all` of the project the toolpath was made from.
     pub index: usize,
+    /// Its id, `ObjectId::NONE` for the first sheet.
+    pub id: patiocnc_core::ids::ObjectId,
     pub data: std::sync::Arc<ProjectData>,
     pub output: std::sync::Arc<Output>,
 }
@@ -275,6 +290,8 @@ pub struct ExportSnapshot {
 pub struct ExportDone {
     pub names: Vec<String>,
     pub split: bool,
+    /// The generator's warnings about the files of a split that the program on screen does not have, each with the name of its file.
+    pub warnings: Vec<String>,
     /// The size of the files written, and how long writing them took (for the usage recorder).
     pub bytes: u64,
     pub write: std::time::Duration,
@@ -288,7 +305,7 @@ pub enum Level {
     Info,
 }
 
-/// The windows of the tools that work on the selection. Only one tool is active at a time: starting another closes the first.
+/// The tools that work on the selection. Only one tool is active at a time: starting another closes the first.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum ToolWin {
     /// A registered shape tool (`patiocnc_core::tools::REGISTRY`), drawn by `toolhost`.
@@ -308,6 +325,8 @@ pub enum NoteUntil {
     Closed(patiocnc_core::selection::Selection),
     /// the group is no longer a placed text (converted to outlines) or is gone
     NotText(i64),
+    /// none of these rectangles is held to a smaller corner radius than this one (mm)
+    Radius(patiocnc_core::selection::Selection, f64),
 }
 
 pub struct App {
@@ -1045,7 +1064,7 @@ mod gen_tests {
             a.tp.state.checks.rows().all(|(p, _)| p == 1),
             "the first sheet has nothing to report"
         );
-        assert!(a.tp.state.warning_text(0).starts_with("Plug: "));
+        assert_eq!(a.tp.state.checks.sheet(0), Some("Plug"));
     }
 
     #[test]
@@ -1143,9 +1162,8 @@ mod gen_tests {
                 .map(|f| f.kind)
                 .collect::<Vec<_>>()
         );
-        assert!(!a.tp.state.clamp_hits.is_empty());
         assert!(
-            a.tp.clamp_hit_by(0, 1).is_empty(),
+            a.tp.state.clamp_hits.is_empty(),
             "the first clamp of the drawing is another one"
         );
     }
@@ -1294,12 +1312,6 @@ impl App {
 }
 
 impl App {
-    /// Shows the 3D preview: stays where it is when it is already on screen (`Export`, or `Operations` with the split), and
-    /// otherwise switches to `Export`.
-    pub fn show_in_3d(&mut self) {
-        self.ui.show_in_3d();
-    }
-
     /// Frames the stock in the views on screen (the drawing, the 3D preview, or both side by side).
     pub fn fit_view(&mut self) {
         if self.ui.shows_3d() {

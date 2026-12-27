@@ -59,7 +59,7 @@ fn cached_matches_uncached_when_each_inlay_and_plug_setting_changes() {
     assert!(
         out.notes
             .iter()
-            .any(|n| n.contains("cut free of the stock")),
+            .any(|n| n.contains("comes loose when it is cut out")),
         "the plug is cut out: {:?}",
         out.notes
     );

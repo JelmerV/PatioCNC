@@ -43,7 +43,8 @@ fn an_added_contour_is_a_native_selected_shape_and_undo_takes_it_away() {
 fn an_added_circle_is_an_exact_native_circle_in_one_step() {
     let mut d = doc();
     let before = d.history().undo_len();
-    let id = curves::add_circle(&mut d, [10.0, 20.0], 5.0).unwrap().value;
+    let circle = |centre, radius| crate::shapes::Drawing::Circle { centre, radius };
+    let id = (curves::add_drawn(&mut d, &circle([10.0, 20.0], 5.0)).unwrap()).value;
     let l = shape(&d, id);
     assert!(l.is_native() && l.cr.is_none() && crate::shapes::is_circle(l));
     assert_eq!(
@@ -57,7 +58,7 @@ fn an_added_circle_is_an_exact_native_circle_in_one_step() {
         Some("Add circle")
     );
     assert!(matches!(
-        curves::add_circle(&mut d, [0.0, 0.0], 0.0),
+        curves::add_drawn(&mut d, &circle([0.0, 0.0], 0.0)),
         Err(curves::CurveCommandError::Geometry(_))
     ));
 }
@@ -94,14 +95,17 @@ fn a_node_drag_is_one_step_and_undo_brings_the_exact_curve_back() {
 }
 
 #[test]
-fn a_locked_shape_or_a_polyline_is_refused() {
+fn a_locked_shape_or_one_that_is_not_there_is_refused() {
     let (mut d, id) = with_curve();
-    curves::convert_to_polylines(&mut d, &[id].into_iter().collect()).expect("converts");
     let c = slot().with_node(1, [41.0, 0.0]).expect("moves");
-    assert_eq!(
-        curves::set_contour(&mut d, id, c.clone(), false),
-        Err(curves::CurveCommandError::NotCurved)
-    );
+    assert!(matches!(
+        curves::set_contour(&mut d, ObjectId::from_wire(999), c.clone(), false),
+        Err(curves::CurveCommandError::NotEditable(_))
+    ));
+    // a polyline becomes the curve it is given (decision AD2)
+    curves::convert_to_polylines(&mut d, &[id].into_iter().collect()).expect("converts");
+    curves::set_contour(&mut d, id, c.clone(), false).expect("lifts");
+    assert_eq!(curves::contour_of(&d, id), Some(&c));
     let (mut d, id) = with_curve();
     edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
         l.lock = true
@@ -389,35 +393,4 @@ fn a_refused_curve_command_says_its_reason_in_the_language_in_use() {
         String::from_utf8_lossy(&out.stderr)
     );
     assert!(out.status.success() && log.contains("1 passed"), "{log}");
-}
-
-/// Make smooth on several nodes: one step for all of them, what cannot be smooth left alone, and no step for nothing.
-#[test]
-fn making_several_nodes_smooth_is_one_step() {
-    // two curves with corners at nodes 1 and 2, open: an end has nothing to line up with
-    let c = Contour::new([0.0, 0.0])
-        .cubic([5.0, 5.0], [15.0, 5.0], [20.0, 0.0])
-        .cubic([22.0, 8.0], [38.0, 8.0], [40.0, 0.0])
-        .cubic([45.0, 6.0], [55.0, 6.0], [60.0, 0.0]);
-    let mut d = doc();
-    let id = curves::add_contour(&mut d, c).expect("adds").value;
-    let steps = d.history().undo_len();
-    let all: BTreeSet<usize> = (0..4).collect();
-    let o = curves::make_smooth(&mut d, id, &all).expect("smooths");
-    let now = curves::contour_of(&d, id).expect("a curve").clone();
-    assert!(o.changed.any() && now.is_smooth(1) && now.is_smooth(2));
-    assert_eq!(d.history().undo_len(), steps + 1);
-    // they are smooth already: no step
-    let o = curves::make_smooth(&mut d, id, &[1, 2].into_iter().collect()).expect("nothing to do");
-    assert!(!o.changed.any() && o.value == 2);
-    assert_eq!(d.history().undo_len(), steps + 1);
-    // a locked shape is refused before anything is looked at
-    edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
-        l.lock = true
-    })
-    .expect("locks");
-    assert!(matches!(
-        curves::make_smooth(&mut d, id, &all),
-        Err(curves::CurveCommandError::NotEditable(_))
-    ));
 }

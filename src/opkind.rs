@@ -18,6 +18,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::i18n::{n_, tr_dyn};
 use crate::model::{CustomFeeds, OpParams, Tool};
 
+pub mod depth;
 pub mod edit;
 mod fields;
 mod section;

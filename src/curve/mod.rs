@@ -18,14 +18,20 @@
 //!   and `lower` validate and refuse.
 //! - Nodes are addressed by index: node 0 is `start`, node `i` is the end of segment `i - 1`. A
 //!   closed contour has `segs.len()` nodes (its last end is node 0), an open one `segs.len() + 1`.
+//! - A contour may store a type for every node ([`NodeType`], `nodes::types`). It is no geometry: nothing that measures,
+//!   lowers or cuts a contour reads it. Every operation here carries the types with their nodes. Code outside this module
+//!   that changes `segs` or `closed` itself must do so before types are set: [`Contour::validate`] refuses a list of types
+//!   that does not match the nodes.
 
 mod build;
 mod edit;
+pub mod fit;
 mod intersect;
 mod lower;
 mod nodes;
 mod ops;
 pub mod pen;
+pub mod primitive;
 mod snap;
 #[cfg(test)]
 mod tests;
@@ -36,7 +42,9 @@ pub use intersect::{
     seg_crossings, Along, CrossError, CrossLimits, Crossing, Hit, Meet, HIT_TOL_MM, TANGENT_TOL,
 };
 pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
-pub use nodes::{Nearest, NodeHandle, SegType, SMOOTH_TOL};
+pub use nodes::{
+    Edited, JoinEnds, Joined, Moves, Nearest, NodeHandle, NodeType, SegType, SMOOTH_TOL,
+};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 pub use snap::{SnapKind, SnapPoint};
@@ -136,12 +144,20 @@ pub enum CurveError {
     NoArea,
     /// An arc radius under half the arc's chord.
     RadiusTooSmall,
-    /// Make smooth: the node is an end of an open contour (it has one side).
+    /// Smooth: the node is an end of an open contour (it has one side).
     EndNode,
-    /// Make smooth: no cubic meets at the node (lines and arcs have no handle to align).
+    /// Smooth: no cubic meets at the node (lines and arcs have no handle to align).
     NoHandle,
-    /// Make smooth: the direction through the node is not defined (its neighbours and handles all lie on it).
+    /// Smooth: the direction through the node is not defined (its neighbours and handles all lie on it).
     NoDirection,
+    /// Symmetric: a line or an arc is on one side of the node, so there is no second handle.
+    OneHandle,
+    /// Break: the node is an end of an open contour already.
+    AlreadyEnd,
+    /// Join: a node that is not an end of an open contour.
+    NotAnEnd,
+    /// The stored node types are not one per node.
+    NodeTypes,
 }
 
 impl std::fmt::Display for CurveError {
@@ -184,6 +200,10 @@ impl std::fmt::Display for CurveError {
             CurveError::EndNode => write!(f, "an end of an open curve has one side"),
             CurveError::NoHandle => write!(f, "no curve segment meets at the node"),
             CurveError::NoDirection => write!(f, "the direction through the node is not defined"),
+            CurveError::OneHandle => write!(f, "a line or an arc is on one side of the node"),
+            CurveError::AlreadyEnd => write!(f, "the node is an end of the curve already"),
+            CurveError::NotAnEnd => write!(f, "the node is not an end of an open curve"),
+            CurveError::NodeTypes => write!(f, "the node types are not one per node"),
         }
     }
 }
@@ -224,30 +244,49 @@ pub struct Contour {
     pub start: Pt,
     pub segs: Vec<Seg>,
     pub closed: bool,
+    /// The type of each node, or empty when none is stored: every node is then what its handles say. Read it with
+    /// [`Contour::node_type`].
+    types: Vec<NodeType>,
 }
 
 impl Contour {
     pub fn new(start: Pt) -> Self {
+        Contour::of(start, Vec::new(), false)
+    }
+
+    /// The contour of these parts as they are, without node types: not checked ([`Contour::validate`]).
+    pub fn of(start: Pt, segs: Vec<Seg>, closed: bool) -> Self {
         Contour {
             start,
-            segs: Vec::new(),
-            closed: false,
+            segs,
+            closed,
+            types: Vec::new(),
         }
     }
 
     pub fn line(mut self, to: Pt) -> Self {
-        self.segs.push(Seg::Line { to });
+        self.push(Seg::Line { to });
         self
     }
 
     pub fn arc(mut self, to: Pt, bulge: f64) -> Self {
-        self.segs.push(Seg::Arc { to, bulge });
+        self.push(Seg::Arc { to, bulge });
         self
     }
 
     pub fn cubic(mut self, c1: Pt, c2: Pt, to: Pt) -> Self {
-        self.segs.push(Seg::Cubic { c1, c2, to });
+        self.push(Seg::Cubic { c1, c2, to });
         self
+    }
+
+    /// Adds `seg` at the end of an open contour.
+    fn push(&mut self, seg: Seg) {
+        let end = self.segs.len();
+        self.segs.push(seg);
+        if !self.types.is_empty() {
+            self.types.push(NodeType::Corner);
+            self.types[end] = self.read_type(end);
+        }
     }
 
     /// Mark closed. The last segment's end must already equal `start` to within [`MIN_LEN_MM`];
@@ -271,6 +310,11 @@ impl Contour {
         }
         last.set_to(start);
         self.closed = true;
+        if !self.types.is_empty() {
+            // the two ends are one node now, as its handles say
+            self.types.truncate(self.segs.len());
+            self.types[0] = self.read_type(0);
+        }
         Ok(self)
     }
 
@@ -295,67 +339,81 @@ impl Contour {
         }
     }
 
+    /// Whether it is made of straight lines alone.
+    pub fn only_lines(&self) -> bool {
+        self.segs.iter().all(|s| matches!(s, Seg::Line { .. }))
+    }
+
     /// Node `n`'s position.
     pub fn node(&self, n: usize) -> Option<Pt> {
         (n < self.node_count()).then(|| self.seg_from(n))
     }
 
-    /// Check every invariant: finite, in range, non-degenerate, bulge range, closure.
+    /// Check every invariant: finite, in range, non-degenerate, bulge range, closure, one type per node or none.
     pub fn validate(&self) -> Result<(), CurveError> {
         if self.segs.is_empty() {
             return Err(CurveError::Empty);
         }
         check_pt(self.start, None)?;
-        for (i, s) in self.segs.iter().enumerate() {
-            let from = self.seg_from(i);
-            let seg = Some(i);
-            match *s {
-                Seg::Line { to } => {
-                    check_pt(to, seg)?;
-                    if dist(from, to) < MIN_LEN_MM {
-                        return Err(CurveError::Degenerate { seg: i });
-                    }
-                }
-                Seg::Arc { to, bulge } => {
-                    check_pt(to, seg)?;
-                    if !bulge.is_finite() {
-                        return Err(CurveError::NotFinite { seg });
-                    }
-                    if dist(from, to) < MIN_LEN_MM {
-                        return Err(CurveError::Degenerate { seg: i });
-                    }
-                    if bulge.abs() <= MIN_BULGE {
-                        return Err(CurveError::BulgeTooSmall { seg: i });
-                    }
-                    if bulge.abs() > MAX_BULGE {
-                        return Err(CurveError::BulgeTooLarge { seg: i });
-                    }
-                    // The whole circle must stay in range, not only the end points: its centre is
-                    // written as I/J and offset. So an arc of radius above about MAX_ABS_MM is
-                    // refused even when nearly flat; importers turn such a bulge into a line and
-                    // report the deviation (at most the sagitta).
-                    let g = arc_geom(from, to, bulge);
-                    let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
-                    if !reach.is_finite() || reach > MAX_ABS_MM {
-                        return Err(CurveError::OutOfRange { seg });
-                    }
-                }
-                Seg::Cubic { c1, c2, to } => {
-                    for p in [c1, c2, to] {
-                        check_pt(p, seg)?;
-                    }
-                    let extent = [c1, c2, to]
-                        .iter()
-                        .map(|&p| dist(from, p))
-                        .fold(0.0, f64::max);
-                    if extent < MIN_LEN_MM {
-                        return Err(CurveError::Degenerate { seg: i });
-                    }
-                }
-            }
+        for i in 0..self.segs.len() {
+            self.check_seg(i)?;
         }
         if self.closed && self.end() != self.start {
             return Err(CurveError::NotClosed);
+        }
+        if !self.types.is_empty() && self.types.len() != self.node_count() {
+            return Err(CurveError::NodeTypes);
+        }
+        Ok(())
+    }
+
+    /// What [`Contour::validate`] checks of segment `i` alone: finite, in range, with a length, a bulge in range.
+    fn check_seg(&self, i: usize) -> Result<(), CurveError> {
+        let seg = Some(i);
+        let from = self.seg_from(i);
+        match *self.segs.get(i).ok_or(CurveError::NoSuchSeg)? {
+            Seg::Line { to } => {
+                check_pt(to, seg)?;
+                if dist(from, to) < MIN_LEN_MM {
+                    return Err(CurveError::Degenerate { seg: i });
+                }
+            }
+            Seg::Arc { to, bulge } => {
+                check_pt(to, seg)?;
+                if !bulge.is_finite() {
+                    return Err(CurveError::NotFinite { seg });
+                }
+                if dist(from, to) < MIN_LEN_MM {
+                    return Err(CurveError::Degenerate { seg: i });
+                }
+                if bulge.abs() <= MIN_BULGE {
+                    return Err(CurveError::BulgeTooSmall { seg: i });
+                }
+                if bulge.abs() > MAX_BULGE {
+                    return Err(CurveError::BulgeTooLarge { seg: i });
+                }
+                // The whole circle must stay in range, not only the end points: its centre is
+                // written as I/J and offset. So an arc of radius above about MAX_ABS_MM is
+                // refused even when nearly flat; importers turn such a bulge into a line and
+                // report the deviation (at most the sagitta).
+                let g = arc_geom(from, to, bulge);
+                let reach = g.center[0].abs().max(g.center[1].abs()) + g.radius;
+                if !reach.is_finite() || reach > MAX_ABS_MM {
+                    return Err(CurveError::OutOfRange { seg });
+                }
+            }
+            Seg::Cubic { c1, c2, to } => {
+                for p in [c1, c2, to] {
+                    check_pt(p, seg)?;
+                }
+                let extent = [c1, c2, to]
+                    .iter()
+                    .map(|&p| dist(from, p))
+                    .fold(0.0, f64::max);
+                if extent < MIN_LEN_MM {
+                    return Err(CurveError::Degenerate { seg: i });
+                }
+            }
         }
         Ok(())
     }

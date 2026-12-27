@@ -60,6 +60,25 @@ pub fn reassign_missing_tools(
     })
 }
 
+/// Gives every operation the replacements `swaps` (old tool id, new tool id), which are in `tools`: one step. Returns how many operations
+/// changed.
+pub fn replace_tools(
+    doc: &mut Document,
+    swaps: &[(String, String)],
+    tools: &[Tool],
+) -> Result<Outcome<usize>, EditError> {
+    let changes = update_operations(doc.data(), |o| {
+        crate::toolswap::replace(&mut o.p, swaps, tools);
+    });
+    let n = changes.len();
+    let o = commit(doc, Some(tr("Replace tools")), changes, false)?;
+    Ok(Outcome {
+        value: n,
+        changed: o.changed,
+        revision: o.revision,
+    })
+}
+
 /// Adds an operation from preset `p` for the selection; returns it.
 pub fn apply_preset(
     doc: &mut Document,

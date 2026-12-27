@@ -322,6 +322,7 @@ impl Sheet<'_> {
             None
         };
         let after = pause.map(|m| {
+            let m = comment_text(&m);
             if m.trim().is_empty() {
                 format!("Operation {} done: resume when ready", last + 1)
             } else {
@@ -337,6 +338,8 @@ impl Sheet<'_> {
         if before.is_none() {
             crate::sheets::say_beside(&mut out, self.job.beside);
         }
+        // a file without the Drill does not know that its points are drilled in another one
+        crate::toolpath::settle_left_out(&mut out.notes, main);
 
         let begins = &main.ops[g[0]];
         let starting_tool = out
@@ -387,10 +390,9 @@ impl Sheet<'_> {
                 .iter()
                 .rposition(|x| x.trim_end().ends_with("M5"))
                 .unwrap_or(out.lines.len());
-            if let Some(l) = crate::post::text::comment_line(
-                out.comments,
-                &format!("After this file: {}", comment_text(&m)),
-            ) {
+            if let Some(l) =
+                crate::post::text::comment_line(out.comments, &format!("After this file: {}", m))
+            {
                 out.insert_lines(at, vec![l]);
             }
         }

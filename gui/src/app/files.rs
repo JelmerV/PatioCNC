@@ -1,6 +1,7 @@
 //! Opening, saving and exporting files (importing is in `app/import`).
 use super::file_work::Access;
 use super::*;
+use crate::checkui::gate::Question;
 use crate::prefs::StartDir;
 use patiocnc_core::drawing_export::{self, Format};
 use patiocnc_core::i18n::{tr, tr_f};
@@ -110,6 +111,7 @@ impl App {
             Ok((p, notes)) => {
                 self.ui.file_work.forget_project();
                 self.doc.replace(p, path.to_string());
+                self.complete_welcome();
                 // what the start had to say stays
                 let said = self.take_message();
                 self.reset_after_load();
@@ -337,7 +339,15 @@ impl App {
                 self.ui.dlg = None;
                 self.ui.after_save = None;
                 self.tp.export.export_snap = None;
-                if kind == DlgKind::SetupSheet {
+                if kind == DlgKind::ExportDrawing {
+                    self.say(
+                        Level::Error,
+                        tr_f(
+                            "Export failed: {e}",
+                            &[("e", &tr("the export stopped without an answer."))],
+                        ),
+                    );
+                } else if kind == DlgKind::SetupSheet {
                     self.say(
                         Level::Error,
                         tr_f(
@@ -350,7 +360,7 @@ impl App {
         }
     }
 
-    pub(crate) fn finish_dialog(&mut self, kind: DlgKind, mut p: std::path::PathBuf) {
+    pub(crate) fn finish_dialog(&mut self, kind: DlgKind, p: std::path::PathBuf) {
         // a folder chosen in Preferences is the folder itself (the others remember the folder a file is in)
         let chosen = Some(p.display().to_string());
         match kind {
@@ -391,17 +401,8 @@ impl App {
                 self.ui.note = Some(tr_f("Exported \"{name}\".", &[("name", &name)]));
             }
             DlgKind::ExportGcode => {
-                // the post's extension when the name has none; each file is written with the post's line ending (`Output::program_text`)
-                if p.extension().is_none() {
-                    p.set_extension(crate::exportui::post_extension(self));
-                }
-                let Some(snap) = self
-                    .tp
-                    .export
-                    .export_snap
-                    .take()
-                    .or_else(|| self.capture_export_snapshot())
-                else {
+                // the program as it was when *Export…* was pressed: any other was not asked about
+                let Some(snap) = self.tp.export.export_snap.take() else {
                     self.say(
                         crate::app::Level::Error,
                         tr_f(
@@ -416,7 +417,8 @@ impl App {
                     );
                     return;
                 };
-                self.start_export_job(snap, p);
+                let path = snap.parts[0].output.file_path(&p);
+                self.start_export_job(snap, path);
             }
             DlgKind::SetupSheet => {
                 let name = p.file_name().unwrap_or(p.as_os_str()).to_string_lossy();
@@ -632,7 +634,7 @@ impl App {
             .or_else(|| {
                 patiocnc_core::why::relief_out_of_date(self.doc.data()).map(|why| tr(why).into())
             })
-            .or_else(|| self.tp.state.gen_error.clone())
+            .or_else(|| self.tp.state.gen_error.as_ref().map(|e| e.text.clone()))
     }
 
     /// Freezes the current toolpaths and project snapshot before the save dialog opens.
@@ -717,6 +719,8 @@ impl App {
         wake: &dyn Fn(),
     ) -> Result<ExportDone, GenError> {
         let split = snap.split != patiocnc_core::split::Split::One;
+        // what only the files of a split warn of is said once they are written
+        let mut warnings = vec![];
         let out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
             let files = patiocnc_core::split::generate_files_with(
                 &snap.data,
@@ -729,15 +733,44 @@ impl App {
                     wake();
                 },
             )?;
-            files
-                .into_iter()
-                .map(|f| {
-                    (
-                        Self::split_path(path, &f.suffix),
-                        std::sync::Arc::new(f.out),
-                    )
+            // Splitting can reverse a path and adds returns to zero that the
+            // combined preview never made. Check every file before writing any.
+            // Each one is held to its own sheet: that is where its stock and clamps are.
+            let of: std::collections::BTreeMap<usize, (&SheetPart, Vec<_>)> = (snap.parts.iter())
+                .map(|p| {
+                    let whole = patiocnc_core::checks::obstructions(&p.data, &p.output);
+                    (p.index, (p, whole))
                 })
-                .collect()
+                .collect();
+            let mut checked = Vec::with_capacity(files.len());
+            let mut known: Vec<&[patiocnc_core::toolpath::Note]> = Vec::with_capacity(files.len());
+            for file in files {
+                if cancel.is_cancelled() {
+                    return Err(GenError::Cancelled);
+                }
+                let destination = Self::split_path(path, &file.suffix);
+                // every sheet that is cut has its program in the snapshot
+                let Some((part, whole)) = of.get(&file.sheet) else {
+                    return Err(super::generate::generator_lost().into());
+                };
+                if let Some(reason) =
+                    patiocnc_core::checks::split_obstruction(&part.data, whole, &file.out)
+                {
+                    return Err(format!("{}: {reason}", destination.display()).into());
+                }
+                known.push(&part.output.notes);
+                checked.push((destination, std::sync::Arc::new(file.out)));
+            }
+            let named: Vec<_> = (checked.iter().zip(known))
+                .map(
+                    |((p, o), known): (&(std::path::PathBuf, std::sync::Arc<Output>), _)| {
+                        let name = p.file_name().unwrap_or_default();
+                        (name.to_string_lossy().into_owned(), &**o, known)
+                    },
+                )
+                .collect();
+            warnings = patiocnc_core::checks::job::of_files(&named);
+            checked
         } else {
             Self::sheet_files(&snap.data, &snap.parts, path)
         };
@@ -762,6 +795,7 @@ impl App {
         Ok(ExportDone {
             names,
             split,
+            warnings,
             bytes,
             write: t.elapsed(),
         })
@@ -819,7 +853,15 @@ impl App {
             ),
             Ok(done) if done.split => {
                 self.ui.error = None;
-                self.say(Level::Info, tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]));
+                let mut said = tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]);
+                let level = match done.warnings.is_empty() {
+                    true => Level::Info,
+                    false => Level::Warning,
+                };
+                for warning in &done.warnings {
+                    said = format!("{said} {warning}");
+                }
+                self.say(level, said);
             }
             Ok(done) if done.names.len() > 1 => {
                 self.ui.error = None;
@@ -836,16 +878,6 @@ impl App {
         false
     }
 
-    /// A number that stands for the current warnings (what they are and where), so "Export anyway" is asked once for the same ones.
-    pub fn checks_key(&self) -> u64 {
-        use std::hash::{Hash, Hasher};
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        for (p, f) in self.tp.state.checks.rows() {
-            (f.kind, f.op, f.count, &f.msg, p).hash(&mut h);
-        }
-        h.finish()
-    }
-
     pub fn export_gcode_dialog(&mut self) {
         // the program is the whole project's: an open group editor is closed (and its changes kept) first, as Save does
         if !self.close_part_editor() {
@@ -857,24 +889,45 @@ impl App {
             return;
         }
         if self.tp.state.output.is_none() && (self.doc.data().ops.is_empty() || !self.gen_stale()) {
-            self.say(
-                crate::app::Level::Warning,
-                tr("Nothing to export: there is no G-code yet.").into(),
-            );
+            self.say(crate::app::Level::Warning, no_program().into());
             return;
         }
-        // warnings about the toolpath that the person has not seen the export through yet: ask first (only then)
-        if !self.gen_stale()
-            && self.tp.state.checks_ver == self.tp.state.out_ver
-            && !self.tp.state.checks.is_empty()
-            && self.checks_key() != self.ui.export_ack
-        {
+        if self.export_question() == Question::Ask {
             self.ui.win.export_warn = true;
             return;
         }
         self.ui.win.export = true;
         if !self.can_split() {
             self.ui.export_split = patiocnc_core::split::Split::One;
+        }
+    }
+
+    /// *Export…* in the export window: the program on hand is written once a file is chosen, and never without the question when one
+    /// is due.
+    pub fn export_from_window(&mut self) {
+        match self.export_question() {
+            Question::Wait(_) => {}
+            Question::Ask => self.ui.win.export_warn = true,
+            Question::Clear => match self.capture_export_snapshot() {
+                None => {
+                    let why = self.export_blocked();
+                    self.say(Level::Warning, why.unwrap_or_else(|| no_program().into()));
+                }
+                _ if self.ui.dlg.is_some() => self.say(
+                    Level::Warning,
+                    tr("The G-code was not exported: another file dialog is open. Close that one and export again.").into(),
+                ),
+                _ => self.choose_export_file(),
+            },
+        }
+    }
+
+    /// The question was answered with "Export anyway": to the export window, or on to the file where that window asked.
+    pub fn go_on_exporting(&mut self) {
+        if self.ui.win.export {
+            self.export_from_window();
+        } else {
+            self.export_gcode_dialog();
         }
     }
 
@@ -966,9 +1019,19 @@ impl App {
 
     /// The file dialog of an export; the program is written when a name is chosen.
     pub fn choose_export_file(&mut self) {
+        // Reserve the dialog before replacing its snapshot. The directory lookup alone
+        // can take long enough for a second export request to arrive.
+        if self.ui.dlg.is_some() || self.tp.export.export_job.is_some() {
+            return;
+        }
+        let Some(snap) = self.capture_export_snapshot() else {
+            return;
+        };
+        let ext = snap.parts[0].output.extension.clone();
+        self.tp.export.export_snap = Some(snap);
+        self.ui.win.export = false;
         let name = self.file_stem("output");
         let dir = self.gcode_dir();
-        let ext = crate::exportui::post_extension(self);
         self.spawn_dialog(DlgKind::ExportGcode, move || {
             let mut exts = vec![ext.as_str(), "nc", "gcode", "tap", "gc"];
             exts.dedup();
@@ -999,7 +1062,6 @@ impl App {
         let file = self.doc.file().clone();
         let path = path.to_string();
         let landed = self.ui.file_work.landed();
-        let project = self.ui.file_work.project();
         self.file_work(Path::new(&path.clone()), Access::Write, move || {
             // the name follows the file name, and the file carries only the tools its operations reference (core's save adapter)
             let t = std::time::Instant::now();
@@ -1019,36 +1081,33 @@ impl App {
                     took,
                     saved.is_err().then_some("write"),
                 );
-                if saved == Ok(true) && a.ui.file_work.project() == project {
-                    a.doc.mark_dirty();
+                // Every failed destination matters, even after another Save As or a project switch: only a newer save on its way to
+                // the same file speaks for this one. Only the current ticket owns the document's saved state and deferred action.
+                let current = a.ui.file_work.end_save(ticket);
+                if let Err(e) = saved {
+                    if a.ui.file_work.saves_again(&path) {
+                        return;
+                    }
+                    if current {
+                        a.ui.after_save = None;
+                    }
                     a.say(
                         Level::Error,
-                        tr_f(
-                            "An older save of {path} was finished after the newer one. Save again.",
-                            &[("path", &path)],
-                        ),
+                        tr_f("Could not write {path}: {e}", &[("path", &path), ("e", &e)]),
                     );
-                }
-                if a.ui.file_work.end_save(ticket) {
-                    a.apply_saved(&path, saved.map(|_| ()), file.data, ver);
+                } else if current {
+                    a.apply_saved(&path, file.data, ver);
                 }
             })
         });
         !self.ui.file_work.saving() && !self.doc.dirty()
     }
 
-    /// The project as it was at edit version `ver` (`data`) was written to `path`, or could not be.
-    fn apply_saved(&mut self, path: &str, saved: Result<(), String>, data: ProjectData, ver: u64) {
+    /// The project as it was at edit version `ver` (`data`) was written to `path`.
+    fn apply_saved(&mut self, path: &str, data: ProjectData, ver: u64) {
         // with a name being asked for, what waits goes on after the save under that name
-        let naming = saved.is_ok() && self.name_awaited();
+        let naming = self.name_awaited();
         let after = self.ui.after_save.take_if(|_| !naming);
-        if let Err(e) = saved {
-            self.say(
-                crate::app::Level::Error,
-                tr_f("Save failed: {e}", &[("e", &e)]),
-            );
-            return;
-        }
         // it was saved over by name: it is a PatioCNC project now
         self.ui.putia_file.take_if(|p| p == path);
         let all = match &mut self.canvas.part_edit {
@@ -1074,6 +1133,10 @@ impl App {
             }
         }
     }
+}
+
+fn no_program() -> &'static str {
+    tr("Nothing to export: there is no G-code yet.")
 }
 
 /// The usage recorder's name for a project file's format, from its extension: never the extension itself.

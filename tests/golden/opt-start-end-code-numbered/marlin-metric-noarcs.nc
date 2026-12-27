@@ -1,12 +1,12 @@
 N10 ; Summary, written by PatioCNC
 N20 ; Zero:                   XY0 = lower-left corner of stock, Z0 = top surface
-N30 ; Spindle (!):            Not run by the program: it stops -M0- to ask you to start it at the
+N30 ; SPINDLE:                Not run by the program: it stops -M0- to ask you to start it at the
 N40 ; speed shown, and again before a tool change and at the end to stop it.
 N50 ; There is no work coordinate system: jog to the zero of the job and set
 N60 ; it with G92 X0 Y0 Z0 first.
 N70 ; Tools:                  T1 3 mm flat end mill, T2 6 mm flat end mill. The program pauses 1
 N80 ; time for you to change the tool -to 6 mm: 6 mm flat end mill-.
-N90 ; At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller
+N90 ; AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller
 N100 ; does not know how long each tool is.
 N110 ; Pauses:                 The program stops 3 times with the spindle off: 'Start the spindle at
 N120 ; 18000 rpm, then resume', 'Start the spindle at 18000 rpm, then

@@ -32,9 +32,12 @@ mod cutcues;
 mod delask;
 mod display_dpi;
 mod dynin;
+mod editcurve;
 mod editpoints;
 mod exportui;
 mod fields;
+#[cfg(any(target_os = "macos", test))]
+mod finder;
 mod fitjoints;
 mod frame;
 #[cfg(test)]
@@ -56,6 +59,7 @@ mod memo;
 mod model3d;
 mod msg;
 mod multiopui;
+mod navigation;
 mod notices;
 mod objlist;
 mod osnap;
@@ -84,6 +88,7 @@ mod tile_fill;
 mod timeui;
 #[cfg(test)]
 mod tips;
+mod toolask;
 mod toolhost;
 mod toolmgr;
 mod toolpick;
@@ -188,13 +193,18 @@ fn main() -> eframe::Result<()> {
         },
         ..Default::default()
     };
+    #[cfg(target_os = "macos")]
+    finder::install();
     eframe::run_native(
         "PatioCNC",
         opts,
         Box::new(move |cc| {
             // a real window reads and writes files beside itself; a screenshot scene needs the file named on the command line at once
             let real = scenes.win.is_none() && !scenes.skip_setup;
+            #[cfg(target_os = "macos")]
+            let arg = if real { finder::launch_file(arg) } else { arg };
             let (at_once, later) = if real { (None, arg) } else { (arg, None) };
+            let opening_file = at_once.is_some() || later.is_some();
             let mut app = App::with(at_once, &scenes);
             app.ctx = cc.egui_ctx.clone();
             app.ui.file_work.inline = !real;
@@ -219,8 +229,13 @@ fn main() -> eframe::Result<()> {
                 usage::start(toolmgr::config_dir(), !app.ui.prefs.usage_off);
             }
             let first_run = prefs::load().setup_done != Some(true);
-            if scenes.show_setup.is_none() && first_run && !scenes.skip_setup {
-                app.ui.setup.start(true);
+            if scenes.show_setup.is_none()
+                && first_run
+                && !scenes.skip_setup
+                && !opening_file
+                && recovered.is_none()
+            {
+                app.ui.setup.pending_start = true;
             }
             if app.ui.updater.open {
                 app.ui.updater.check(&app.ctx, false);
@@ -239,6 +254,8 @@ fn main() -> eframe::Result<()> {
                     ),
                 );
             }
+            #[cfg(target_os = "macos")]
+            finder::attach(&app.ctx);
             if let Some(path) = later {
                 app.open_argument(&path);
             }
@@ -338,6 +355,15 @@ impl eframe::App for App {
         }
         display_dpi::update(ctx, frame);
         self.ui.recovery.poll();
+        if !self.ui.recovery.scanning()
+            && std::mem::take(&mut self.ui.setup.pending_start)
+            && !self.ui.recovery.prompt()
+            && self.doc.path().is_empty()
+            && !self.doc.dirty()
+        {
+            let untouched = setup::only_defaults(&self.libs);
+            self.ui.setup.welcome(untouched);
+        }
         self.ui_frame(ui);
         self.ui.usage_info = Some(self.usage_info(ctx));
         csd::focus_ring(ctx);
@@ -354,11 +380,21 @@ impl App {
         let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
         usage::input(ctx);
+        self.drawing_pressed(ctx);
+        navigation::begin_frame(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op
             .filter(|id| self.doc.data().ops.iter().any(|o| o.id == *id));
+        // a jump that waits for its program is of a list that is no longer on screen
+        if self.ui.step != app::Step::Export {
+            self.ui.v3.goto_op = None;
+        }
         widgets::set_inches(ctx, self.ui.disp_in);
+        if self.ui.disp_in {
+            let made = self.tp.state.out_from.as_ref().map(|d| &d.tools[..]);
+            widgets::set_tools(ctx, &self.doc.data().tools, made);
+        }
         widgets::set_fractions(ctx, self.ui.frac_in);
         widgets::set_card_notes(ctx, self.ui.show_card_notes);
         widgets::set_op_advanced(ctx, self.ui.show_op_advanced);
@@ -388,11 +424,17 @@ impl App {
             && !self.ui.recovery.prompt()
             && !self.ui.commands.open
             && !self.ui.tour.open
+            && !self.canvas.dragging()
             && ctx.input(|i| i.key_pressed(egui::Key::Escape))
             && !widgets::any_popup_open(ctx)
             && !widgets::numeric_escape(ctx)
         {
-            if let Some(id) = csd::top_dialog(ctx) {
+            // the Checks list lies beside the work: what is going on in the drawing or in a text field ends first, but not a tool
+            // whose panel is put away, which nobody sees
+            let tool = self.tools.any_open() && !toolhost::panel::put_away(self);
+            let busy = tool || canvas::works_in_drawing(self) || canvas::left_text_field(ctx);
+            if let Some(id) = csd::top_dialog(ctx).filter(|id| !busy || *id != checkui::list::id())
+            {
                 self.ui.win.dismiss_info(ctx, id);
             }
         }
@@ -404,10 +446,16 @@ impl App {
                 .filter(|f| !f.path().as_os_str().is_empty())
                 .map(|f| f.path().display().to_string())
         });
-        if let Some(p) = dropped {
-            if !self.dispatch_import(&p) {
-                self.request(app::Action::Open(p));
+        #[cfg(target_os = "macos")]
+        let incoming = finder::next_action(self, dropped);
+        #[cfg(not(target_os = "macos"))]
+        let incoming = dropped.map(app::Action::Open);
+        if let Some(action) = incoming {
+            match action {
+                app::Action::Open(ref path) if self.dispatch_import(path) => {}
+                _ => self.request(action),
             }
+            ctx.request_repaint();
         }
 
         // window close button: ask first when there are unsaved changes
@@ -423,8 +471,11 @@ impl App {
         self.poll_file_work();
         if self.ui.pending.is_none() && !self.ui.recovery.prompt() {
             // the shortcuts of the action list first, then the keys of the canvas's modes and drags
-            // a floating panel over the drawing closes first; a docked inspector waits for the drawing's own Esc
-            if self.ui.overlay().is_some() || !canvas::claims_escape(self) {
+            // a floating panel over the drawing closes first, but after the tool that is open in it; a docked inspector waits
+            // for the drawing's own Esc
+            let in_it = toolhost::task(self).is_some() && !toolhost::panel::put_away(self);
+            let floats = self.ui.overlay().is_some() && !in_it;
+            if floats || !canvas::claims_escape(self) {
                 self.ui.dismiss_panel(ctx);
             }
             self.action_keyboard(ctx);
@@ -435,6 +486,7 @@ impl App {
         }
         // the group editor belongs to Design: a step switch made by a key, a menu or a button closes it
         self.part_edit_guard();
+        self.settle_tool();
 
         let width = root.available_width();
         let scale = theme::text_scale(ctx);
@@ -554,6 +606,7 @@ impl App {
                 None => {}
             }
         }
+        self.checks_list(ctx, views, areas.left, areas.right);
         // the status bar's hint and pointer position, now that the views have answered this frame's input
         panels::status::fill(ctx, self);
         csd::edges(ctx);
@@ -569,11 +622,18 @@ impl App {
         if let Some(a) = postask::window(ctx, &self.libs) {
             self.answer_post_question(a);
         }
+        // one question at a time
+        if self.libs.post_question.is_none() && !self.ui.setup.open {
+            let tools_open = &mut self.ui.win.tools;
+            if let Some(a) = toolask::window(ctx, &mut self.libs, &self.doc, tools_open) {
+                self.answer_tool_question(a);
+            }
+        }
         self.ui.updater.poll();
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
-        // the registered shape tools' window, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
-        toolhost::dialog(ctx, self);
+        // the open registered tool, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
+        toolhost::follow(ctx, self);
         self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
@@ -581,8 +641,7 @@ impl App {
         setup::window(ctx, self);
         tour::window(ctx, &mut self.ui);
         gallery::window(ctx);
-        checkui::window(ctx, &mut self.doc, &self.tp, &mut self.ui);
-        checkui::export_gate(ctx, self);
+        checkui::gate::window(ctx, self);
         timeui::window(
             ctx,
             &self.doc,
@@ -605,7 +664,7 @@ impl App {
         self.sync_prefs(ctx);
         exportui::window(ctx, self);
         self.file_work_card(ctx);
-        editpoints::curve_dialog(ctx, self);
+        editcurve::window(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)
@@ -679,6 +738,8 @@ impl App {
             self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        #[cfg(target_os = "macos")]
+        finder::end_frame(self);
         usage::set_areas(areas);
         usage::take_crashes();
         usage::sample(self);

@@ -3,8 +3,10 @@
 //! file is written then. `patio-gcode inspect` and `validate` report on a project as JSON (`patiocnc_core::inspect`, described in
 //! docs/reference/cli-json.md) and write no file. `patio-gcode usage` reads usage bundles people sent (see docs/engineering/usage-reports.md).
 #![deny(clippy::unwrap_used, clippy::expect_used)]
+use patiocnc_core::checks::job;
 use patiocnc_core::inspect::{self, Command};
 use patiocnc_core::sheets::{self, file_suffix};
+use patiocnc_core::unit_text::{in_units, tool_names};
 use patiocnc_core::{load_project_with_report, machines, Units};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,6 +38,14 @@ so the ones nobody ran are listed too. A file that is not a usage bundle stops i
 fn fail(msg: &str, code: i32) -> ! {
     eprintln!("{msg}");
     std::process::exit(code)
+}
+
+/// A truncated program or report must never look like a successful export.
+fn write_stdout(what: &str, write: impl FnOnce(&mut dyn Write) -> std::io::Result<()>) {
+    let mut out = std::io::stdout().lock();
+    if let Err(e) = write(&mut out).and_then(|()| out.flush()) {
+        fail(&format!("error: cannot write {what}: {e}"), 1);
+    }
 }
 
 fn main() {
@@ -115,7 +125,9 @@ fn main() {
                 for n in &r.notes {
                     eprintln!("note: {n}");
                 }
-                println!("{}", r.program.join("\n"));
+                write_stdout("the test program", |out| {
+                    writeln!(out, "{}", r.program.join("\n"))
+                });
             }
             Err(e) => fail(&format!("error: {e}"), 1),
         }
@@ -179,21 +191,31 @@ fn main() {
     if parts.len() > 1 && out_path.is_none() {
         fail(&format!("error: this project has several sheets, so it makes {} files; give -o out.nc (each gets its sheet before the extension, as in out-sheet-2.nc), or one of them with --sheet", parts.len()), 2);
     }
+    let names = tool_names(&proj.data.tools);
+    let warnings = job::warnings(&proj.data, &parts);
+    for n in job::news(
+        parts.iter().map(|p| &p.out),
+        warnings.iter().map(|(_, f)| f),
+    ) {
+        eprintln!("note: {}", in_units(&n.to_string(), units, &names));
+    }
+    for (_, f) in &warnings {
+        let said = job::sentence(&proj.data, f, units, &names);
+        eprintln!("warning: {said}");
+    }
     // every file's name and text first: nothing is written unless all of them are ready
     let mut files: Vec<(PathBuf, String)> = vec![];
     for part in &parts {
         let o = &part.out;
-        // which of several sheets the lines below are about
+        // which of several sheets the line below is about
         if sheets::several(&proj.data) {
-            eprintln!("{}:", sheets::numbered(&proj.data, part.index));
-        }
-        for n in &o.notes {
-            eprintln!("note: {n}");
+            eprint!("{}: ", sheets::numbered(&proj.data, part.index));
         }
         eprintln!(
-            "{} lines, cutting {:.1} mm, estimated {:.1} min",
+            "{} lines, cutting {:.1} {}, estimated {:.1} min",
             o.lines.len(),
-            o.cut_len_mm,
+            o.cut_len_mm / units.factor(),
+            units.name(),
             o.time_min
         );
         if let Some(p) = &out_path {
@@ -220,7 +242,7 @@ fn main() {
         if o.line_ending == patiocnc_core::post::LineEnding::Lf {
             text.push('\n');
         }
-        let _ = std::io::stdout().write_all(text.as_bytes());
+        write_stdout("G-code", |out| out.write_all(text.as_bytes()));
         return;
     }
     for (path, text) in &files {
@@ -261,11 +283,7 @@ fn report(command: Command, args: &[String]) -> ! {
     let text = report
         .json()
         .unwrap_or_else(|e| fail(&format!("error: {e}"), 1));
-    let mut out = std::io::stdout().lock();
-    // a report cut short must not look like a good one
-    if let Err(e) = out.write_all(text.as_bytes()).and_then(|()| out.flush()) {
-        fail(&format!("error: cannot write the report: {e}"), 1);
-    }
+    write_stdout("the report", |out| out.write_all(text.as_bytes()));
     std::process::exit(report.exit_code())
 }
 
@@ -326,11 +344,11 @@ fn usage_reports(args: &[String]) {
             }
             eprintln!("{} reports written to {}", tables.len(), dir.display());
         }
-        None => {
-            let mut out = std::io::stdout().lock();
-            for t in &tables {
-                let _ = writeln!(out, "{}", t.text());
+        None => write_stdout("the usage reports", |out| {
+            for table in &tables {
+                writeln!(out, "{}", table.text())?;
             }
-        }
+            Ok(())
+        }),
     }
 }

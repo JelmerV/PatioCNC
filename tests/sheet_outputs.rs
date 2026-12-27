@@ -266,7 +266,7 @@ fn each_sheet_has_its_own_states() {
             stale: &stale,
             findings: &[],
         };
-        opstate::states(&now, &[], Toolpath::Made(made), |_| false)[0]
+        opstate::states(&now, &[], Toolpath::Made(made))[0]
     };
     assert_eq!(states(0), OpState::Updating);
     assert_eq!(states(1), OpState::Updating);
@@ -314,25 +314,32 @@ fn the_drawings_findings_say_which_sheet() {
     let found = checks::drawing(&d);
     let of = |kind| -> Vec<_> {
         let of_kind = found.iter().filter(|f| f.kind == kind);
-        of_kind
-            .map(|f| (f.sheet, f.count, f.msg.as_str()))
-            .collect()
+        of_kind.map(|f| (f.sheet, f.count, f.told(&d))).collect()
     };
     assert_eq!(
         of(Kind::OutsideStock),
         [
-            (Some(1), 3, "Shelves: 3 shapes reach beyond the stock."),
-            (Some(2), 1, "Sheet 3: 1 shape reaches beyond the stock."),
+            (
+                Some(1),
+                3,
+                "Shelves: 3 shapes reach beyond the stock. Move them, or use a larger stock."
+                    .into()
+            ),
+            (
+                Some(2),
+                1,
+                "Sheet 3: 1 shape reaches beyond the stock. Move it, or use a larger stock.".into()
+            ),
         ]
     );
-    let [(None, 1, said)] = of(Kind::OnTwoSheets)[..] else {
+    let [(None, 1, said)] = &of(Kind::OnTwoSheets)[..] else {
         panic!("{found:?}")
     };
     assert!(said.contains("two sheets"), "{said}");
     assert_eq!(checks::shapes_on_two_sheets(&d).len(), 1);
     assert_eq!(d.loops[checks::shapes_on_two_sheets(&d)[0]].id, both);
     assert_eq!(of(Kind::BesideSheets).len(), 1);
-    let [(Some(2), 1, said)] = of(Kind::StockExceedsMachine)[..] else {
+    let [(Some(2), 1, said)] = &of(Kind::StockExceedsMachine)[..] else {
         panic!("{found:?}")
     };
     assert!(said.starts_with("Sheet 3: "), "{said}");

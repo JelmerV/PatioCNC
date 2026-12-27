@@ -71,9 +71,9 @@
     { "click": "Holding tabs" },
     { "hold": 1.5 },
     { "say": "The final G-code is checked before you export it" },
-    { "click": "Export — Check" },
+    { "click": "Preview — Replay" },
     { "hold": 0.5 },
-    { "hover": "Checks and warnings" },
+    { "hover": "Checks" },
     { "hold": 1.5 },
     { "say": "Watch the program cut the board, tool changes included" },
     { "click": "Toolpaths" },
@@ -91,7 +91,7 @@
     { "say": "Read the program, then export it for your machine" },
     { "click": "G-code" },
     { "hold": 2 },
-    { "click": { "name": "Export G-code…", "nth": 2 } },
+    { "click": "Export G-code…" },
     { "hold": 2.5 }
   ]
 }

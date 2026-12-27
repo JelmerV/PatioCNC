@@ -712,10 +712,10 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
         "src/sheets/plugs.rs", "src/sheets/zero.rs",
     ]),
     ("one sheet's job (`sheets::jobs`): its data has that sheet as its only stock", &[
-        "gui/src/view3d.rs", "gui/src/viewcube.rs", "src/checks.rs", "src/checks/corners.rs", "src/checks/loose.rs",
-        "src/checks/separation.rs", "src/checks/sequence.rs",
+        "gui/src/view3d.rs", "gui/src/viewcube.rs", "src/checks.rs", "src/checks/bounds.rs", "src/checks/clamps.rs",
+        "src/checks/corners.rs", "src/checks/loose.rs", "src/checks/narrow.rs", "src/checks/separation.rs", "src/checks/sequence.rs",
         "src/replay.rs", "src/setupsheet.rs", "src/sim.rs", "src/split.rs", "src/stale.rs", "src/summary.rs",
-        "src/toolpath/input.rs", "src/toolpath/pipeline.rs", "src/toolpath/sanity.rs",
+        "src/toolpath/input.rs", "src/toolpath/left_out.rs", "src/toolpath/pipeline.rs", "src/toolpath/sanity.rs",
     ]),
     ("a sample or a generated project with one sheet", &[
         "src/sample.rs", "src/sample/diamond_sign.rs", "src/sample/fluted_column.rs",
@@ -729,7 +729,7 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
     ("a group that a damaged file does not place stands in the middle of the first sheet and is not cut", &["src/nesting.rs"]),
     ("drawing, importing and the panels on the active sheet (MS5)", &[
         "gui/src/app/edit.rs", "gui/src/app/import.rs", "gui/src/array.rs", "gui/src/canvas/mod.rs", "gui/src/canvas/render.rs",
-        "gui/src/canvas/snap.rs", "gui/src/editpoints.rs", "gui/src/exportui.rs", "gui/src/panels/project/imports.rs",
+        "gui/src/canvas/snap.rs", "gui/src/editcurve.rs", "gui/src/exportui.rs", "gui/src/panels/project/imports.rs",
         "gui/src/panels/project/inspector.rs", "gui/src/panels/project/navigator.rs", "gui/src/panels/status.rs",
         "gui/src/panels/stock.rs", "gui/src/text.rs",
     ]),

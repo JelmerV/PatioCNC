@@ -98,7 +98,29 @@
     <!-- The licence page shows a short GPL notice; the full licence is installed next to the programme. -->
     <WixVariable Id="WixUILicenseRtf" Value="$(var.LicenseRtf)" />
     <Property Id="WIXUI_INSTALLDIR" Value="APPLICATIONFOLDER" />
+    <WixVariable Id="WixUIDialogBmp" Value="$(var.ArtworkDir)\dialog.bmp" />
+    <WixVariable Id="WixUIBannerBmp" Value="$(var.ArtworkDir)\banner.bmp" />
     <UIRef Id="WixUI_InstallDir" />
+
+    <!-- Only the client UI can launch the app. FindRelatedProducts has run by CostFinalize.
+         Keep the Start menu directions even when launch is unavailable or declined. -->
+    <Property Id="WIXUI_EXITDIALOGOPTIONALTEXT"
+              Value="Open PatioCNC from the Start menu to explore a sample in 3D or set up your machine. You can also double-click a .patio project." />
+    <Property Id="WIXUI_EXITDIALOGOPTIONALCHECKBOX" Value="1" />
+    <SetProperty Id="WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT" Value="Launch PatioCNC"
+                 After="CostFinalize" Sequence="ui">
+      UILevel = 5 AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE AND NOT REINSTALL AND NOT MsiRunningElevated
+    </SetProperty>
+    <Property Id="WixShellExecTarget" Value="[#MainExecutable]" />
+    <CustomAction Id="LaunchPatioCNC" BinaryKey="WixCA" DllEntry="WixShellExec"
+                  Execute="immediate" Impersonate="yes" Return="ignore" />
+    <UI>
+      <!-- WixUI_InstallDir ends this dialog at order 999. Never use the elevated execute sequence. -->
+      <Publish Dialog="ExitDialog" Control="Finish" Event="DoAction" Value="LaunchPatioCNC" Order="1">
+        WIXUI_EXITDIALOGOPTIONALCHECKBOXTEXT AND WIXUI_EXITDIALOGOPTIONALCHECKBOX = 1 AND
+        UILevel = 5 AND NOT Installed AND NOT WIX_UPGRADE_DETECTED AND NOT REMOVE AND NOT REINSTALL AND NOT MsiRunningElevated
+      </Publish>
+    </UI>
 
   </Product>
 </Wix>

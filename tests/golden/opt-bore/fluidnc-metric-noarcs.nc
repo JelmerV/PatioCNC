@@ -4,7 +4,7 @@
 (                        Y15.)
 (Tools:                  T1 4 mm flat end mill, T2 6 mm flat end mill. The program pauses 1)
 (                        time for you to change the tool -to 6 mm: 6 mm flat end mill-.)
-(At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
+(AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z -6 mm. 1033 mm of cutting, about 42 s in all.)
 (End:                    Lifts to Z 5 mm, stops the spindle, goes to X0 Y0.)

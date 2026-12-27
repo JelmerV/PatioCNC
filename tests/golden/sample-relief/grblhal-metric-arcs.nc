@@ -5,7 +5,7 @@
 (Tools:                  T1 1/4in compression bit, T2 1/4in ball nose, T3 6 mm ball nose. The)
 (                        program pauses 2 times for you to change the tool -to 6.35 mm: 1/4in)
 (                        ball nose, then 6 mm: 6 mm ball nose-.)
-(At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
+(AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z 6 mm. 12248 mm of cutting, about 9 min 56 s in all.)
 (End:                    Lifts to Z 17 mm, stops the spindle, goes to X0 Y0.)

@@ -13,14 +13,16 @@ The assistant is one fixed-size window over a dimmed program, with a blue panel 
 
 ### Machine catalogue
 
-The setup assistant's machine step starts with a searchable catalogue covering the Carbide 3D Shapeoko 3, 4, Pro and 5 Pro, FoxAlien, Genmitsu, Lunyee, NymoLabs, Sienci, the TX-35 ATC and VEVOR. Selecting a machine fills in its travel, rapid rate and supplied spindle's top speed where published, and saves the source page in its notes. **Libraries → Machines → From catalogue** adds a machine at any time.
+The setup assistant's machine step starts with a searchable catalogue covering the Carbide 3D Shapeoko 3, 4, Pro and 5 Pro, FoxAlien, Genmitsu, Lunyee, NymoLabs, OpenBuilds, Sienci, TwoTrees, the TX-35 ATC and VEVOR. Selecting a machine fills in its travel, rapid rate and supplied spindle's top speed where published, and saves the source page in its notes. **Libraries → Machines → From catalogue** adds a machine at any time.
 
 - `libraries/machines.json` holds the figures. Fields stay empty where the maker publishes none. The maker's top speed is used for rapids. Cutting-feed limits require a separate published figure.
-- Eleven machines carry a starting acceleration from factory `$120` settings shared by owners: 300 mm/s², 20 mm/s² for the 4040-PRO, 400 mm/s² for the Shapeoko 3 and 500 mm/s² for the Shapeoko Pro. Each entry cites its source. For these machines the time estimate models acceleration with a correction of 1.
+- Thirteen machines carry a starting acceleration from factory `$120` settings shared by owners or in official controller profiles: 300 mm/s², 20 mm/s² for the 4040-PRO, 400 mm/s² for the Shapeoko 3, 500 mm/s² for the Shapeoko Pro, 150 mm/s² for the OpenBuilds LEAD 1010 and 350 mm/s² for the OpenBuilds LEAD 1515. Each entry cites its source. For these machines the time estimate models acceleration with a correction of 1.
 - The stiffness ratings (light or medium) are estimates. Check the published figures against your own machine before using its preset.
 - **Shapeoko 3, 4 and Pro.** The travel comes from Easel's pages (3 and 4) and, for the Pro, from the table on Carbide 3D's forum and the cutting area dealers list, not from a specification page of the maker. Where sources differ the catalogue uses the smaller figure. The rapid rate is left at the default 2000 mm/min; for the 3 and the Pro the machine notes give what owners' settings listings show.
 - **FoxAlien.** GRBL is assumed for the Masuter 3S and XE-Ultra because their product pages omit the firmware. The machine notes record that assumption.
 - **Genmitsu.** The 3020-PRO MAX points to the maker's V2 comparison table, which includes the original model. The old product URL redirects to SainSmart's home page.
+- **OpenBuilds.** OpenBuilds has shut down; travel comes from Easel's partner pages. For the LEAD 1010 these and OpenBuilds CONTROL's `LEAD1010.SET` give X and Y the other way round, so every axis has the smaller figure (730 × 730 × 90 mm). Top speeds and factory accelerations come from OpenBuilds CONTROL's official `PROFILESHAL` `.SET` files. Both LEAD models use the grblHAL post (BlackBox X32; earlier BlackBox 4X boards ran GRBL 1.1g).
+- **TwoTrees.** Each entry cites TwoTrees' official product page. For the TTC450 Pro and Ultra the stock spindle speed is used rather than the optional router range; TTC-H40 leaves `rpm_max` empty because the table gives only a combined range across stock and optional spindles.
 - **TX-35 ATC.** This entry is a whole machine folder, [`examples/machines/tx35`](../../examples/machines/tx35/README.md), built into the program: it brings its own post, the post's settings and the safe Z. Its work area (2100 × 3100 × 200 mm) and rapid rate (25000 mm/min) are one TX-35's: change them in the Details step if yours differs. Its tool rack starts empty: set each tool's slot in File → Machines → Tool rack before exporting. It always writes millimetres.
 - **VEVOR.** Each entry cites VEVOR's product page. The 4030 listing gives two Z figures and the catalogue uses the smaller one, 100 mm. VEVOR calls both the 60 mm and 75 mm Z versions of the 300 W machine S4040.
 
@@ -31,13 +33,13 @@ The setup assistant's machine step starts with a searchable catalogue covering t
 
 - Long names: an imported file's name, a 3D model's name and the tool and file lines of an operation card end in an ellipsis (the whole name is the tooltip) instead of widening the panel. A number field that is clicked and left with its text as it was does not change the value (it used to round it to the decimals shown, which made the reset arrow appear).
 
-- Tool windows: Box generator, Finger joint, Fit joints and Combine have OK (does it and closes the window) and Cancel; Offset, Array and Fillet and chamfer have Apply (does it and stays open, to go again) and Close.
+- Tools: a tool that changes shapes opens in the inspector with Apply and Close at the bottom. Box, Finger joint, Fit joints and Combine end when you press Apply; Offset, Fillet and chamfer, Clean up and Nest stay open to go again. Array and copy, Surface and Relief from shapes have a window of their own.
 
 ## Quick tour
 
 Help → "Quick tour" (also offered at the end of the setup assistant) walks through the
-window in 8 short steps: tools, left panel, operations panel, view tabs, time and checks,
-G-code, and what to do next. The rest of the window is dimmed and the part being explained
+window in 9 short steps: a welcome, drawing and importing, the material, operations, groups and
+copies, the three stages, time and checks, G-code, and what to do next. The rest of the window is dimmed and the part being explained
 is outlined. Next/Back, Enter/arrow keys, Esc or "Skip tour" to leave.
 
 ## Which projects open

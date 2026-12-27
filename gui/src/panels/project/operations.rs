@@ -27,8 +27,6 @@ pub(super) struct OpListCtx<'a> {
     /// The sheets each operation cuts from (`App::cuts`), and the active one.
     pub cuts: &'a patiocnc_core::sheets::Cuts,
     pub sheet: patiocnc_core::ids::ObjectId,
-    /// Making the whole job's toolpath failed (`App::job_failed`): the operations' errors are that failure.
-    pub job_failed: bool,
     pub op_notes: &'a [(usize, String)],
     pub presets: &'a [Preset],
     pub spd: (&'a str, f64),
@@ -54,8 +52,8 @@ fn active(d: &ProjectData) -> Option<usize> {
     d.ops.iter().position(|o| o.id == id)
 }
 
-fn state_badge(state: OpState, failed: bool) -> badge::Badge {
-    let mut b = badge::of_state(state, failed);
+fn state_badge(state: OpState) -> badge::Badge {
+    let mut b = badge::of_state(state);
     if b.word.is_empty() {
         b.word = state.label().to_owned();
     }
@@ -75,7 +73,7 @@ impl App {
         let Some(&state) = self.op_states().get(i) else {
             return;
         };
-        let b = state_badge(state, self.job_failed());
+        let b = state_badge(state);
         let time = if self.gen_stale()
             || matches!(state, OpState::Updating | OpState::NothingToCut { .. })
         {
@@ -118,11 +116,11 @@ impl App {
 }
 
 /// Number and name, sign and state, plus active modes even when their sections are folded.
-fn header(ui: &mut Ui, index: usize, op: &Operation, state: OpState, failed: bool, detail: &str) {
+fn header(ui: &mut Ui, index: usize, op: &Operation, state: OpState, detail: &str) {
     let full = format!("{}. {}", index + 1, operation_name(op));
     ui.strong(elide(ui, &full, ui.available_width() - 6.))
         .on_hover_text(full);
-    let status = state_badge(state, failed);
+    let status = state_badge(state);
     let badges: Vec<_> = std::iter::once(status).chain(badge::modes(&op.p)).collect();
     let font = egui::TextStyle::Body.resolve(ui.style());
     let width = ui.available_width();
@@ -244,7 +242,7 @@ pub(super) fn operations_section(
     let (n, nh) = shape_counts(ui, d, ctx.edit_ver, i);
     let trap = crate::csd::card_begin(ui, id);
     let status = ctx.op_states.get(i).copied().unwrap_or(OpState::Updating);
-    header(ui, i, o, status, ctx.job_failed, &detail(o, d, n, nh));
+    header(ui, i, o, status, &detail(o, d, n, nh));
     ui.horizontal_wrapped(|ui| {
         result.saved_preset = crate::presetui::save_menu(ui, o, d).map(|p| (id, p));
         let folded = cards::all_folded(ui.ctx(), d.ops.iter().map(|op| op.id));
@@ -366,11 +364,13 @@ pub(super) fn operations_section(
         op_notes: ctx.op_notes,
     };
 
+    crate::fields::row::focus::begin(ui.ctx(), egui::Id::unique(id));
     let res = ui
         .push_id(id, |ui| {
             show_card_body(ui, &mut edited, sel, tab_edit, &card_ctx)
         })
         .inner;
+    crate::fields::row::focus::finish(ui);
     crate::csd::card_end(ui, trap);
     result.open_tools = res.open_tools;
     result.plug_act = res.sheet.act;

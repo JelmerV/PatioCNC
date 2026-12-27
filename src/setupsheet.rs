@@ -1,6 +1,7 @@
 //! The setup sheet: one printable page for the person standing at the machine. The stock and where the work zero goes (with a picture),
 //! the tools in the order they are used, the operations with their depths and times, what to do before starting and what to watch for.
 //! It is a self-contained HTML page (no outside files) laid out for A4 or Letter paper: open it in a browser and print it or save it as PDF.
+use crate::checks::{job, Finding};
 use crate::i18n::{tr, tr_f};
 use crate::model::{Operation, ProjectData, Stock};
 use crate::modes::{XyZero, ZZero};
@@ -8,7 +9,7 @@ use crate::program::{NumberFrom, ToolUse};
 use crate::shapes;
 use crate::sheets::{self, SheetOutput};
 use crate::summary::{describe, duration};
-use crate::toolpath::{Note, NoteCode, Output, Timing};
+use crate::toolpath::{Output, Timing};
 use crate::Units;
 
 /// What the sheet needs besides the project: the program's version. The date is the browser's own, in the person's language and time zone.
@@ -38,7 +39,7 @@ fn shape_name(s: &str) -> &str {
         .map_or(s, |(_, n)| tr(n))
 }
 
-fn zero_name(zero: XyZero) -> &'static str {
+pub(crate) fn zero_name(zero: XyZero) -> &'static str {
     match zero {
         XyZero::LowerRight => tr("lower-right corner"),
         XyZero::UpperLeft => tr("upper-left corner"),
@@ -200,23 +201,26 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
 </style></head><body>";
     h += &format!("<h1>{}</h1><div class=\"sub\">{} &middot; <span id=\"d\"></span> &middot; PatioCNC {}</div><script>try{{document.getElementById('d').textContent=new Date().toLocaleDateString(undefined,{{dateStyle:'long'}})}}catch(e){{}}</script>", esc(name), esc(tr("Setup sheet")), esc(&info.version));
 
+    let found: Vec<Finding> = (job::warnings(project, parts).into_iter())
+        .map(|(_, f)| f)
+        .collect();
     if !sheets::several(project) {
         h += &(parts.iter())
-            .map(|p| setup(project, p, false, units))
+            .map(|p| setup(project, p, &found, false, units))
             .collect::<String>();
     } else if let [only] = parts {
         // no overview: it would say what this page says
         h += &format!("<h1>{}</h1>", esc(&sheets::numbered(project, only.index)));
-        h += &setup(project, only, false, units);
+        h += &setup(project, only, &found, false, units);
     } else {
-        h += &overview(project, parts, units);
+        h += &overview(project, parts, &found, units);
         for p in parts {
             h += &format!(
                 "<div style=\"page-break-before:always;margin-top:40px\"><h1>{}</h1><div class=\"sub\">{}</div>",
                 esc(&sheets::numbered(project, p.index)),
                 esc(name)
             );
-            h += &setup(project, p, true, units);
+            h += &setup(project, p, &found, true, units);
             h += "</div>";
         }
     }
@@ -260,7 +264,12 @@ fn material(st: &Stock) -> String {
 
 /// The first page of a job on several sheets: the sheets in the order they are listed, what all of them need together, and what no
 /// sheet's page can say.
-fn overview(project: &ProjectData, parts: &[SheetOutput], units: Units) -> String {
+fn overview(
+    project: &ProjectData,
+    parts: &[SheetOutput],
+    found: &[Finding],
+    units: Units,
+) -> String {
     let sum = |of: fn(&Output) -> f64| parts.iter().map(|p| of(&p.out)).sum::<f64>();
     let mut h = format!("<h2>{}</h2><dl>", esc(tr("The job")));
     let mut dl = |k: &str, v: String| {
@@ -308,8 +317,10 @@ fn overview(project: &ProjectData, parts: &[SheetOutput], units: Units) -> Strin
             dot(i), i + 1, esc(kind_name(o.p.kind)), if on.is_empty() { "-".into() } else { numbers.join(", ") }, shapes, esc(&tool_name(project, o)), duration(time.map(|t| t.total()).sum()));
     }
     h += "</table>";
-    let notes = parts.iter().flat_map(|p| &p.out.notes);
-    h += &warnings(notes.filter(|n| n.code == NoteCode::BesideSheets));
+    // what is wrong on a sheet that has no page stands here too
+    let paged = |k: usize| parts.iter().any(|p| p.index == k);
+    let here = |f: &&Finding| !f.sheet.is_some_and(paged);
+    h += &warnings(project, found.iter().filter(here), units);
     h
 }
 
@@ -328,10 +339,15 @@ fn tool_name(d: &ProjectData, o: &Operation) -> String {
     (d.tools.iter().find(|t| t.id == o.p.tool)).map_or("-".to_string(), |t| t.name.clone())
 }
 
-fn warnings<'a>(notes: impl Iterator<Item = &'a Note>) -> String {
-    let warns: Vec<String> = notes
-        .filter(|n| n.starts_with('\u{26a0}'))
-        .map(|n| n.trim_start_matches('\u{26a0}').trim().to_string())
+/// The same sentences as the window and the command line say.
+fn warnings<'a>(
+    project: &ProjectData,
+    found: impl Iterator<Item = &'a Finding>,
+    units: Units,
+) -> String {
+    let names = crate::unit_text::tool_names(&project.tools);
+    let warns: Vec<String> = found
+        .map(|f| job::sentence(project, f, units, &names))
         .collect();
     let mut h = String::new();
     if !warns.is_empty() {
@@ -402,8 +418,14 @@ fn tools_table(
 }
 
 /// Everything for cutting one sheet: with several, its page lists only what is cut from it. `overview`: a page about the whole job goes
-/// before it, which says what lies beside the sheets.
-fn setup(project: &ProjectData, part: &SheetOutput, overview: bool, units: Units) -> String {
+/// before it, which has the warnings about the whole job.
+fn setup(
+    project: &ProjectData,
+    part: &SheetOutput,
+    found: &[Finding],
+    overview: bool,
+    units: Units,
+) -> String {
     let of_several = sheets::several(project);
     let data = part.data.as_ref();
     let main = &part.out;
@@ -540,8 +562,8 @@ fn setup(project: &ProjectData, part: &SheetOutput, overview: bool, units: Units
     }
     h += &format!("<li>{}</li></ul>", esc(tr("Dust collection, eye and ear protection are on. A hand on the stop button for the first minute.")));
 
-    let notes = main.notes.iter();
-    h += &warnings(notes.filter(|n| !overview || n.code != NoteCode::BesideSheets));
+    let here = |f: &&Finding| !overview || f.sheet == Some(part.index);
+    h += &warnings(project, found.iter().filter(here), units);
     h
 }
 

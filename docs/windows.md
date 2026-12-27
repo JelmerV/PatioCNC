@@ -17,7 +17,13 @@ usual "do you want to allow this app to make changes" prompt.
 
 1. Download `PatioCNC-<version>-windows-x86_64.msi` from the [releases page](https://github.com/JelmerV/PatioCNC/releases).
 2. Double-click it. Accept the licence, choose the folder, click *Install*.
-3. PatioCNC appears in the Start menu, and `.patio` files get its document icon. Nothing else is added: no desktop shortcut,
+3. On a fresh interactive installation, leave *Launch PatioCNC* checked to open the app when you click *Finish*.
+   If the option is unavailable or you want to start later, open *PatioCNC* from the Start menu.
+4. On first launch, choose a language and try *Explore a sample* for a 3D preview, set up your machine,
+   open a project or start with a blank drawing. You can return to machine setup from *Help → Setup assistant*.
+   Check the real machine, stock, zero, tools and feeds before cutting. A preview cannot validate a physical setup.
+
+PatioCNC appears in the Start menu, and `.patio` files get its document icon. Nothing else is added: no desktop shortcut,
    no `PATH` entry, no background service. If Explorer still shows the old icon, sign out and in again or restart Explorer.
 
 To remove it, use *Settings → Apps → Installed apps → PatioCNC → Uninstall*, or *Apps & features* on Windows 10. The
@@ -64,4 +70,9 @@ Actions, dispatch the release workflow in MSI-only mode.
 gh workflow run release.yml --ref BRANCH -f draft=false -f msi_only=true
 ```
 
-The interactive installer and first launch are separate checks on Windows.
+The [interactive Windows checklist](plans/windows-onboarding.md#windows-check) covers first launch, account identity,
+display scaling and maintenance. Run it on a Windows desktop before publishing. The silent smoke test cannot check these.
+
+The WiX dialog and banner use the same mark and engraved sample as the app. Regenerate the checked-in bitmaps
+with `bash packaging/windows/artwork.sh` after changing those assets. The optional launch runs from the client
+Finish button via WixUtilExtension. It has no entry in the elevated installation sequence.

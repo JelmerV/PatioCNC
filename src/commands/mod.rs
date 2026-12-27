@@ -863,6 +863,7 @@ pub mod panel;
 pub mod parts;
 pub mod project;
 pub mod regen;
+mod reshape;
 pub mod sheets;
 pub mod tabs;
 pub mod tools;

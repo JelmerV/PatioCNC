@@ -17,6 +17,7 @@ use crate::model::{Generated, LoopData, ProjectData, ShapeGroup};
 use crate::parts::lift::{self, Lifted};
 use crate::selection::Selection;
 use crate::settings::Values;
+use crate::shapes::keep::Succession;
 use crate::sheets::{self, Under};
 use crate::tools::ToolContext;
 
@@ -189,11 +190,13 @@ fn fit_shapes(
     }
     let count = |f: fn(&FeatureOutcome) -> bool| out.outcomes.iter().filter(|o| f(o)).count();
     let members: Vec<ObjectId> = made.iter().map(|l| l.id).collect();
+    let mut became = Succession::default();
     for l in made {
         if let Some(x) = w.loops.iter_mut().find(|x| x.id == l.id) {
-            *x = l;
+            became.replace(x, l);
         }
     }
+    became.carry(w);
     let key = regroup(
         w,
         &members,
@@ -274,7 +277,7 @@ pub(crate) fn regroup(
     key
 }
 
-/// The per-feature settings of the fitted sets the closed shapes of `sel` are members of: what the Fit joints window starts
+/// The per-feature settings of the fitted sets the closed shapes of `sel` are members of: what the Fit joints tool starts
 /// with when it opens on shapes fitted before together with others.
 pub fn carried_overrides(
     d: &ProjectData,
@@ -292,7 +295,7 @@ pub fn carried_overrides(
 }
 
 /// The group the selection is the shapes of, when it is `wanted`: shapes of that one group, in the drawing, and nothing else.
-/// Asked every frame a tool window is open and for the joints overlay, with any selection: the first shape's group settles
+/// Asked every frame a tool is open and for the joints overlay, with any selection: the first shape's group settles
 /// most of them, and the rest are looked up once (not each among all the shapes).
 pub(crate) fn selected_set<'a>(
     d: &'a ProjectData,
@@ -326,7 +329,8 @@ pub fn selected_fit_set(d: &ProjectData, sel: &Selection) -> Option<(i64, FitPar
     }
 }
 
-/// Applies a fitted set's plan (its members replaced, its group) to `scope` of `w`.
+/// Applies a fitted set's plan (its members replaced, its group) to `scope` of `w`. Tabs and starts stay as the generators leave them
+/// when the stock's thickness changes, so that a set fitted there and back is as it was.
 fn apply(w: &mut ProjectData, scope: SetScope, plan: RegenPlan) {
     let (loops, groups) = match scope {
         SetScope::Drawing => (&mut w.loops, &mut w.groups),
@@ -436,7 +440,7 @@ pub fn edit_fit_set(
     refit_set(doc, scope, key, &p)
 }
 
-/// The Fit joints window's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set `at`
+/// The Fit joints tool's way out for a set it cannot fit again from its drawing: [`fit_afresh`] for the set `at`
 /// with the form's `values` (the same settings for every thickness group its shapes have). One undo step. Returns the
 /// note: why nothing was made.
 pub fn afresh_fit_set(

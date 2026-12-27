@@ -8,7 +8,7 @@
 //! opened from it. *Done* (or Esc) closes one level and writes it back as one undo step, "Edit group <name>"; leaving Design,
 //! saving, exporting and opening close them all.
 //!
-//! The toolpath is always the whole job's: while the editor is open it is made from [`App::whole_job`], the project as Done would
+//! The toolpath is always the whole job's: while the editor is open it is made from `App::whole_job_told`, the project as Done would
 //! leave it, never from the editor's own document, which holds one group.
 use super::{App, Changed, Document, Step};
 use patiocnc_core::commands::parts::{commit_session_with, TabsOutside};
@@ -322,7 +322,7 @@ impl App {
         let copies = copies.get(&part).copied().unwrap_or(1);
         self.close_tool_windows();
         // the export window lists the files of the project, not of a Part: opened again, it closes the editor
-        self.ui.win.export = false;
+        (self.ui.win.export, self.ui.win.export_warn) = (false, false);
         self.canvas.drag = super::Drag::None;
         self.canvas.rotate_mode = false;
         self.canvas.leave_node_edit();

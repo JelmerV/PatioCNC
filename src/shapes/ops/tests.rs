@@ -373,7 +373,7 @@ fn save_load_generate_roundtrip() {
 
 #[test]
 fn a_new_operation_of_another_kind_does_not_take_a_through_cut_depth() {
-    // U0 audit P0-1: a pocket added after an 18 mm through-cut on 18 mm stock was 18 mm deep, and the checks stayed green
+    // a pocket added after an 18 mm through-cut on 18 mm stock was 18 mm deep, and the checks stayed green
     let mut d = blank_project().data;
     d.stock.t = 18.0;
     let tool = d.tools[0].id.clone();

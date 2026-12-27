@@ -266,3 +266,42 @@ fn flute_patterns_show_until_their_toolpath_does() {
     a.canvas.overlays.flute = false;
     assert!(!painted(&mut a).contains(&"flute_paths"));
 }
+
+/// The lines of a sheet stand where that sheet lies, also when it was moved or has another place in the list than when the toolpath was
+/// made, and those of a sheet that is gone nowhere.
+#[test]
+fn a_toolpath_is_drawn_where_its_own_sheet_lies() {
+    let mut a = app();
+    a.edit(None, |d| {
+        let mut tool = patiocnc_core::setup::starter_tools(Default::default());
+        d.tools.append(&mut tool);
+        d.loops.clear();
+        for x in [40., 120.] {
+            d.loops.push(shapes::new_circle([x, 60.], 15., None));
+            patiocnc_core::ids::normalize(d);
+            let shape = d.loops.last().unwrap().id;
+            shapes::add_inlay(d, &[shape].into_iter().collect());
+            let n = d.ops.len();
+            let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
+            let own = patiocnc_core::sheets::PlugPlace::OwnBoard;
+            shapes::put_plug_on_sheet(d, pocket, plug, &own).unwrap();
+        }
+    });
+    a.regenerate();
+    assert_eq!(a.tp.state.parts(), 3, "{:?}", a.tp.state.gen_error);
+    a.ui.step = crate::app::Step::Operations;
+    let (first, second) = (a.doc.data().sheets[0].id, a.doc.data().sheets[1].id);
+    let at = |a: &App| a.part_places();
+    let was = at(&a);
+    assert_eq!(was[0], Some([0., 0.]));
+    a.edit(None, |d| {
+        d.sheets.swap(0, 1);
+        let moved = d.sheets.iter_mut().find(|s| s.id == first).unwrap();
+        (moved.x, moved.y) = (moved.x + 5., 500.);
+    });
+    assert!(a.gen_stale());
+    let moved = was[1].map(|p| [p[0] + 5., 500.]);
+    assert_eq!(at(&a), [was[0], moved, was[2]]);
+    a.edit(None, |d| d.sheets.retain(|s| s.id != second));
+    assert_eq!(at(&a), [was[0], moved, None]);
+}

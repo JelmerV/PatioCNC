@@ -571,3 +571,67 @@ fn a_group_whose_widest_section_goes_lays_itself_out_again() {
     let seq: Vec<bool> = (0..5).map(|_| frame(false)).collect();
     assert!(!seq[4], "and then it is settled {seq:?}");
 }
+
+/// Three words in a switch that does not fit beside its label go under it, and the rows around it keep their columns; where the
+/// other rows do not fit either, all have their label above.
+#[test]
+fn one_switch_that_is_too_wide_does_not_stack_the_section() {
+    use patiocnc_core::settings::Choice;
+    const WAYS: &[Choice] = &[
+        Choice {
+            key: "a",
+            label: "Operation",
+            tip: None,
+        },
+        Choice {
+            key: "b",
+            label: "Tool",
+            tip: None,
+        },
+        Choice {
+            key: "c",
+            label: "Size",
+            tip: None,
+        },
+    ];
+    let draw = |w: f32| {
+        let ctx = styled(11.0 * 96.0 / 72.0);
+        let (mut a, mut b) = (10.5, 2.0);
+        let mut way = FieldValue::Choice("a");
+        let fields = FieldContext::default();
+        let mut out = SectionOutput::default();
+        for _ in 0..3 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, egui::vec2(w, 600.0))),
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::CentralPanel::default().show(ui, |ui| {
+                    out = Section::new("switch")
+                        .number("a", "Finger width", LENGTH, &mut a)
+                        .value("way", "Cutter", FieldKind::Choice(WAYS), &mut way, &fields)
+                        .number("b", "Clearance", LENGTH, &mut b)
+                        .show(ui);
+                });
+            });
+        }
+        out
+    };
+    let under = |r: &RowOutput| r.rects.0.bottom() <= r.rects.1.top() + 0.5;
+    let layout = |w: f32| draw(w).rows.iter().map(under).collect::<Vec<_>>();
+    assert_eq!(layout(420.0), [false; 3]);
+    assert_eq!(layout(110.0), [true; 3]);
+    let out = draw(280.0);
+    let rows = &out.rows;
+    assert_eq!(layout(280.0), [false, true, false]);
+    assert!(!out.stacked);
+    let x = |i: usize| (rows[i].rects.0.left(), rows[i].rects.1.left());
+    assert_eq!(x(0), x(2), "one column");
+    assert_eq!(
+        x(1),
+        (x(0).0, x(0).0),
+        "the switch at the edge of the section"
+    );
+    assert!(rows[0].rects.1.bottom() < rows[1].rects.0.top());
+    assert!(rows[1].rects.1.bottom() < rows[2].rects.0.top());
+}

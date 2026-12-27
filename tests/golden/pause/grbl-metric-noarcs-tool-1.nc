@@ -8,7 +8,7 @@
 (                        starts again by itself.)
 (Cutting:                Down to Z 7 mm. 947 mm of cutting, about 1 min 35 s in all.)
 (End:                    Lifts to Z 15 mm, stops the spindle, goes to X0 Y0.)
-(Air cut (!):            Operations 1, 2 run lifted off the stock: their lowest moves stay at)
+(AIR CUT:                Operations 1, 2 run lifted off the stock: their lowest moves stay at)
 (                        least 2 mm above it, so nothing is cut.)
 (File 1 of 2: 1/8in flat end mill operations 1, 2)
 (PatioCNC - GRBL)

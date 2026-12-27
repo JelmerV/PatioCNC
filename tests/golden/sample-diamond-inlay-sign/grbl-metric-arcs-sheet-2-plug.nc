@@ -4,7 +4,7 @@
 (                        Y51.003.)
 (Tools:                  T1 60 V-bit -1/4in-, T2 1/8in flat end mill. The program pauses 1 time)
 (                        for you to change the tool -to 3.175 mm: 1/8in flat end mill-.)
-(At a tool change (!):   Touch off Z0 again with the new tool before you resume: the controller)
+(AT A TOOL CHANGE:       Touch off Z0 again with the new tool before you resume: the controller)
 (                        does not know how long each tool is.)
 (Cutting:                Down to Z 0 mm. 5317 mm of cutting, about 4 min 30 s in all.)
 (End:                    Lifts to Z 11 mm, stops the spindle, goes to X0 Y0.)

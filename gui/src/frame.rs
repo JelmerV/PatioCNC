@@ -3,8 +3,7 @@ use crate::app::{App, Chrome, Step};
 use eframe::egui::{self, Rect};
 use patiocnc_core::workflow::panels;
 
-/// Navigator and inspector widths before text scaling (workspace decisions W1 and W10),
-/// and the range the user may drag each side panel to.
+/// Navigator and inspector widths before text scaling, and the range the user may drag each side panel to.
 pub(crate) const LEFT_W: f32 = 264.0;
 pub(crate) const LEFT_MIN_W: f32 = 180.0;
 pub(crate) const LEFT_MAX_W: f32 = 520.0;
@@ -45,6 +44,8 @@ pub struct Placement {
     operation_key: Option<egui::Key>,
     /// Temporary and specific to the current step. This never goes to preferences.
     open: Option<(Step, Side)>,
+    /// Something asked for the inspector since this was last read ([`Chrome::inspector_asked`]).
+    asked: bool,
     /// Active primary-button resize drag: which side and pointer-to-edge offset at press.
     resize_grab: Option<(Side, f32)>,
 }
@@ -57,6 +58,7 @@ impl Placement {
             operation_active: false,
             operation_key: None,
             open: None,
+            asked: false,
             resize_grab: None,
         }
     }
@@ -66,7 +68,7 @@ pub(crate) fn overlay_id() -> egui::Id {
     egui::Id::unique("panel_overlay")
 }
 
-/// A bare Tab from the canvas enters the first visible navigator control.
+/// A bare Tab from the canvas enters the open tool, the Checks list or the first visible navigator control.
 /// Leave popup, text and modal traversal to egui and the dialog trap.
 pub(crate) fn enter_navigator(ctx: &egui::Context, raw: &mut egui::RawInput) -> bool {
     let Some(index) = raw.events.iter().position(|event| {
@@ -83,6 +85,14 @@ pub(crate) fn enter_navigator(ctx: &egui::Context, raw: &mut egui::RawInput) -> 
         return false;
     }
     raw.events.remove(index);
+    if crate::toolhost::panel::take_focus(ctx) {
+        return true;
+    }
+    // the open Checks list lies over the drawing: it is nearer than the navigator, which comes after it
+    if crate::checkui::list::on_screen(ctx) {
+        crate::checkui::list::take_focus(ctx);
+        return true;
+    }
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("enter_navigator"), true));
     true
 }
@@ -131,34 +141,30 @@ impl Chrome {
     pub fn reveal_panel(&mut self, side: Side) {
         match side {
             Side::Left => self.show_left = true,
-            Side::Right => self.show_right = true,
+            Side::Right => (self.show_right, self.placement.asked) = (true, true),
         }
         self.placement.open = Some((self.step, side));
     }
 
+    /// Whether [`Chrome::reveal_panel`] was called for the inspector since the last time this was read.
+    pub fn inspector_asked(&mut self) -> bool {
+        std::mem::take(&mut self.placement.asked)
+    }
+
     pub fn toggle_panel(&mut self, side: Side) {
-        let (l, r) = panels(self.step);
-        match side {
-            Side::Left if !l => self.step = Step::Design,
-            Side::Right if !r => self.step = Step::Operations,
-            _ => {
-                let overlay = match side {
-                    Side::Left => self.placement.on_demand.0,
-                    Side::Right => self.placement.on_demand.1,
-                };
-                if overlay {
-                    self.placement.open = (!self.panel_visible(side)).then_some((self.step, side));
-                } else {
-                    self.placement.open = None;
-                    match side {
-                        Side::Left => self.show_left = !self.show_left,
-                        Side::Right => self.show_right = !self.show_right,
-                    }
-                }
-                return;
-            }
+        let overlay = match side {
+            Side::Left => self.placement.on_demand.0,
+            Side::Right => self.placement.on_demand.1,
+        };
+        if overlay {
+            self.placement.open = (!self.panel_visible(side)).then_some((self.step, side));
+            return;
         }
-        self.reveal_panel(side);
+        self.placement.open = None;
+        match side {
+            Side::Left => self.show_left = !self.show_left,
+            Side::Right => self.show_right = !self.show_right,
+        }
     }
 
     pub fn panel_width_scaled(&self, side: Side, scale: f32) -> f32 {

@@ -1,20 +1,59 @@
-//! The setup assistant: units, machine and starter tools in a few steps. It opens by itself the first time the app runs
-//! (no settings file yet) and from Help → Setup assistant. The first time it replaces the default machine and the tools of the
-//! current library; later it only adds a new machine and a new library, so nothing the user made is lost.
+//! First launch offers a sample, a project or setup. Only untouched defaults can be replaced.
+//! Help → Setup assistant always adds a machine and library.
 use crate::app::App;
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
 use eframe::egui::{self, Color32};
 use patiocnc_core::i18n::{n_, tr, tr_f, tr_n};
+use patiocnc_core::model::{Machine, Tool};
 use patiocnc_core::post::Dialect;
 use patiocnc_core::setup::{self, MachineSetup, ToolChoice, PRESETS};
 
 mod spec_card;
+mod welcome;
 use spec_card::spec_card;
+use welcome::Entry;
 
 const STEPS: usize = 5;
 
+/// Whether the machines and tools are still the ones the app starts with, so that the assistant may replace them. Missing settings do
+/// not prove that: they can be lost while the machines and libraries are still there. An assistant that was closed halfway leaves the
+/// defaults, and they are replaced the next time.
+pub fn only_defaults(libs: &crate::app::Libraries) -> bool {
+    let same_machine = |m: &Machine| {
+        let default = Machine {
+            id: m.id.clone(),
+            ..Machine::default()
+        };
+        *m == default
+    };
+    let same_tools = |tools: &[Tool]| {
+        let seed = patiocnc_core::toollib::seed_tools();
+        tools.len() == seed.len()
+            && tools.iter().zip(seed).all(|(t, s)| {
+                *t == Tool {
+                    id: t.id.clone(),
+                    ..s
+                }
+            })
+    };
+    matches!(&libs.machines.list[..], [m] if same_machine(m))
+        && matches!(&libs.tool_libs.libs[..], [l] if same_tools(&l.tools))
+}
+
+#[derive(Default, PartialEq, Clone, Copy)]
+enum AfterSetup {
+    #[default]
+    Workspace,
+    Tour,
+    Sample,
+}
+
 pub struct Wizard {
+    after: AfterSetup,
+    entry: Entry,
+    /// To open once the recovery scan is done and has nothing to offer.
+    pub pending_start: bool,
     pub open: bool,
     pub step: usize,
     /// First run: replace the defaults instead of adding to them.
@@ -34,6 +73,9 @@ pub struct Wizard {
 impl Default for Wizard {
     fn default() -> Self {
         Wizard {
+            pending_start: false,
+            after: AfterSetup::default(),
+            entry: Entry::default(),
             open: false,
             step: 0,
             first: false,
@@ -94,13 +136,45 @@ impl Wizard {
 
 impl App {
     /// Puts the choices to work.
-    pub fn finish_setup(&mut self) {
+    fn finish_setup(&mut self) -> bool {
         let w = std::mem::take(&mut self.ui.setup);
         self.apply_setup(w);
-        crate::prefs::modify(|s| s.setup_done = Some(true));
+        let machines = self
+            .try_save_machines()
+            .map_err(|e| tr_f("Could not save the machines: {e}", &[("e", &e)]));
+        let tools = self.try_save_tool_libs();
+        if let Err(e) = machines.and(tools) {
+            self.say_too(crate::app::Level::Error, &e);
+            return false;
+        }
+        self.remember_start()
     }
 
-    fn apply_setup(&mut self, w: Wizard) {
+    /// Changes one setting in the file and in the copy of this session, which is written over the file whenever something in it changes.
+    fn keep_setting(&mut self, f: impl Fn(&mut crate::prefs::Settings)) -> std::io::Result<()> {
+        f(&mut self.ui.prefs);
+        let mut stored = crate::prefs::load();
+        f(&mut stored);
+        crate::prefs::try_save(&stored)
+    }
+
+    fn choose_language(&mut self, code: &str) {
+        patiocnc_core::i18n::set_language(code);
+        let _ = self.keep_setting(|s| s.language = Some(code.into()));
+    }
+
+    fn remember_start(&mut self) -> bool {
+        if let Err(e) = self.keep_setting(|s| s.setup_done = Some(true)) {
+            self.say_too(
+                crate::app::Level::Error,
+                &tr_f("Save failed: {e}", &[("e", &e)]),
+            );
+            return false;
+        }
+        true
+    }
+
+    pub(crate) fn apply_setup(&mut self, w: Wizard) {
         let was_dirty = self.doc.dirty();
         let mut ms = w.machine.clone();
         ms.inches = w.inches;
@@ -124,7 +198,13 @@ impl App {
         self.ui.disp_in = w.inches;
         self.ui.imperial = w.inches;
         self.set_machine(&id);
+        // the tools an open project cuts with come along, and the person is asked which of the new ones take their place
+        let library = self.libs.tool_libs.current_mut();
+        let foreign = patiocnc_core::toolswap::foreign(self.doc.data(), &library.tools);
+        (library.tools).extend(foreign.iter().map(|r| r.tool.clone()));
         self.apply_lib_tools();
+        self.libs.tool_question = None;
+        self.ask_about_tools(foreign);
         self.libs.libs_dirty = true;
         self.libs.machines_dirty = true;
         self.tp.state.gen_pending = true;
@@ -132,12 +212,6 @@ impl App {
         if w.first && !was_dirty {
             self.doc.clear_dirty();
         }
-    }
-
-    /// Closing the assistant without finishing keeps everything as it was; the first run does not ask again.
-    pub fn skip_setup(&mut self) {
-        self.ui.setup.open = false;
-        crate::prefs::modify(|s| s.setup_done = Some(true));
     }
 }
 
@@ -428,7 +502,7 @@ fn tile_at(
 }
 
 /// The brand panel at the left: what the program is, and where the person is in the setup.
-fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
+fn brand(ui: &mut egui::Ui, h: f32, step: usize, welcome: bool) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(BRAND_W, h), egui::Sense::hover());
     let p = ui.painter_at(rect);
     let k = crate::theme::tokens(ui.ctx());
@@ -449,6 +523,16 @@ fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
         crate::theme::font(ui.ctx(), crate::theme::type_scale::BODY),
         white.gamma_multiply(0.85),
     );
+    if welcome {
+        welcome::picture(
+            ui,
+            egui::Rect::from_center_size(
+                rect.center() + egui::vec2(0.0, 68.0),
+                egui::vec2(BRAND_W - 32.0, 140.0),
+            ),
+        );
+        return;
+    }
     for (i, t) in [
         tr("Draw or import shapes"),
         tr("See the toolpath in 3D"),
@@ -481,7 +565,7 @@ fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
             white,
         );
     }
-    let _ = first;
+
     p.text(
         egui::pos2(rect.min.x + 28.0, rect.max.y - 30.0),
         egui::Align2::LEFT_TOP,
@@ -574,7 +658,8 @@ fn ruler(p: &egui::Painter, r: egui::Rect, inches: bool) {
     }
 }
 
-fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
+/// Returns the language that was picked.
+fn units_step(ui: &mut egui::Ui, w: &mut Wizard) -> Option<&'static str> {
     title(
         ui,
         if w.first {
@@ -597,7 +682,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     // one card per language, like the unit cards below: a flag and the language's own name. With more languages the cards get narrower
     // (up to four to a row) and wrap onto further rows of the same length.
     let now = patiocnc_core::i18n::language();
-    let mut pick: Option<&str> = None;
+    let mut pick: Option<&'static str> = None;
     ui.label(
         egui::RichText::new(tr("Language"))
             .strong()
@@ -643,12 +728,6 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
             }
         });
         ui.add_space(6.0);
-    }
-    if let Some(code) = pick {
-        if now != code {
-            patiocnc_core::i18n::set_language(code);
-            crate::prefs::modify(|s| s.language = Some(code.to_string()));
-        }
     }
     ui.add_space(12.0);
     ui.label(
@@ -705,6 +784,7 @@ fn units_step(ui: &mut egui::Ui, w: &mut Wizard) {
     });
     ui.add_space(14.0);
     ui.weak(tr("You can change this any time in View \u{2192} Units."));
+    pick
 }
 
 /// What the machine picker lists: the catalogue entries whose maker and model hold every word typed.
@@ -1028,22 +1108,7 @@ fn tools_step(ui: &mut egui::Ui, w: &mut Wizard) {
 }
 
 fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-    let green = crate::theme::status(ui.visuals().dark_mode).success;
-    ui.painter()
-        .circle_filled(rect.center(), 30.0, green.gamma_multiply(0.18));
-    ui.painter().circle_filled(rect.center(), 22.0, green);
-    polyline(
-        ui.painter(),
-        vec![
-            rect.center() + egui::vec2(-9.0, 1.0),
-            rect.center() + egui::vec2(-2.5, 8.0),
-            rect.center() + egui::vec2(10.0, -7.0),
-        ],
-        egui::Stroke::new(3.5_f32, crate::theme::ink_on(green)),
-    );
-    ui.add_space(8.0);
-    title(ui, tr("You're set up"));
+    title(ui, tr("Review your setup"));
     ui.add_space(4.0);
     sub(
         ui,
@@ -1157,14 +1222,21 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.ui.setup.open {
         return;
     }
-    let (mut next, mut back, mut done, mut skip, mut tour, mut sample) =
-        (false, false, false, false, false, false);
+    let (mut next, mut back, mut done, mut skip) = (false, false, false, false);
     dim(ctx);
-    let name = tr("Setup assistant");
+    let (mut choice, mut language) = (None, None);
+    let welcome = app.ui.setup.entry == Entry::Welcome;
+    let popup = crate::widgets::any_popup_open(ctx);
+    let name = if welcome {
+        tr("Welcome")
+    } else {
+        tr("Setup assistant")
+    };
     let scr = ctx.content_rect();
     let win_w = WIN_W.min(scr.width() - 40.0).max(640.0);
     // one size for every step, so the window does not jump about
-    let body_h = (scr.height() - 130.0).clamp(380.0, 580.0);
+    let body_h = (scr.height() - 130.0).clamp(200.0, if welcome { 494.0 } else { 580.0 });
+    let wide = win_w >= WIN_W && body_h >= 380.0;
     egui::Window::new(name).frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, name, scr.center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(win_w);
@@ -1172,34 +1244,49 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(6.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 20.0;
-            brand(ui, body_h, app.ui.setup.step, app.ui.setup.first);
+            if wide { brand(ui, body_h, app.ui.setup.step, welcome); }
             ui.vertical(|ui| {
-                let pane_w = win_w - BRAND_W - 20.0 - 4.0;
+                let pane_w = win_w - if wide { BRAND_W + 20.0 } else { 0.0 } - 4.0;
                 ui.set_width(pane_w);
                 ui.set_min_height(body_h);
+                if welcome {
+                    egui::ScrollArea::vertical().id_salt("welcome").max_height(body_h).show_following(ui, |ui| {
+                        ui.set_width(pane_w - 14.0);
+                        choice = welcome::show(ui);
+                    });
+                    return;
+                }
                 dots(ui, app.ui.setup.step);
                 ui.add_space(8.0);
-                egui::ScrollArea::vertical().id_salt("setup_body").max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt(("setup_body",app.ui.setup.step)).max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
                     ui.set_width(pane_w - 14.0);
                     match app.ui.setup.step {
-                        0 => units_step(ui, &mut app.ui.setup),
+                        0 => language = units_step(ui, &mut app.ui.setup),
                         1 => machine_step(ui, &mut app.ui.setup),
                         2 => details_step(ui, &mut app.ui.setup),
                         3 => tools_step(ui, &mut app.ui.setup),
-                        _ => finish_step(ui, &app.ui.setup),
+                        _ => {
+                            finish_step(ui, &app.ui.setup);
+                            ui.weak(app.ui.prefs.navigation.hint());
+                            ui.add_space(12.0);
+                            ui.horizontal_wrapped(|ui| {
+                                let after = &mut app.ui.setup.after;
+                                ui.radio_value(after, AfterSetup::Workspace, tr("Go to workspace"));
+                                ui.radio_value(after, AfterSetup::Tour, tr("Start with a quick tour")).on_hover_text(tr("Finish the setup, then a two-minute look at where things are"));
+                                ui.radio_value(after, AfterSetup::Sample, tr("Try a sample")).on_hover_text(tr("Apply setup and open a name plate. Find more under Generate → Sample projects."));
+                            });
+                        },
                     }
                     ui.add_space(6.0);
                 });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if app.ui.setup.step + 1 < STEPS && ui.button(if app.ui.setup.first { tr("Skip setup") } else { tr("Cancel") }).clicked() { skip = true; }
+                    if ui.button(tr("Cancel")).clicked() { skip = true; }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let last = app.ui.setup.step + 1 >= STEPS;
-                        let label = if last { tr("  Start  ") } else { tr("  Next \u{2192}  ") };
+                        let label = if last { tr("Apply setup") } else { tr("  Next \u{2192}  ") };
                         let go = crate::theme::components::primary(ui, label).min_size(egui::vec2(96.0, ui.spacing().interact_size.y));
                         if ui.add(go).clicked() { if last { done = true; } else { next = true; } }
-                        if last && ui.add(egui::Button::new(tr("Start with a quick tour")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).on_hover_text(tr("Finish the setup, then a two-minute look at where things are")).clicked() { done = true; tour = true; }
-                        if last && ui.add(egui::Button::new(tr("Try a sample")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).on_hover_text(tr("Finish the setup and open a small name plate made to fit your machine. Help \u{2192} Try a sample has more samples")).clicked() { done = true; sample = true; }
                         if app.ui.setup.step > 0 && ui.add(egui::Button::new(tr("\u{2190} Back")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).clicked() { back = true; }
                     });
                 });
@@ -1207,6 +1294,18 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         });
         ui.add_space(4.0);
     }));
+    if let Some(choice) = choice {
+        match choice {
+            welcome::Choice::Action(id) => app.run_action(ctx, id),
+            welcome::Choice::Configure => app.ui.setup.entry = Entry::FromWelcome,
+            welcome::Choice::Blank => app.complete_welcome(),
+            welcome::Choice::Language(code) => app.choose_language(code),
+        }
+        return;
+    }
+    if let Some(code) = language {
+        app.choose_language(code);
+    }
     if next {
         app.ui.setup.step += 1;
     }
@@ -1214,234 +1313,24 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         app.ui.setup.step = app.ui.setup.step.saturating_sub(1);
     }
     if done {
-        app.finish_setup();
-        if tour {
+        let after = app.ui.setup.after;
+        if !app.finish_setup() {
+            return;
+        }
+        if after == AfterSetup::Tour {
             app.ui.tour.start();
         }
-        if sample {
+        if after == AfterSetup::Sample {
             app.request(crate::app::Action::Sample(
                 patiocnc_core::sample::Kind::NamePlate,
             ));
         }
-    } else if skip || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        app.skip_setup();
+    } else if skip
+        || (!popup && app.ui.dlg.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)))
+    {
+        app.ui.setup.cancel();
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn wiz(first: bool, inches: bool) -> Wizard {
-        let mut w = Wizard::default();
-        w.start(first);
-        w.inches = inches;
-        w.machine.name = "Shop router".into();
-        w.machine.x = 800.0;
-        w.tools.ball = true;
-        w
-    }
-
-    /// The brand panel paints its texts straight on a panel of fixed width, which cuts off what is longer.
-    #[test]
-    fn the_brand_panel_holds_its_texts_in_every_language() {
-        let ctx = egui::Context::default();
-        crate::theme::apply_fonts(&ctx, false);
-        let _ = crate::headless::run_pass(&ctx, Default::default(), |_| {});
-        let font = egui::FontId::proportional(crate::theme::DEFAULT_FONT_SIZE);
-        for (code, _, json) in patiocnc_core::i18n::LANGUAGES {
-            let loc: std::collections::HashMap<String, String> =
-                serde_json::from_str(json).unwrap_or_default();
-            for (left, text) in [
-                (
-                    28.0,
-                    "Design and CAM software\nfor CNC routers.\nFrom design to machining.",
-                ),
-                (56.0, "Draw or import shapes"),
-                (56.0, "See the toolpath in 3D"),
-                (56.0, "Catch mistakes early"),
-            ] {
-                let shown = loc.get(text).map_or(text, String::as_str).to_string();
-                let p = ctx.debug_painter();
-                let w = p
-                    .layout_no_wrap(shown.clone(), font.clone(), Color32::WHITE)
-                    .size()
-                    .x;
-                assert!(
-                    left + w <= BRAND_W - 6.0,
-                    "{code}: {shown:?} is {w:.0} wide"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn first_run_replaces_the_defaults_and_leaves_the_project_unmodified() {
-        let mut a = App::new(None);
-        a.doc.clear_dirty();
-        a.apply_setup(wiz(true, false));
-        assert_eq!(a.libs.machines.list.len(), 1);
-        assert_eq!(
-            a.libs.machines.resolve(&a.libs.machines.def).name,
-            "Shop router"
-        );
-        assert_eq!(a.doc.data().machine.as_ref().map(|m| m.x), Some(800.0));
-        assert!(!a.libs.tool_libs.current().tools.is_empty());
-        assert_eq!(
-            a.doc.data().tools.len(),
-            a.libs.tool_libs.current().tools.len()
-        );
-        assert!(!a.doc.dirty() && !a.ui.imperial);
-    }
-
-    #[test]
-    fn a_catalogue_machine_ends_up_on_the_project() {
-        let mut a = App::new(None);
-        let mut w = wiz(true, false);
-        let i = patiocnc_core::setup::catalog()
-            .iter()
-            .position(|c| c.maker == "NymoLabs" && c.model == "NBS-6050 PRO")
-            .unwrap();
-        w.pick_machine(i);
-        a.apply_setup(w);
-        let m = a.doc.data().machine.as_ref().unwrap();
-        assert_eq!(m.name, "NymoLabs NBS-6050 PRO");
-        assert_eq!(
-            (m.x, m.y, m.z, m.rapid, m.rpm_max),
-            (615.0, 504.0, 117.0, 6221.0, Some(30000.0))
-        );
-        assert!(m.notes.contains("nymolabs.com"));
-    }
-
-    #[test]
-    fn the_tx35_is_found_and_brings_its_own_post_to_the_project() {
-        let i = matches("tx35")[0];
-        assert_eq!(matches("TX-35 atc"), [i]);
-        let mut w = wiz(true, true);
-        w.pick_machine(i);
-        assert_eq!(post_name(&w.machine), "TX-35 ATC");
-        // what the last step says is what the machine gets
-        assert!(w.inches && !w.in_inches());
-        let mut other = wiz(true, true);
-        other.pick_machine(i);
-        other.machine.post = "builtin:mach".into();
-        assert!(other.in_inches(), "a built-in post writes both");
-        let mut a = App::new(None);
-        a.apply_setup(w);
-        let m = a.doc.data().machine.as_ref().unwrap();
-        assert_eq!(
-            (m.name.as_str(), m.post.as_deref()),
-            ("TX-35 ATC", Some("local"))
-        );
-        assert!(m.post_package.is_some());
-        assert_eq!(a.doc.data().post_name(), "TX-35 ATC");
-        assert!(!a.ui.imperial, "its post writes millimetres only");
-        // changing to a machine that is not listed leaves its post behind
-        let mut w = wiz(true, false);
-        w.pick_machine(i);
-        w.pick_other();
-        assert_eq!(w.machine.post, "builtin:grbl");
-        assert!(w.machine.base.is_none());
-    }
-
-    #[test]
-    fn going_back_to_other_restores_a_size_class() {
-        let mut w = wiz(true, false);
-        w.pick_machine(0);
-        assert!(w.pick.is_some() && !w.maker.is_empty());
-        w.pick_other();
-        assert!(w.pick.is_none() && w.maker.is_empty() && w.machine.notes.is_empty());
-        assert_eq!(w.machine.x, PRESETS[w.preset].x);
-    }
-
-    #[test]
-    fn the_machine_search_takes_words_of_maker_and_model() {
-        let all = matches("").len();
-        assert_eq!(all, setup::catalog().len());
-        let c = &setup::catalog()[0];
-        let hits = matches(&format!("{} {}", c.maker.to_uppercase(), c.model));
-        assert!(hits.contains(&0));
-        assert!(hits.len() < all);
-        assert!(matches("zzzz-no-such-machine").is_empty());
-        // words in any order
-        assert!(matches(&format!("{} {}", c.model, c.maker)).contains(&0));
-    }
-
-    #[test]
-    fn the_controller_step_offers_the_built_ins_and_the_machine_gets_builtin_name() {
-        let c = controller_choices();
-        assert_eq!(
-            c.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(),
-            [
-                "builtin:grbl",
-                "builtin:grblhal",
-                "builtin:fluidnc",
-                "builtin:mach",
-                "builtin:marlin"
-            ]
-        );
-        assert_eq!(c[3].1, "Mach3 / LinuxCNC");
-        // a fresh assistant starts on GRBL; a catalogue machine brings its own
-        assert_eq!(wiz(true, false).machine.post, "builtin:grbl");
-        let mut w = wiz(true, false);
-        w.pick_machine(0);
-        assert!(
-            Dialect::from_ref(&w.machine.post).is_some(),
-            "{}",
-            w.machine.post
-        );
-        // picking an entry of the combo (what `selectable_value` does with the choice) and finishing
-        for (post, name) in c {
-            let mut a = App::new(None);
-            let mut w = wiz(true, false);
-            w.machine.post = post.clone();
-            assert_eq!(post_name(&w.machine), name);
-            // going back to a size class keeps the controller
-            w.pick_other();
-            assert_eq!(w.machine.post, post);
-            a.apply_setup(w);
-            assert_eq!(
-                a.libs
-                    .machines
-                    .resolve(&a.libs.machines.def)
-                    .post
-                    .as_deref(),
-                Some(post.as_str())
-            );
-            assert_eq!(
-                a.doc
-                    .data()
-                    .machine
-                    .as_ref()
-                    .and_then(|m| m.post.as_deref()),
-                Some(post.as_str())
-            );
-            assert_eq!(a.doc.data().post_name(), name);
-        }
-    }
-
-    #[test]
-    fn running_it_again_only_adds() {
-        let mut a = App::new(None);
-        let (m0, l0) = (a.libs.machines.list.len(), a.libs.tool_libs.libs.len());
-        let old_tools = a.libs.tool_libs.current().tools.len();
-        a.apply_setup(wiz(false, true));
-        assert_eq!(a.libs.machines.list.len(), m0 + 1);
-        assert_eq!(a.libs.tool_libs.libs.len(), l0 + 1);
-        assert_eq!(
-            a.libs.tool_libs.libs[0].tools.len(),
-            old_tools,
-            "the old library is untouched"
-        );
-        assert!(
-            a.ui.imperial
-                && a.libs
-                    .tool_libs
-                    .current()
-                    .tools
-                    .iter()
-                    .any(|t| t.name.contains('″'))
-        );
-        assert!(a.doc.dirty());
-    }
-}
+mod tests;

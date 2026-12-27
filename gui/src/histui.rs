@@ -232,10 +232,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 match &hover {
                     Some((title, ch, ..)) => {
                         ui.strong(title);
-                        let localize =
-                            |t: &str| crate::units::localize(t, app.ui.disp_in, app.ui.frac_in);
                         for c in ch.iter().take(8) {
-                            ui.label(format!("• {}", localize(&c.text)));
+                            ui.label(format!("• {}", crate::widgets::localize(ui, &c.text)));
                         }
                         if ch.len() > 8 {
                             ui.weak(tr_n(
@@ -250,7 +248,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                     }
                     None => {
                         ui.weak(match app.doc.history().next_label(Scope::All, true) {
-                            Some(l) => tr_f("Ctrl+Z undoes: {step}", &[("step", &l)]),
+                            Some(l) => crate::shortcuts::platform(&tr_f(
+                                "Ctrl+Z undoes: {step}",
+                                &[("step", &l)],
+                            )),
                             None => tr("Nothing left to undo").to_string(),
                         });
                     }

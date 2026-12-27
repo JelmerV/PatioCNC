@@ -1,5 +1,5 @@
-//! The drawing's own checks, made without a toolpath. With several sheets a finding about one of them has its number and says its name.
-use super::{bounds, stock_exceeds_machine, Finding, Kind};
+//! The drawing's own checks, made without a toolpath. With several sheets a finding about one of them has its number.
+use super::{bounds, Finding, Kind};
 use crate::i18n::{tr_f, tr_n, tr_nf};
 use crate::model::ProjectData;
 use crate::shapes::S;
@@ -20,6 +20,7 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
         .collect();
     let skipped_finding = all_skipped.first().map(|name| Finding {
         sheet: None,
+        remedy: None,
         kind: Kind::AllSkipped,
         op: None,
         mv: None,
@@ -28,8 +29,8 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
         clamps: vec![],
         msg: tr_nf(
             all_skipped.len() as u64,
-            "The group {part} is set not to be cut, wherever it is, so nothing in it is cut.",
-            "{n} groups (first {part}) are set not to be cut, wherever they are, so nothing in them is cut.",
+            "The group {part} is set not to be cut, so nothing in it is cut.",
+            "{n} groups (first {part}) are set not to be cut, so nothing in them is cut.",
             &[("part", name)],
         ),
     });
@@ -44,6 +45,7 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
     let finding =
         |kind: Kind, op: Option<usize>, at: [f64; 3], count: usize, msg: String| Finding {
             sheet: None,
+            remedy: None,
             kind,
             op,
             mv: None,
@@ -52,36 +54,38 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
             msg,
             clamps: vec![],
         };
+    // a line of text is one thing, as in the lists
+    let seen = |shapes: &[usize]| d.unit_count_of(shapes.iter().map(|&i| &d.loops[i]));
     let mut out = Vec::new();
     let beside = bounds::shapes_beside_sheets(d);
     if let Some(&first) = beside.first() {
+        let n = seen(&beside);
         out.push(finding(
             Kind::BesideSheets,
             None,
             mm(&d.loops[first]),
-            beside.len(),
-            sheets::beside_text(beside.len()),
+            n,
+            sheets::beside_text(n),
         ));
     }
     let two = bounds::shapes_on_two_sheets(d);
     if let Some(&first) = two.first() {
+        let n = seen(&two);
         out.push(finding(
             Kind::OnTwoSheets,
             None,
             mm(&d.loops[first]),
-            two.len(),
+            n,
             tr_n(
-                two.len() as u64,
+                n as u64,
                 "{n} shape lies on two sheets. It is cut only from the one with most of it.",
                 "{n} shapes lie on two sheets. Each is cut only from the one with most of it.",
             ),
         ));
     }
-    // what is about one of several sheets says which
     let on_sheet = |k: usize, mut f: Finding| {
         if sheets::several(d) {
             f.sheet = Some(k);
-            f.msg = format!("{}: {}", sheets::label(d, k), f.msg);
         }
         f
     };
@@ -89,11 +93,12 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
     let machine = d.machine.clone().unwrap_or_default();
     let boards = sheets::all(d);
     for (k, _) in boards.iter().enumerate() {
-        let mut here = outside.iter().filter(|(_, on)| *on == k).peekable();
-        let Some(&&(first, _)) = here.peek() else {
+        let here = outside.iter().filter(|(_, on)| *on == k);
+        let here: Vec<usize> = here.map(|(i, _)| *i).collect();
+        let Some(&first) = here.first() else {
             continue;
         };
-        let n = here.count();
+        let n = seen(&here);
         let f = finding(
             Kind::OutsideStock,
             None,
@@ -101,32 +106,17 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
             n,
             tr_n(
                 n as u64,
-                "{n} shape reaches beyond the stock.",
-                "{n} shapes reach beyond the stock.",
+                "{n} shape reaches beyond the stock. Move it, or use a larger stock.",
+                "{n} shapes reach beyond the stock. Move them, or use a larger stock.",
             ),
         );
         out.push(on_sheet(k, f));
     }
     for (k, sheet) in boards.iter().enumerate() {
-        if !stock_exceeds_machine(sheet.stock, &machine) {
-            continue;
+        if let Some(why) = bounds::too_large(sheet.stock, &machine) {
+            let f = finding(Kind::StockExceedsMachine, None, [0.0; 3], 1, why);
+            out.push(on_sheet(k, f));
         }
-        let f = |v: f64| crate::toolpath::num(crate::toolpath::to_fixed(v, 1));
-        let f = finding(
-            Kind::StockExceedsMachine,
-            None,
-            [0.0; 3],
-            1,
-            tr_f(
-                "The stock is larger than the machine work area ({x} × {y} × {z} mm).",
-                &[
-                    ("x", &f(machine.x)),
-                    ("y", &f(machine.y)),
-                    ("z", &f(machine.z)),
-                ],
-            ),
-        );
-        out.push(on_sheet(k, f));
     }
     let unused: Vec<usize> = d
         .loops
@@ -136,13 +126,14 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
         .map(|(i, _)| i)
         .collect();
     if let Some(&first) = unused.first() {
+        let n = seen(&unused);
         out.push(finding(
             Kind::NoOperation,
             None,
             mm(&d.loops[first]),
-            unused.len(),
+            n,
             tr_n(
-                unused.len() as u64,
+                n as u64,
                 "{n} shape has no operation, so it is not cut.",
                 "{n} shapes have no operation, so they are not cut.",
             ),
@@ -178,8 +169,8 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
                 open.len(),
                 tr_nf(
                     open.len() as u64,
-                    "Operation {op}: {n} open shape is skipped (it needs closed shapes).",
-                    "Operation {op}: {n} open shapes are skipped (it needs closed shapes).",
+                    "Operation {op}: {n} open shape is left out: only closed shapes are cut here. Close it, or cut it with Profile on the line.",
+                    "Operation {op}: {n} open shapes are left out: only closed shapes are cut here. Close them, or cut them with Profile on the line.",
                     &[("op", &(k + 1))],
                 ),
             ));

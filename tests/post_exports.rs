@@ -104,7 +104,7 @@ fn whole_and_split_exports_obey_the_posts_annotation_style() {
                         .any(|l| l.contains("; Before you start:")));
                 }
             }
-            // A separate plug piece gets the same annotation rules as the main part.
+            // A plug on a sheet of its own gets the same annotation rules as the first sheet.
             let mut inlay = patiocnc_core::shapes::blank_project().data;
             inlay.machine = d.machine.clone();
             inlay.loops.push(patiocnc_core::shapes::new_rect(

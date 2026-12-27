@@ -738,6 +738,8 @@ impl App {
             self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        #[cfg(target_os = "macos")]
+        finder::end_frame(self);
         usage::set_areas(areas);
         usage::take_crashes();
         usage::sample(self);

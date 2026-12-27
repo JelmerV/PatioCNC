@@ -428,12 +428,15 @@ impl App {
                 .map(|f| f.path().display().to_string())
         });
         #[cfg(target_os = "macos")]
-        finder::dispatch(self, dropped);
+        let incoming = finder::next_action(self, dropped);
         #[cfg(not(target_os = "macos"))]
-        if let Some(p) = dropped {
-            if !self.dispatch_import(&p) {
-                self.request(app::Action::Open(p));
+        let incoming = dropped.map(app::Action::Open);
+        if let Some(action) = incoming {
+            match action {
+                app::Action::Open(ref path) if self.dispatch_import(path) => {}
+                _ => self.request(action),
             }
+            ctx.request_repaint();
         }
 
         // window close button: ask first when there are unsaved changes

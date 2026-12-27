@@ -87,23 +87,12 @@ mod native {
         }
     }
 
-    pub fn dispatch(app: &mut App, dropped: Option<String>) {
-        let action = {
-            let mut queue = INBOX.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some(path) = dropped {
-                queue.open(path);
-            }
-            queue.next(app)
-        };
-        if let Some(action) = action {
-            if let Action::Open(path) = &action {
-                if app.dispatch_import(path) {
-                    return;
-                }
-            }
-            app.request(action);
-            app.ctx.request_repaint();
+    pub fn next_action(app: &App, dropped: Option<String>) -> Option<Action> {
+        let mut queue = INBOX.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(path) = dropped {
+            queue.open(path);
         }
+        queue.next(app)
     }
 }
 

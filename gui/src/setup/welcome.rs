@@ -36,7 +36,8 @@ impl Wizard {
     }
 }
 
-fn language(ui: &mut egui::Ui) {
+/// Returns the language that was picked.
+fn language(ui: &mut egui::Ui) -> Option<&'static str> {
     let now = i18n::language();
     let mut selected = now;
     ui.horizontal(|ui| {
@@ -53,22 +54,19 @@ fn language(ui: &mut egui::Ui) {
                 }
             });
     });
-    if selected != now {
-        i18n::set_language(selected);
-        crate::prefs::modify(|s| s.language = Some(selected.into()));
-    }
+    (selected != now).then_some(selected)
 }
 
 pub(super) enum Choice {
     Action(ActionId),
     Configure,
     Blank,
+    Language(&'static str),
 }
 
 /// Leave dispatch to the setup window so rendering cannot change the active document.
 pub(super) fn show(ui: &mut egui::Ui) -> Option<Choice> {
-    let mut choice = None;
-    language(ui);
+    let mut choice = language(ui).map(Choice::Language);
     ui.add_space(16.0);
     title(ui, tr("Welcome to PatioCNC"));
     ui.add_space(8.0);
@@ -140,6 +138,26 @@ pub(super) fn picture(ui: &mut egui::Ui, rect: egui::Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The session writes its own copy of the settings over the file when something in it changes: a start and a language that were
+    /// only in the file were lost with that, and the welcome came back at every start.
+    #[test]
+    fn the_start_and_the_language_outlast_the_next_change_of_a_setting() {
+        let mut app = App::new(None);
+        app.ui.setup.welcome(true);
+        app.choose_language("nl");
+        app.request(crate::app::Action::Sample(
+            patiocnc_core::sample::Kind::NamePlate,
+        ));
+        app.canvas.snap.grid_on = !app.canvas.snap.grid_on;
+        app.sync_prefs(&egui::Context::default());
+        i18n::set_language("en");
+        let stored = crate::prefs::load();
+        assert_eq!(stored.grid_on, Some(app.canvas.snap.grid_on));
+        assert_eq!(stored.setup_done, Some(true));
+        assert_eq!(stored.language.as_deref(), Some("nl"));
+    }
+
     #[test]
     fn closing_is_temporary_and_cancel_returns_to_welcome() {
         let mut w = Wizard::default();

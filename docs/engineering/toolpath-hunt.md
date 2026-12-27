@@ -38,20 +38,28 @@ The [allowlist](../../tests/toolpath_hunt/known.txt) keeps the limits separate s
 
 | Seed | What the final program takes | Follow-up |
 |---|---|---|
-| 10 | The 6 mm relief ball at a 2 mm pass reaches ×1.60 over 6 mm and ×3.85 over 1 mm. Both first trip at line 3833, a 1 mm link between rows. | SL2 relief. The long limit also trips here. |
-| 24 | The 3 mm relief ball plunges into up to 3.23 mm of material at a 1 mm pass. The first finding is on line 1287 of the inch program. | SL2 relief |
+| 10 | The 6 mm relief ball at a 2 mm pass reaches ×1.59 over 6 mm and ×3.91 over 1 mm. Both first trip at line 3833, a 1 mm link between rows. | SL2 relief. The long limit also trips here. |
+| 24 | The 3 mm relief ball plunges into up to 1.13 mm of material at a 1 mm pass. The first finding is on line 1287 of the inch program. | SL2 relief |
 
 A finding from the short limit alone must be marked **waiting for the test cut** in the allowlist. No toolpath has
 been changed for these results. The [study](../plans/stock-aware-planning.md) used different measures and an earlier
 generator. Its counts are historical.
 
 The [load replay](../../tests/toolpath_hunt/judge/load.rs) uses a separate grid with cell width the smaller of 0.2 mm
-and a twelfth of the smallest operation tool's diameter. Extra drawing probes have no area. Straight segments and
+and a twelfth of the smallest operation tool's diameter. The grid follows the start of the first move below
+the surface so translating a job within the stock preserves its sample positions relative to the cutter.
+The stock edges stay fixed. Extra drawing probes have no area. Straight segments and
 flattened arcs contribute 0.25 mm pieces plus their remainders. Each full sliding window trims the oldest piece in
 proportion to the length outside the window. Rapid travel, a vertical move or a change of operation or tool ends a
-section run. The replay sums consecutive downward steps and allows 0.01 mm for depth rounding. Cone tips leave a
-centre-line trace even where a shallow groove misses the cell centres. For engagement, 36 sectors sample the leading
-half just outside the swept radius before each piece. Near a limit, grid phase and angle resolution can affect the verdict.
+section run. Repeating the current position leaves the run intact. The replay sums consecutive downward steps and
+allows 0.01 mm for depth rounding.
+
+A cone tip leaves a centre-line trace even where a shallow groove misses the cell centres. While the tip approaches
+a sample, the replay remembers the surface before the leading flank cut it. A return pass or a new plunge at the
+end of a groove uses the floor already cut. For engagement, 36 sectors sample the leading half just outside the
+swept radius before each piece. Grid and angle resolution can affect the verdict near a limit. Peak depths are
+particularly sensitive near a steep wall. For seed 24 the stock-aligned grid previously read 3.23 mm. Both grid
+placements flag the plunge.
 
 The short run with `-- --nocapture`, the long run and the single-job report list tools excluded from load judgement.
 The [independent cases](../../tests/toolpath_hunt/load_cases.rs) include hand-written programs and two frozen inputs.

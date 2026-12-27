@@ -391,7 +391,7 @@ fn replay(d: &ProjectData, lines: &[String], points: usize, measure_load: bool) 
     }
     let o = zero(d);
     let mut lowest = 0.0f64;
-    let mut load = measure_load.then(|| load::Replay::new(d, &goals));
+    let mut load = None;
     let mut ended: Option<usize> = None;
     for (i, st) in text.steps.iter().enumerate() {
         let put = |p: [f64; 3]| [p[0] + o[0], p[1] + o[1], p[2] - o[2]];
@@ -459,8 +459,14 @@ fn replay(d: &ProjectData, lines: &[String], points: usize, measure_load: bool) 
                 || format!("tip at {:.3}, asked {:.3}", b[2], goal.deepest),
             );
         }
-        if let Some(load) = &mut load {
-            load.motion(d, st, u, a, b, &mut log);
+        // A repeated coordinate has no physical effect, even on a rapid.
+        if measure_load && a != b {
+            if load.is_none() && a[2].min(b[2]) < 0. {
+                load = Some(load::Replay::new(d, &goals, a));
+            }
+            if let Some(replay) = &mut load {
+                replay.motion(d, st, u, a, b, &mut log);
+            }
         }
         let mut touched = 0usize;
         m.cut(&u.cutter, a, b, |t| {

@@ -203,3 +203,58 @@ fn before_316() {
     assert!(ramp.worst(LoadLong).unwrap().amount > 1.7);
     assert!(!ramp.has(LoadShort));
 }
+
+#[test]
+fn repeated_positions_preserve_a_plunge() {
+    for (tool, what) in [("f6", LoadDown), ("v60", LoadTip)] {
+        for repeat in ["G1 Z-2", "G1 X10", "G0 X10"] {
+            let v = cut(&job(tool), &format!("G1 Z-2\n{repeat}\nG1 Z-4"));
+            assert!(v.has(what), "{tool} {repeat}");
+        }
+    }
+}
+
+#[test]
+fn a_cone_ramp_is_one_bite_across_chords() {
+    for n in [1, 2, 10, 100] {
+        let mut path = String::new();
+        for i in 1..=n {
+            let t = i as f64 / n as f64;
+            path += &format!("G1 X{:.4} Z{:.4}\n", 10. + t * 0.1, -4. * t);
+        }
+        let v = cut(&job("v60"), &path);
+        assert!(v.has(LoadTip), "{n} chords");
+        assert!((v.worst(LoadTip).unwrap().amount - 4.).abs() < 0.01);
+    }
+}
+
+#[test]
+fn cone_return_respects_the_previous_flank() {
+    // At 0.4 mm off centre the previous groove is 2 - 0.4 * cot(30°)
+    // deep. The return takes 1.69 mm, whether or not the cutter lifted.
+    for turn in ["G1 Y20.4", "G0 Z5\nG0 Y20.4"] {
+        let path = format!("G1 Z-2\nG1 X50\n{turn}\nG1 Z-3\nG1 X10");
+        clean(&cut(&job("v60"), &path));
+        assert!(cut(&job("v60"), &path.replace("Z-3", "Z-4")).has(LoadTip));
+    }
+}
+
+#[test]
+fn a_new_plunge_can_start_at_the_end_of_a_groove() {
+    // Alternating engraving passes like seeds 31 and 33. At the end
+    // of each line the tip has already reached the previous pass depth.
+    let path = "G1 Z-0.5\nG1 X50 Y30\nG1 Z-1\nG1 X10 Y20\nG1 Z-1.5";
+    clean(&cut(&job("e30"), path));
+    assert!(cut(&job("e30"), &path.replace("Z-1.5", "Z-1.9")).has(LoadTip));
+}
+
+#[test]
+fn translating_a_slot_near_the_limit_preserves_the_verdict() {
+    for y in [20.1, 20.1 + 0.2 / 3., 20.] {
+        // Enter from outside the stock so the plunge contributes nothing.
+        for depth in [4.45, 4.5, 4.55] {
+            let v = cut(&job("f6"), &format!("G0 X-5 Y{y}\nG1 Z-{depth}\nG1 X50"));
+            assert_eq!(v.has(LoadLong), depth > 4.5, "Y{y} depth {depth}");
+        }
+    }
+}

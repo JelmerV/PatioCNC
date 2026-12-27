@@ -45,6 +45,7 @@ struct Run {
     engaged: f64,
     // Preserve the surface before the cone's leading flank reached the centre line.
     before_tip: HashMap<usize, f64>,
+    heading: [f64; 2],
     down: HashMap<usize, f64>,
 }
 
@@ -59,14 +60,18 @@ pub(super) struct Replay {
 }
 
 impl Replay {
-    pub(super) fn new(d: &ProjectData, goals: &[Goal]) -> Self {
+    pub(super) fn new(d: &ProjectData, goals: &[Goal], start: [f64; 3]) -> Self {
         let s = &d.stock;
         let cell = goals
             .iter()
             .flat_map(|g| &g.uses)
             .map(|u| u.tool.dia / 12.0)
             .fold(0.2, f64::min);
-        let grid = Grid::new([0., 0., s.w + cell, s.h + cell], usize::MAX, cell);
+        // Keep the first cut on a grid intersection. Translating the job
+        // translates the samples with it, while the stock edges stay fixed.
+        let x = start[0].rem_euclid(cell) - cell;
+        let y = start[1].rem_euclid(cell) - cell;
+        let grid = Grid::new([x, y, s.w + cell, s.h + cell], usize::MAX, cell);
         Self {
             tip_floor: HashMap::new(),
             stock: Material::new(grid, s.w, s.h, s.t),
@@ -88,11 +93,11 @@ impl Replay {
         let op = st.op.unwrap();
         let p = &d.ops[op].p;
         let key = (op, st.tool);
-        if self.active != Some(key) || st.how == How::Rapid || a[2].min(b[2]) >= 0.0 {
+        if self.active != Some(key) || st.how == How::Rapid || a[2].min(b[2]) >= 0. {
             self.run = Run::default();
             self.active = Some(key);
         }
-        if a[2].min(b[2]) >= 0.0 || p.kind == K::Draw {
+        if a[2].min(b[2]) >= 0. || p.kind == K::Draw {
             return;
         }
         let c = &u.cutter;
@@ -118,9 +123,6 @@ impl Replay {
             return;
         }
         if xy < 1e-9 {
-            if dz == 0. {
-                return;
-            }
             run.long = Window::default();
             run.short = Window::default();
             run.engaged = 0.;
@@ -190,15 +192,28 @@ impl Replay {
         let c = &u.cutter;
         let (dx, dy, dz) = (b[0] - a[0], b[1] - a[1], b[2] - a[2]);
         let xy = dx.hypot(dy);
-        let descending = xy < 1e-9 && dz < 0.;
         let run = &mut self.run;
         let cell = self.stock.grid.cell;
-        // At a tip sample the next pass starts from the new floor. Side cuts
-        // elsewhere become part of the stock on the next lift.
+        // Keep the pre-cut surface while approaching each sample, including
+        // across short chords. Once the axis passes it, the cut flank is
+        // available to the next pass, even without a retract.
+        if dz > 0. && xy < 1e-9 {
+            run.before_tip.clear();
+            return;
+        }
+        // A reversal or a new axial plunge uses the floor just cut.
+        // Consecutive axial steps, however, are still the same plunge.
+        if (xy > 0. || run.heading != [0., 0.]) && dx * run.heading[0] + dy * run.heading[1] <= 0. {
+            run.before_tip.clear();
+        }
+        run.heading = [dx, dy];
+        let floors = &mut self.tip_floor;
         self.stock.cut(c, a, b, |t| {
-            run.before_tip.entry(t.k).or_insert(t.before);
+            let floor = floors.get(&t.k).copied().unwrap_or(0.);
+            run.before_tip.entry(t.k).or_insert(t.before.min(floor));
         });
         let g = &self.stock.grid;
+        let reach = cell * std::f64::consts::FRAC_1_SQRT_2 + 1e-9;
         g.near([a[0], a[1]], [b[0], b[1]], cell, |k, q| {
             let t = if xy > 1e-9 {
                 (((q[0] - a[0]) * dx + (q[1] - a[1]) * dy) / (xy * xy)).clamp(0., 1.)
@@ -208,22 +223,23 @@ impl Replay {
                 0.
             };
             let r = (q[0] - a[0] - dx * t).hypot(q[1] - a[1] - dy * t);
-            if r > cell * 0.71 {
+            if r > reach {
                 return;
             }
-            let z = (a[2] + dz * t).max(-self.stock.thick);
-            let before = run
-                .before_tip
-                .remove(&k)
-                .unwrap_or(self.stock.top[k] as f64);
-            let floor = self.tip_floor.entry(k).or_insert(0.);
-            let before = before.min(*floor);
-            *floor = floor.min(z);
-            let before = if descending {
-                *run.down.entry(k).or_insert(before)
+            // A steep descent can finish between samples. Include the
+            // endpoint even when the nearest projection falls short of it.
+            let z = if dz < 0. && (q[0] - b[0]).hypot(q[1] - b[1]) <= reach {
+                b[2]
             } else {
-                before
-            };
+                a[2] + dz * t
+            }
+            .max(-self.stock.thick);
+            let floor = floors.entry(k).or_insert(0.);
+            let before = *run
+                .before_tip
+                .entry(k)
+                .or_insert_with(|| (self.stock.top[k] as f64).min(*floor));
+            *floor = floor.min(z);
             let bite = before - z;
             if bite > u.step + EPS {
                 log.add(What::LoadTip, st.op, st.line, bite, q, || {
@@ -231,6 +247,12 @@ impl Replay {
                 });
             }
         });
+        if xy > 0. {
+            run.before_tip.retain(|&k, _| {
+                let [x, y] = g.at(k);
+                (x - b[0]) * dx + (y - b[1]) * dy >= 0. || (x - b[0]).hypot(y - b[1]) <= reach
+            });
+        }
     }
 }
 
@@ -245,7 +267,8 @@ fn engaged(m: &Material, a: [f64; 3], dir: [f64; 2], r: f64, pd: f64) -> bool {
         let x = a[0] + radius * (dir[0] * c - dir[1] * s);
         let y = a[1] + radius * (dir[1] * c + dir[0] * s);
         if x >= 0. && y >= 0. && x < m.size[0] && y < m.size[1] {
-            let k = (y / g.cell) as usize * g.nx + (x / g.cell) as usize;
+            let k =
+                ((y - g.from[1]) / g.cell) as usize * g.nx + ((x - g.from[0]) / g.cell) as usize;
             if m.top[k] as f64 > a[2] + pd + EPS {
                 sectors += 1;
             }

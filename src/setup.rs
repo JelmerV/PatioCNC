@@ -461,7 +461,8 @@ mod tests {
             .collect();
         assert_eq!(m.len(), 2);
         let l1010 = m.iter().find(|e| e.model == "LEAD 1010").unwrap();
-        assert_eq!((l1010.x, l1010.y, l1010.z), (730.0, 810.0, 90.0));
+        // Easel has 730 in X and 810 in Y, the maker's own controller profile the other way round
+        assert_eq!((l1010.x, l1010.y, l1010.z), (730.0, 730.0, 90.0));
         assert_eq!(
             (l1010.rapid, l1010.accel, l1010.rpm_max),
             (Some(2500.0), Some(150.0), None)

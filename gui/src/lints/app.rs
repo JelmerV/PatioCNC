@@ -466,6 +466,7 @@ fn mut_app_functions_allowlist() {
         ("canvas/tools/mod.rs", "dispatch_keys"),
         ("canvas/tools/mod.rs", "dispatch_session"),
         ("canvas/tools/mod.rs", "end_disallowed"),
+        ("canvas/tools/mod.rs", "finish_line"),
         ("canvas/tools/node.rs", "begin"),
         ("canvas/tools/node.rs", "cancel"),
         ("canvas/tools/node.rs", "end"),

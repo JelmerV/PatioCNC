@@ -12,13 +12,6 @@ pub const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::PerOperation, n_("One file per operation"), n_("Run each operation on its own, check the result, then start the next.")),
 ];
 
-/// The file extension of the project's post ("nc" for the built-ins).
-pub fn post_extension(app: &App) -> String {
-    patiocnc_core::post::for_machine(&app.doc.data().machine_or_default())
-        .map(|p| p.extension().to_string())
-        .unwrap_or_else(|_| "nc".into())
-}
-
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output, project and split.
 pub fn post_info(

@@ -137,9 +137,11 @@ fn hold_space(ctx: &Context, view: Id) {
 fn own_keys(ctx: &Context) {
     let Some(view) = view(ctx) else { return };
     // the Space of a pan types nothing, also when it comes up after the mouse button
-    if !ctx.input(|i| i.key_down(Key::Space)) {
-        ctx.data_mut(|d| d.remove::<bool>(space_spent()));
-    } else if ctx.data(|d| d.get_temp(space_spent())) == Some(true) {
+    if ctx.data(|d| d.get_temp(space_spent())) == Some(true) {
+        // the last repeat can come in the same frame as the key's end
+        if !ctx.input(|i| i.key_down(Key::Space)) {
+            ctx.data_mut(|d| d.remove::<bool>(space_spent()));
+        }
         ctx.input_mut(|i| {
             i.events.retain(|e| match e {
                 Event::Text(t) => t != " ",

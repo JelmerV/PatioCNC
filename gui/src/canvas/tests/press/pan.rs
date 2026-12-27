@@ -184,8 +184,8 @@ fn a_pan_leaves_no_space_in_a_typed_value() {
         for _ in 0..4 {
             w.frame(typed());
         }
+        w.frame([typed(), vec![space(false, false)]].concat());
         w.type_in("0");
-        w.frame(vec![space(false, false)]);
         w.rest();
         assert_eq!(vals(&w).as_deref(), Some("40"), "at rest {rest}");
         // the next Space is typed again

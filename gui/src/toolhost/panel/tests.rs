@@ -239,6 +239,14 @@ fn points(app: &App) -> Vec<Vec<i64>> {
     d.loops.iter().chain(own).map(|l| l.pts.clone()).collect()
 }
 
+/// The points of the shapes, and the curves of those that are curves.
+fn shapes_of(
+    d: &patiocnc_core::model::ProjectData,
+) -> Vec<(Vec<i64>, Option<patiocnc_core::curve::Contour>)> {
+    let curve = |l: &patiocnc_core::model::LoopData| l.native().map(|n| n.contour().clone());
+    (d.loops.iter().map(|l| (l.pts.clone(), curve(l)))).collect()
+}
+
 /// Every tool has its name, its fields and its two buttons in the inspector's place, the buttons at one place for all of them,
 /// and a longer text or a smaller window moves none of them out of it.
 #[test]
@@ -286,13 +294,12 @@ fn apply_writes_the_shown_plan_of_every_tool() {
             assert_eq!(t.plan(&rig.app.tool_ctx(d), &values).ok(), Some(plan));
         }
         let steps = rig.app.doc.history().undo_len();
-        let before = points(&rig.app);
+        let before = shapes_of(rig.app.doc.data());
         let place = (rig.button("Apply"), rig.button("Close"));
         rig.click(place.0.center());
-        let wrote = points(&rig.app);
-        assert_ne!(wrote, before, "{:?}", d.id);
-        let shown: Vec<Vec<i64>> = after.loops.iter().map(|l| l.pts.clone()).collect();
-        assert_eq!(wrote, shown, "{:?}", d.id);
+        let wrote = shapes_of(rig.app.doc.data());
+        assert!(wrote != before, "{:?}", d.id);
+        assert!(wrote == shapes_of(&after), "{:?}", d.id);
         assert_eq!(rig.app.doc.history().undo_len(), steps + 1, "{:?}", d.id);
         let stays = d.finish == Finish::Repeat;
         assert_eq!(rig.app.tools.host.is_open(d.id), stays, "{:?}", d.id);
@@ -302,7 +309,7 @@ fn apply_writes_the_shown_plan_of_every_tool() {
             assert_eq!(now, place, "{:?}", d.id);
         }
         rig.app.do_undo();
-        assert_eq!(points(&rig.app), before, "{:?}", d.id);
+        assert!(shapes_of(rig.app.doc.data()) == before, "{:?}", d.id);
     }
 }
 

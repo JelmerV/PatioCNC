@@ -135,7 +135,7 @@ fn hint_lines(ui: &Ui, w: f32) -> usize {
         .map(|h| {
             ui.painter()
                 .layout(
-                    tr(h).to_string(),
+                    crate::shortcuts::platform(tr(h)),
                     font.clone(),
                     egui::Color32::PLACEHOLDER,
                     w.max(1.0),
@@ -438,11 +438,11 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
     // middle one reads the pointer, since the feature is picked by clicking in the drawing)
     let feature = patiocnc_core::parts::feature_label(app.doc.data(), app.doc.selection());
     let hint_text = match (
-        hint(ctx, app),
+        hint(ctx, app).map(crate::shortcuts::platform),
         feature.as_ref().filter(|_| pointer.is_some()),
     ) {
         (Some(h), Some(f)) => Some(format!("{f}  \u{b7}  {h}")),
-        (Some(h), None) => Some(h.to_string()),
+        (Some(h), None) => Some(h),
         (None, Some(f)) => Some(f.to_string()),
         (None, None) => None,
     };

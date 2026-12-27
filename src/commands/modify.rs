@@ -4,12 +4,14 @@
 use crate::selection::Selection;
 use std::collections::{BTreeSet, HashMap};
 
+use super::reshape::put_back;
 use super::{did_nothing, plug_lost, run, run_selecting, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
-use crate::document::Document;
+use crate::document::{Document, FrameOf};
 use crate::i18n::{tr, tr_f};
 use crate::ids::{self, ObjectId};
-use crate::model::{LoopData, Operation, PartInstance, ProjectData};
+use crate::model::{LoopData, Operation, PartInstance, ProjectData, ShapeGroup};
+use crate::shapes::numbers;
 use crate::{flute, parts, shapes, why};
 
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection. None when a selected shape
@@ -143,10 +145,13 @@ pub fn mirror(
         };
         // one centre for the loose shapes and the placed groups: the selection is mirrored as one piece
         let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-        let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
+        let all = &numbers::with_results(d, sel);
+        let tabs0 = shapes::tab_positions(&d.loops, &d.ops, all);
         let (loops, ops) = (&mut d.loops, &mut d.ops);
-        if shapes::mirror_selection_about(loops, ops, sel, left_right, c, &tabs0) {
-            shapes::linked::follow_mirror(d, sel);
+        if shapes::mirror_selection_about(loops, ops, all, left_right, c, &tabs0) {
+            for l in d.loops.iter().filter(|l| all.contains(&l.id)) {
+                numbers::mirrored(&mut d.groups, l);
+            }
         }
         parts::mirror_instances_about(d, sel, left_right, c);
     })
@@ -210,10 +215,16 @@ pub fn rotate(
         if why::stays(d, sel).is_some() {
             return;
         }
-        let tabs0 = shapes::tab_positions(&d.loops, &d.ops, sel);
-        shapes::rotate_selection(&mut d.loops, &mut d.ops, sel, c, deg, &tabs0);
-        parts::rotate_instances(d, sel, c, deg);
+        rotate_all(d, sel, c, deg);
     })
+}
+
+/// Turns the shapes and placed groups in `sel`, and the results that go along ([`numbers::with_results`]).
+fn rotate_all(d: &mut ProjectData, sel: &Selection, c: [f64; 2], deg: f64) {
+    let all = &numbers::with_results(d, sel);
+    let tabs0 = shapes::tab_positions(&d.loops, &d.ops, all);
+    shapes::rotate_selection(&mut d.loops, &mut d.ops, all, c, deg, &tabs0);
+    parts::rotate_instances(d, sel, c, deg);
 }
 
 /// Adds a drawn shape with a new id, which becomes the selection.
@@ -236,6 +247,8 @@ pub fn add_shape(doc: &mut Document, mut l: LoopData) -> Result<Outcome<ObjectId
 #[derive(Debug, Clone, Default)]
 pub struct TurnStart {
     shapes: Vec<LoopData>,
+    /// The linked fillets of picked corners of `shapes`: their numbers are those of the points `shapes` had.
+    fillets: Vec<ShapeGroup>,
     instances: Vec<PartInstance>,
     /// `shapes::tab_positions` of the selected shapes.
     tabs: Vec<(usize, usize, [f64; 2])>,
@@ -243,12 +256,15 @@ pub struct TurnStart {
 
 impl TurnStart {
     pub fn of(d: &ProjectData, sel: &Selection) -> Self {
-        let shapes = d.loops.iter().filter(|l| sel.contains(&l.id));
+        let all = &numbers::with_results(d, sel);
+        let shapes = d.loops.iter().filter(|l| all.contains(&l.id));
+        let fillets = (d.groups.iter()).filter(|g| numbers::reads(g, |id| all.contains(&id)));
         let instances = d.instances.iter().filter(|i| sel.contains(&i.id));
         Self {
             shapes: shapes.cloned().collect(),
+            fillets: fillets.cloned().collect(),
             instances: instances.cloned().collect(),
-            tabs: shapes::tab_positions(&d.loops, &d.ops, sel),
+            tabs: shapes::tab_positions(&d.loops, &d.ops, all),
         }
     }
 }
@@ -267,6 +283,9 @@ fn rotate_changes(
         return vec![];
     }
     let tabs0 = &start.tabs;
+    let all: Selection = (sel.iter().copied())
+        .chain(start.shapes.iter().map(|l| l.id))
+        .collect();
     let orig: HashMap<ObjectId, &LoopData> = start.shapes.iter().map(|l| (l.id, l)).collect();
     let cur: HashMap<ObjectId, &LoopData> = d
         .loops
@@ -282,12 +301,13 @@ fn rotate_changes(
         .collect();
     let touched: BTreeSet<usize> = tabs0.iter().map(|t| t.0).collect();
     let mut ops: Vec<Operation> = d.ops.clone();
-    shapes::rotate_selection(&mut loops, &mut ops, sel, pivot, deg, tabs0);
+    shapes::rotate_selection(&mut loops, &mut ops, &all, pivot, deg, tabs0);
     let mut out: Vec<Change> = loops
         .into_iter()
         .filter(|l| cur.get(&l.id).copied() != Some(l))
         .map(|l| Change::Shape(ListEdit::Replace { id: l.id, value: l }))
         .collect();
+    out.extend(put_back(&start.fillets, d));
     for i in touched {
         if let (Some(a), Some(b)) = (ops.get(i), d.ops.get(i)) {
             if a != b {
@@ -354,7 +374,7 @@ pub fn resize_drag(
         .copied()
         .chain(orig_map.keys().copied())
         .collect();
-    let changes = super::update_shapes(doc.data(), &ids, |l| {
+    let mut changes = super::update_shapes(doc.data(), &ids, |l| {
         if let Some(o) = orig_map.get(&l.id) {
             *l = (*o).clone();
         }
@@ -362,7 +382,12 @@ pub fn resize_drag(
             shapes::fit_to_bbox(&mut [l], old, new);
         }
     });
-    super::commit(doc, None, changes, true)
+    // the corners picked on them have the numbers of then, too
+    doc.frame(FrameOf::Size(sel.clone()), |doc, began| {
+        let fillets = (began.groups.iter()).filter(|g| numbers::reads(g, |id| ids.contains(&id)));
+        changes.extend(put_back(&fillets.cloned().collect::<Vec<_>>(), doc.data()));
+        super::commit(doc, None, changes, true)
+    })
 }
 
 /// What one frame of the selection bar changes.
@@ -459,9 +484,7 @@ pub(crate) fn place(d: &mut ProjectData, moves: &[Placement]) {
         let b = m.bbox;
         let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
         if m.angle != 0.0 {
-            let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &m.unit);
-            shapes::rotate_selection(&mut d.loops, &mut d.ops, &m.unit, c, m.angle, &tabs0);
-            parts::rotate_instances(d, &m.unit, c, m.angle);
+            rotate_all(d, &m.unit, c, m.angle);
         }
         let Some(nb) = parts::selection_bbox(d, &m.unit) else {
             continue;

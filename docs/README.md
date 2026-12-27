@@ -23,7 +23,7 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`translating.md`](translating.md) | Adding or fixing a language | translators |
 | [`flatpak.md`](flatpak.md) | The Flatpak: what it contains, the sandbox, how to build it by hand | users, maintainers |
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |
-| [`macos-notarization.md`](macos-notarization.md) | How the macOS dmg would be signed with a Developer ID and notarized, what that costs, and the ad-hoc fallback | maintainers |
+| [`macos-notarization.md`](macos-notarization.md) | Opt-in Developer ID signing, notarization and release checks for the macOS disk image | maintainers |
 
 [Publishing PatioCNC](engineering/releases.md) covers version tags, drafts, public previews and promotion. [Pages](../.github/workflows/pages.yml) deploys the [static website](../website/index.html) on release publication and promotion or by [manual dispatch](engineering/website.md).
 

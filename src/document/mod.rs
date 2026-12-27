@@ -29,6 +29,7 @@ pub(crate) mod label;
 pub(crate) use derive::changes as derive_changes;
 pub use draft::Draft;
 use edit::{Change, EditError};
+pub(crate) use gesture_end::FrameOf;
 pub use gesture_end::{GestureFailure, GesturesEnded};
 use journaled::LibrarySync;
 
@@ -108,6 +109,8 @@ pub struct Document {
     edit_snap: Option<(u64, Arc<ProjectData>)>,
     /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
     gesture: Option<(Gesture, bool)>,
+    /// The edits that may go on with its next frame ([`Document::frame`]).
+    runs: Vec<gesture_end::Run>,
     /// Library syncs that arrived during a typed gesture: applied in order when it closes.
     deferred: Vec<LibrarySync>,
     /// Labels of the undo and redo steps library syncs discarded since [`Document::take_dropped_steps`] last asked.
@@ -117,7 +120,7 @@ pub struct Document {
     /// What the shapes that follow an edit had to say about the last step or open gesture, since
     /// [`Document::take_follow_note`] last answered.
     followed: Option<String>,
-    /// The curved shapes the steps since [`Document::take_follow_note`] last answered turned into polylines (CV2a).
+    /// The shapes that lost their curves (CV2a) or drawn values in the steps since [`Document::take_follow_note`] last answered.
     lost: Vec<curves::Lost>,
     /// The last gesture that could not be closed as asked, since [`Document::take_gesture_failure`] last asked.
     gesture_failure: Option<GestureFailure>,
@@ -158,6 +161,7 @@ impl Document {
             edit_ver: 0,
             edit_snap: None,
             gesture: None,
+            runs: Vec::new(),
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,
@@ -375,6 +379,7 @@ impl Document {
         let mut changed = Changed::default();
         if let Some((gesture, before_modified)) = self.gesture.take() {
             self.working = None;
+            self.runs.clear();
             // what followed is taken back with the gesture: nothing to say about it
             self.followed = None;
             let mut sel = self.sel.clone();
@@ -424,6 +429,7 @@ impl Document {
             return false;
         };
         self.working = None;
+        self.runs.clear();
         let sel = self.sel.clone();
         match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
             Ok(true) => self.gestures_ended.steps += 1,
@@ -631,35 +637,14 @@ impl Document {
         });
     }
 
-    /// Names the curved shapes `ids` (those of them that are curves now) as having become polylines when the next step
-    /// removes them: for a shape tool whose results, made from them, are polylines (`commands::tools::commit_at`). Call
-    /// [`Document::note_consumed_curves`] with the answer once the step is applied.
-    pub(crate) fn consumed_curves(&self, ids: &[ObjectId]) -> Vec<curves::Lost> {
-        curves::consumed(&self.file.data, ids)
-    }
-
-    /// Adds `lost` (from [`Document::consumed_curves`]) to the curved shapes the next follow note names.
-    pub(crate) fn note_consumed_curves(&mut self, lost: Vec<curves::Lost>) {
-        self.lost.extend(lost);
-    }
-
-    /// Forgets that the shapes in `ids` became polylines: for a command that converts them on purpose
-    /// (`commands::curves::convert_to_polylines`); other shapes are still reported.
-    pub fn forget_lost_curves(&mut self, ids: &Selection) {
-        self.lost.retain(|(id, _, _)| !ids.contains(id));
-    }
-
-    /// What the shapes that follow an edit said since the last call, if anything, and which curved shapes became polylines
-    /// (CV2a): one note per step. While a gesture is
+    /// What the shapes that follow an edit said since the last call, if anything, which curved shapes became polylines
+    /// (CV2a) and which drawn shapes plain paths: one note per step. While a gesture is
     /// open it waits (`None`), so a drag says it once, when it ends. Empties it.
     pub fn take_follow_note(&mut self) -> Option<String> {
         if self.gesture.is_some() {
             return None;
         }
-        let lost = curves::lost_note(&curves::still_lost(
-            &self.file.data,
-            std::mem::take(&mut self.lost),
-        ));
+        let lost = curves::lost_note(&self.file.data, std::mem::take(&mut self.lost));
         let unlinked = self.linked.unlinked_note(&self.file.data);
         let all = [self.followed.take(), lost, unlinked];
         let all: Vec<String> = all.into_iter().flatten().collect();
@@ -699,6 +684,7 @@ impl Document {
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
             gesture: None,
+            runs: Vec::new(),
             deferred: Vec::new(),
             dropped: Vec::new(),
             refused: None,

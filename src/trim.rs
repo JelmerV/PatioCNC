@@ -344,24 +344,12 @@ fn native_end(l: &LoopData, at_end: bool) -> Option<(P, P)> {
 /// An open curve extended as `plan` says, kept a curve (native curves CV4a): an end segment that is a line gets longer,
 /// any other gets a line that goes on along its tangent. `None` when `l` is not one or the result is not valid.
 fn extended_curve(l: &LoopData, plan: &ExtendPlan) -> Option<LoopData> {
-    use crate::curve::Seg;
     let n = l.native()?;
-    let mut c = n.contour().clone();
+    let c = n.contour();
     if c.closed || c.segs.is_empty() {
         return None;
     }
-    if plan.at_end {
-        match c.segs.last_mut() {
-            Some(Seg::Line { to }) => *to = plan.to,
-            _ => c.segs.push(Seg::Line { to: plan.to }),
-        }
-    } else {
-        let old = c.start;
-        c.start = plan.to;
-        if !matches!(c.segs.first(), Some(Seg::Line { .. })) {
-            c.segs.insert(0, Seg::Line { to: old });
-        }
-    }
+    let c = c.extended(plan.at_end, plan.to);
     let mut r = l.clone();
     r.set_native(c, n.error_bound()).ok()?;
     Some(r)

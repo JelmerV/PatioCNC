@@ -274,6 +274,31 @@ fn a_set_moved_turned_or_mirrored_as_a_whole_refits_where_it_stands() {
     }
 }
 
+/// A curve in the set that no joint is on is not made again from its points: the exact curve moves with the set.
+#[test]
+fn a_curve_without_a_joint_stays_that_curve_when_its_moved_set_is_fitted_again() {
+    let mut loops = imported("box-3mm.svg");
+    let b = shapes::bbox(&loops[0]).unwrap();
+    let centre = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+    let circle = shapes::Drawing::Circle {
+        centre,
+        radius: 4.0,
+    };
+    loops.push(circle.shape().unwrap());
+    let mut doc = doc_of(loops, 3.0);
+    let key = fitted(&mut doc, Fit::Snug, Target::Stock);
+    let sel = design_sel(doc.data());
+    translate_selection(&mut doc, &sel, 250.0, -40.0).unwrap();
+    let drawn = |doc: &Document| members(doc.data(), key).last().copied().unwrap().clone();
+    let was = drawn(&doc);
+    assert!(was.primitive().is_some());
+    assert_eq!(thickness(&mut doc, 4.0), None);
+    assert!(record(doc.data(), key).is_some());
+    let now = drawn(&doc);
+    assert_eq!((&now.cv, &now.pts), (&was.cv, &was.pts));
+    assert_eq!(now.primitive(), was.primitive());
+}
+
 /// The largest difference (µm) between the members of set `key` in `a` and in `b`, point by point; `i64::MAX` when their
 /// points do not pair up.
 fn off_by(a: &ProjectData, b: &ProjectData, key: i64) -> i64 {

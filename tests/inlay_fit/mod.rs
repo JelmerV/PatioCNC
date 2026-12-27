@@ -389,7 +389,7 @@ fn the_glue_gap_of_a_putiacnc_project_is_warned_about() {
         file.data = job.project();
         let text = patiocnc_core::save_project(&file).unwrap();
         let old = text.replacen(
-            r#""app":"patio-cnc","v":5"#,
+            r#""app":"patio-cnc","v":6"#,
             r#""app":"putia-cnc","v":2"#,
             1,
         );

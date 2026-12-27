@@ -22,6 +22,14 @@ which is not changed. PutiaCNC projects still open.
 - **The design tools work on groups** without opening them, such as Offset, Fillet, Combine and Tile Fill.
 - **Linked offsets, fillets, tile fills and inlays stay linked in a group.** An inlay whose pocket would need more than one plug is
   refused, with the reason.
+- **Drawn shapes stay adjustable.** Type the corner radius of a rectangle, the sides of a polygon or the points of a star in the inspector,
+  also after you moved, turned or resized it.
+- **Drawn circles, ellipses and rounded corners are true curves**, so they can be cut with G2 and G3.
+- **Convert to curve** (*Modify → Curve*) turns imported and older outlines into curves, and can find the arcs in them.
+- **Edit points does more.** Drag a line or curve to bend it, make a node *Corner*, *Smooth* or *Symmetric*, and type the length and angle of
+  a handle. It works on shapes of straight lines too.
+- **Manual tabs and the start point stay where you put them** when you edit a curve, round corners, trim or join paths.
+- **A linked fillet stays on its corners** when you mirror or reverse its source, or add points to it.
 - **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an
   imported drawing.
@@ -55,8 +63,10 @@ which is not changed. PutiaCNC projects still open.
 - **The setup assistant** never replaces machines or tools you already have, and waits when you start PatioCNC by opening a project.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
+- **Space + drag moves the view**, in the drawing and in 3D. On a Mac, two fingers move it and a pinch zooms, and a project opens from Finder.
 - **Fixed for GRBL:** the notes at the top of a program with a tool change could stop it with an error or a feed hold. Warnings there are now
   in capitals. In pause messages, tool names and comments, `!` is left out and `~` becomes `-`.
+- **Tracing noisy pictures:** *Blur*, *Smoothing* and *Simplify* clean up scans. *Smart cleanup* makes circles round and edges straight.
 - **Fixed for large transparent pictures:** no dark edge or groove any more around the picture when you trace it or make a relief of it.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
   project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the

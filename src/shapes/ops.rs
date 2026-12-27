@@ -13,12 +13,7 @@ use super::S;
 /// Anchors a point on the shape whose id is `id` as a tab (position relative to the shape's bounding box).
 pub fn tab_anchor(loops: &[LoopData], id: ObjectId, p: [f64; 2]) -> Option<TabPt> {
     let b = bbox(loops.iter().find(|l| l.id == id)?)?;
-    let (w, h) = (b[2] - b[0], b[3] - b[1]);
-    Some(TabPt {
-        s: id,
-        u: if w > 1e-9 { (p[0] - b[0]) / w } else { 0.5 },
-        v: if h > 1e-9 { (p[1] - b[1]) / h } else { 0.5 },
-    })
+    Some(super::keep::anchor(id, b, p))
 }
 
 /// Where a tab sits now: the point on its shape's outline (and the outline direction there).

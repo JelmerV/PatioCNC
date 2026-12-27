@@ -27,7 +27,7 @@ fn walk(mut d: ProjectData, what: &str) {
     check(&doc, "add group");
     let text = save_project(&project_for_save(doc.file(), "x")).unwrap();
     let back = load_project(&text).unwrap();
-    assert_eq!(back.v, 5);
+    assert_eq!(back.v, patiocnc_core::persistence::CURRENT_VERSION);
     assert!(
         keeps_program(&start, &back.data),
         "{what}: other program when opened"

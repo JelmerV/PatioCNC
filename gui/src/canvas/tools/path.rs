@@ -161,7 +161,8 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
 }
 
 fn key(app: &mut App, k: CanvasKey) {
-    if app.canvas.pen.is_empty() {
+    // while the button is down, the node it bends or the closing it began would go along into the shape
+    if app.canvas.pen.is_empty() || app.canvas.pen.drag.is_some() {
         return;
     }
     match k {
@@ -273,11 +274,7 @@ fn preview(
     // the length of the segment the pointer is drawing
     let c = c.filter(|_| f.hover.is_some() && pen_in.drag.is_none())?;
     let last = c.segs.len().checked_sub(1)?;
-    let seg = Contour {
-        start: c.seg_from(last),
-        segs: vec![c.segs[last]],
-        closed: false,
-    };
+    let seg = Contour::of(c.seg_from(last), vec![c.segs[last]], false);
     seg.length(1e-3)
         .ok()
         .map(|len| crate::widgets::fmt_len(ui, len))

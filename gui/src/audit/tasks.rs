@@ -7,18 +7,25 @@ use patiocnc_core::tools::{corners, fit_joints, ShapeTool};
 
 pub(crate) type Setup = Box<dyn Fn(&mut App)>;
 
-/// Opens `t` on every shape of the project, with every switch on and `choice` made.
-fn open(a: &mut App, t: &'static dyn ShapeTool, choice: Option<(&'static str, &'static str)>) {
+/// Opens `t` on every shape of the project, with `choice` made and every switch on when `on`.
+fn open(
+    a: &mut App,
+    t: &'static dyn ShapeTool,
+    on: bool,
+    choice: Option<(&'static str, &'static str)>,
+) {
     let d = t.descriptor();
     a.ui.step = crate::app::Step::Design;
     a.doc
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     a.open_tool_window(ToolWin::Shape(d.id));
     let ctx = FieldContext::default();
-    if let Some((key, value)) = choice {
+    if on {
         for f in d.fields.iter().filter(|f| f.kind == FieldKind::Bool) {
             a.tools.host.set(d.id, f.key, FieldValue::Bool(true), &ctx);
         }
+    }
+    if let Some((key, value)) = choice {
         a.tools.host.set(d.id, key, FieldValue::Choice(value), &ctx);
     }
 }
@@ -29,7 +36,15 @@ pub(crate) fn all() -> Vec<(String, Setup)> {
     let mut out: Vec<(String, Setup)> = vec![];
     for t in tasks() {
         let d = t.descriptor();
-        out.push((d.id.0.to_string(), Box::new(move |a| open(a, t, None))));
+        out.push((
+            d.id.0.to_string(),
+            Box::new(move |a| open(a, t, false, None)),
+        ));
+        let has = |of: fn(&FieldKind) -> bool| d.fields.iter().any(|f| of(&f.kind));
+        if has(|k| *k == FieldKind::Bool) && !has(|k| matches!(k, FieldKind::Choice(_))) {
+            let name = format!("{}, every switch on", d.id.0);
+            out.push((name, Box::new(move |a| open(a, t, true, None))));
+        }
         for f in d.fields {
             let FieldKind::Choice(choices) = f.kind else {
                 continue;
@@ -37,7 +52,7 @@ pub(crate) fn all() -> Vec<(String, Setup)> {
             for c in choices {
                 let name = format!("{}, {} {}", d.id.0, f.key, c.key);
                 let choice = Some((f.key, c.key));
-                out.push((name, Box::new(move |a| open(a, t, choice))));
+                out.push((name, Box::new(move |a| open(a, t, true, choice))));
             }
         }
     }

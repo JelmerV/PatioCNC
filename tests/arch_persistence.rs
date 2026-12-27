@@ -286,7 +286,7 @@ fn a_new_project_has_z0_on_the_bed_and_an_opened_one_keeps_its_own() {
     assert_eq!(back.data.stock, new.data.stock);
     // a file that says nothing, or says the stock top (every upstream project), is still cut from the stock top
     for zm in ["", r#","zm":"top","zh":0"#] {
-        for app in [r#""putia-cnc""#, r#""patio-cnc","v":5"#] {
+        for app in [r#""putia-cnc""#, r#""patio-cnc","v":6"#] {
             let text =
                 format!(r#"{{"app":{app},"data":{{"stock":{{"w":100,"h":50,"t":6{zm}}}}}}}"#);
             assert_eq!(
@@ -300,9 +300,9 @@ fn a_new_project_has_z0_on_the_bed_and_an_opened_one_keeps_its_own() {
 
 #[test]
 fn a_minimal_file_loads_with_defaults() {
-    let text = r#"{"app":"patio-cnc","v":5,"data":{"stock":{"w":100,"h":50,"t":6}}}"#;
+    let text = r#"{"app":"patio-cnc","v":6,"data":{"stock":{"w":100,"h":50,"t":6}}}"#;
     let f = load_project(text).unwrap();
-    assert_eq!((f.v, f.name.as_str()), (5, ""));
+    assert_eq!((f.v, f.name.as_str()), (6, ""));
     let d = &f.data;
     assert_eq!((d.stock.w, d.stock.h, d.stock.t), (100.0, 50.0, 6.0));
     assert_eq!(

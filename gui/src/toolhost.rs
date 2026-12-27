@@ -244,11 +244,11 @@ impl App {
         if !d.points {
             return None;
         }
-        // a curve's picked nodes are not points of its outline: such a tool works on the whole shape
+        // with no node of a curve picked such a tool works on the whole shape
         self.canvas
             .node_edit
             .filter(|id| self.doc.data().loops.iter().any(|l| l.id == *id))
-            .filter(|_| self.edited_curve().is_none())
+            .filter(|_| !self.canvas.node_sel.is_empty() || self.edited_curve().is_none())
     }
 
     /// What tool `d` reads: the document, and the picked points when it works on them.
@@ -321,7 +321,8 @@ impl App {
         };
         let ver = self.doc.edit_ver();
         let shape = self.tool_points(d);
-        let curve = self.edited_curve().is_some();
+        let segs = |a: &App| a.edited_curve().map(|(_, c)| c.segs.len());
+        let curve = segs(self);
         let points = shape.map(|shape| Points {
             shape,
             picked: &self.canvas.node_sel,
@@ -340,10 +341,9 @@ impl App {
             let key = self.tool_ctx(d).key(d.id, &values);
             self.tools.host.search = Some(search::Running::applied(key));
         }
-        // a curve that became a polyline has points in place of its nodes, so their numbers changed as well
-        if changed && (shape.is_some() || (curve && self.edited_curve().is_none())) {
+        // a curve that became a polyline has points in place of its nodes, and one that was recognised has others
+        if changed && (shape.is_some() || curve != segs(self)) {
             self.canvas.node_sel.clear();
-            self.canvas.node_corners.clear();
         }
         if let Some(m) = plan.message() {
             if changed {

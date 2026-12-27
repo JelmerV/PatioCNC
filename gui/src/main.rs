@@ -32,9 +32,12 @@ mod cutcues;
 mod delask;
 mod display_dpi;
 mod dynin;
+mod editcurve;
 mod editpoints;
 mod exportui;
 mod fields;
+#[cfg(any(target_os = "macos", test))]
+mod finder;
 mod fitjoints;
 mod frame;
 #[cfg(test)]
@@ -56,6 +59,7 @@ mod memo;
 mod model3d;
 mod msg;
 mod multiopui;
+mod navigation;
 mod notices;
 mod objlist;
 mod osnap;
@@ -189,12 +193,16 @@ fn main() -> eframe::Result<()> {
         },
         ..Default::default()
     };
+    #[cfg(target_os = "macos")]
+    finder::install();
     eframe::run_native(
         "PatioCNC",
         opts,
         Box::new(move |cc| {
             // a real window reads and writes files beside itself; a screenshot scene needs the file named on the command line at once
             let real = scenes.win.is_none() && !scenes.skip_setup;
+            #[cfg(target_os = "macos")]
+            let arg = if real { finder::launch_file(arg) } else { arg };
             let (at_once, later) = if real { (None, arg) } else { (arg, None) };
             let opening_file = at_once.is_some() || later.is_some();
             let mut app = App::with(at_once, &scenes);
@@ -246,6 +254,8 @@ fn main() -> eframe::Result<()> {
                     ),
                 );
             }
+            #[cfg(target_os = "macos")]
+            finder::attach(&app.ctx);
             if let Some(path) = later {
                 app.open_argument(&path);
             }
@@ -370,6 +380,8 @@ impl App {
         let mut areas = usage::Areas::default();
         let ctx = &root.ctx().clone();
         usage::input(ctx);
+        self.drawing_pressed(ctx);
+        navigation::begin_frame(ctx);
         self.canvas.solo_op = self
             .canvas
             .solo_op
@@ -412,6 +424,7 @@ impl App {
             && !self.ui.recovery.prompt()
             && !self.ui.commands.open
             && !self.ui.tour.open
+            && !self.canvas.dragging()
             && ctx.input(|i| i.key_pressed(egui::Key::Escape))
             && !widgets::any_popup_open(ctx)
             && !widgets::numeric_escape(ctx)
@@ -433,10 +446,16 @@ impl App {
                 .filter(|f| !f.path().as_os_str().is_empty())
                 .map(|f| f.path().display().to_string())
         });
-        if let Some(p) = dropped {
-            if !self.dispatch_import(&p) {
-                self.request(app::Action::Open(p));
+        #[cfg(target_os = "macos")]
+        let incoming = finder::next_action(self, dropped);
+        #[cfg(not(target_os = "macos"))]
+        let incoming = dropped.map(app::Action::Open);
+        if let Some(action) = incoming {
+            match action {
+                app::Action::Open(ref path) if self.dispatch_import(path) => {}
+                _ => self.request(action),
             }
+            ctx.request_repaint();
         }
 
         // window close button: ask first when there are unsaved changes
@@ -645,7 +664,7 @@ impl App {
         self.sync_prefs(ctx);
         exportui::window(ctx, self);
         self.file_work_card(ctx);
-        editpoints::curve_dialog(ctx, self);
+        editcurve::window(ctx, self);
         text::dialog(ctx, self);
         if let Some(trace::Action::Place { imp, name, origin }) =
             trace::dialog(ctx, &mut self.tools.trace)
@@ -719,6 +738,8 @@ impl App {
             self.ui.want_quit = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        #[cfg(target_os = "macos")]
+        finder::end_frame(self);
         usage::set_areas(areas);
         usage::take_crashes();
         usage::sample(self);

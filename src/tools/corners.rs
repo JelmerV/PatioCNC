@@ -3,8 +3,8 @@
 //! ([`ToolContext::points`]) a fillet or chamfer touches only the picked points. A rectangle keeps being a rectangle under a
 //! fillet: only its corner radius changes. A placed text whose letters change becomes plain outlines.
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Points, Scope, ToolContext, ToolDescriptor, ToolId,
-    ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Points, Removed, Scope, ToolContext,
+    ToolDescriptor, ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids;
@@ -490,10 +490,10 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
     for idx in ids::positions(d, ctx.selection) {
         let l = &d.loops[idx];
         // a plain rectangle keeps being a rectangle: only its corner radius changes
-        if kind == CornerKind::Fillet && l.rc.is_some() {
+        if kind == CornerKind::Fillet && shapes::corner_radius(l).is_some() {
             let mut r = l.clone();
             shapes::set_corner_radius(&mut r, size);
-            if r.rc.is_some_and(|v| v < size - 1e-9) {
+            if shapes::corner_radius(&r).is_some_and(|v| v < size - 1e-9) {
                 limited += 4;
             }
             changed.push((idx, r));
@@ -544,8 +544,9 @@ pub fn points(d: &ProjectData, p: Points, kind: CornerKind, size: f64) -> Planne
         && p.picked.is_empty()
         && l.fillet.is_some()
         && shapes::fillet_radius(l).is_some();
+    let picked = l.points_at_nodes(p.picked);
     let Some((r, count, limited)) =
-        shapes::round_corners_at(l, kind, size, (!repeat).then_some(p.picked))
+        shapes::round_corners_at(l, kind, size, (!repeat).then_some(&picked))
     else {
         return Planned::nothing(points_not_corners());
     };
@@ -610,7 +611,10 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
     }
     let edits = idx
         .iter()
-        .map(|&i| PlanEdit::Remove { id: d.loops[i].id })
+        .map(|&i| PlanEdit::Remove {
+            id: d.loops[i].id,
+            to: Removed::Remade,
+        })
         .chain(plain)
         .chain(result.into_iter().map(|shape| PlanEdit::Add {
             from: made_from(&shape, &refs),

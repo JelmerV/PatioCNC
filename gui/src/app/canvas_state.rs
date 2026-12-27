@@ -3,9 +3,12 @@
 use crate::app::{Drag, Mode, NodeDrag};
 use crate::canvas::{CurveMarks, CurveMarksKey};
 use eframe::egui::Vec2;
+use patiocnc_core::curve::Contour;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::model::LoopData;
 use patiocnc_core::selection::Selection;
+use patiocnc_core::shapes::Drawing;
 use std::collections::BTreeSet;
 
 /// The 2D view's overlays: what is drawn on top of the design. Grouped so that the workspace round-trip can copy them
@@ -137,6 +140,23 @@ impl ShapeOptions {
             self.rect_radius
         } else {
             0.0
+        }
+    }
+
+    /// What the Rectangle tool draws between two corners.
+    pub fn rectangle(&self, a: [f64; 2], b: [f64; 2]) -> Drawing {
+        let radius = self.rectangle_radius();
+        Drawing::Rect { a, b, radius }
+    }
+
+    /// What the Polygon tool draws about `centre`, its first corner in the direction `angle` (radians).
+    pub fn polygon(&self, centre: [f64; 2], radius: f64, angle: f64) -> Drawing {
+        Drawing::Polygon {
+            centre,
+            radius,
+            angle,
+            corners: self.poly_sides.round() as u32,
+            ratio: self.poly_star.then_some(self.poly_inner / 100.0),
         }
     }
 }
@@ -312,13 +332,19 @@ pub struct CanvasState {
     /// Shape whose points are being edited, the selected points, the running drag and the simplify settings.
     pub node_edit: Option<ObjectId>,
     pub node_sel: BTreeSet<usize>,
+    /// The shape being edited and the contour it is edited as, worked out when the shape changes (`App::edited_curve`).
+    pub edited_contour: std::cell::RefCell<Option<(LoopData, Option<std::rc::Rc<Contour>>)>>,
     /// The marks of the curve being edited, worked out once a frame (`canvas::tools::curve_nodes`).
     pub curve_marks: std::cell::RefCell<Option<(CurveMarksKey, std::rc::Rc<CurveMarks>)>>,
-    /// The smooth nodes of the curve being edited that "Make corner" released: their next handle drag moves one handle
-    /// alone. Session state, never saved: cleared when the session starts or ends, and a node leaves it once it is not
-    /// smooth (native curves CV2d increment 4).
-    pub node_corners: BTreeSet<usize>,
+    /// The nodes that could not take the type they were given last, marked while the curve and the selected nodes (the other two)
+    /// are still those. Never saved.
+    pub refused_nodes: Option<(std::rc::Rc<Contour>, BTreeSet<usize>, Vec<usize>)>,
+    /// The shape the Edit curve window was placed for, and whether it is at the right of the drawing (`editcurve`).
+    pub curve_window: Option<(ObjectId, bool)>,
     pub node_drag: NodeDrag,
+    /// A press on the drawing took the keyboard from a field in this frame, and the events that wait for it (`canvas::press`).
+    pub took_keyboard: bool,
+    pub held: Option<crate::canvas::Held>,
     pub node_tol: f64,
     /// Where Alt-click has got to in what lies under the pointer.
     pub pick_cycle: Option<patiocnc_core::pick::Cycle>,
@@ -387,9 +413,13 @@ impl Default for CanvasState {
             tab_drag: None,
             node_edit: None,
             node_sel: BTreeSet::new(),
+            edited_contour: Default::default(),
             curve_marks: Default::default(),
-            node_corners: BTreeSet::new(),
+            refused_nodes: None,
+            curve_window: None,
             node_drag: NodeDrag::None,
+            took_keyboard: false,
+            held: None,
             node_tol: 0.05,
             pick_cycle: None,
             solo_op: None,
@@ -421,12 +451,12 @@ impl Default for CanvasState {
 }
 
 impl CanvasState {
-    /// Lets go of the points being edited: the shape, the picked nodes, the nodes Make corner released and any drag of them,
-    /// always together, so none of them outlives the session and lands on the next shape.
+    /// Lets go of the points being edited: the shape, the picked nodes and any drag of them, always together, so none of them
+    /// outlives the session and lands on the next shape.
     pub fn leave_node_edit(&mut self) {
         self.node_edit = None;
         self.node_sel.clear();
-        self.node_corners.clear();
+        self.refused_nodes = None;
         self.node_drag = NodeDrag::None;
     }
 

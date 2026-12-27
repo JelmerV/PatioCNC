@@ -7,6 +7,7 @@ use crate::i18n::{n_, tr, tr_dyn, tr_f};
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Layer, LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;
+use crate::shapes::{self, DrawnAs};
 use std::collections::{HashMap, HashSet};
 
 /// The name of a stored operation kind, translated ("pocket" → "Pocket"); a string that names no kind as it is written.
@@ -36,6 +37,10 @@ pub enum RowKind {
     Circle,
     Ellipse,
     Rect,
+    /// A native shape that still is the polygon it was drawn as.
+    Polygon,
+    /// The same of a star.
+    Star,
     Line,
     OpenPath,
     Shape,
@@ -81,6 +86,8 @@ fn row_kind_name(rk: RowKind) -> &'static str {
         RowKind::Circle => n_("Circle"),
         RowKind::Ellipse => n_("Ellipse"),
         RowKind::Rect => n_("Rectangle"),
+        RowKind::Polygon => n_("Polygon"),
+        RowKind::Star => n_("Star"),
         RowKind::Line => n_("Line"),
         RowKind::OpenPath => n_("Open path"),
         RowKind::Curve => n_("Curve"),
@@ -93,12 +100,13 @@ pub fn shape_kind(l: &LoopData) -> &'static str {
     row_kind_name(shape_row_kind(l))
 }
 
-/// What kind of shape this is, translated, with a curve's makeup: "Curve (3 lines, 1 arc, 2 curves)", so that a curve
-/// kept exactly is told from a polyline ("Shape", "Open path") wherever the kind is shown.
+/// What kind of shape this is, translated, with the makeup of a plain curve: "Curve (3 lines, 1 arc, 2 curves)". One that is what it was
+/// drawn as is just that ("Rectangle"), and one of straight lines alone is called as a polyline is ("Line", "Open path", "Shape").
 pub fn shape_kind_text(l: &LoopData) -> String {
     let native = l.native();
-    let kind = tr_dyn(row_kind_name(shape_row_kind_with(l, native)));
-    match native {
+    let row = shape_row_kind_with(l, native);
+    let kind = tr_dyn(row_kind_name(row));
+    match native.filter(|_| row == RowKind::Curve) {
         Some(n) => tr_f(
             "{kind} ({parts})",
             &[("kind", &kind), ("parts", &curve_makeup(n.contour()))],
@@ -130,11 +138,17 @@ pub fn curve_makeup(c: &crate::curve::Contour) -> String {
 
 fn shape_row_kind_with(l: &LoopData, native: Option<&crate::model::native::Native>) -> RowKind {
     if let Some(n) = native {
-        // the Circle tool's exact circle is a circle, as a drawn one is
-        if n.contour().circle().is_some() {
-            RowKind::Circle
-        } else {
-            RowKind::Curve
+        // one that is what it was drawn as is called that, as a legacy one is
+        match shapes::drawn_as(l) {
+            Some(DrawnAs::Rect { .. }) => RowKind::Rect,
+            Some(DrawnAs::Circle) => RowKind::Circle,
+            Some(DrawnAs::Ellipse) => RowKind::Ellipse,
+            Some(DrawnAs::Polygon { ratio, .. }) => match ratio {
+                None => RowKind::Polygon,
+                Some(_) => RowKind::Star,
+            },
+            None if !n.contour().only_lines() => RowKind::Curve,
+            None => lines_kind(l),
         }
     } else if l.pt.is_some() {
         RowKind::Point
@@ -144,14 +158,17 @@ fn shape_row_kind_with(l: &LoopData, native: Option<&crate::model::native::Nativ
         RowKind::Ellipse
     } else if l.rc.is_some() {
         RowKind::Rect
-    } else if l.c == 0 {
-        if l.pts.len() <= 4 {
-            RowKind::Line
-        } else {
-            RowKind::OpenPath
-        }
     } else {
-        RowKind::Shape
+        lines_kind(l)
+    }
+}
+
+/// The kind of a path of straight lines.
+fn lines_kind(l: &LoopData) -> RowKind {
+    match (l.closed(), l.pts.len()) {
+        (true, _) => RowKind::Shape,
+        (false, ..=4) => RowKind::Line,
+        (false, _) => RowKind::OpenPath,
     }
 }
 

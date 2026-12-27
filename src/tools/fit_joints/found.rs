@@ -212,7 +212,7 @@ fn lines(
         let line: Option<Vec<[f64; 2]>> = (0..=seg.edges)
             .map(|i| {
                 let r = *raw.get((seg.first + i) % np)?;
-                let j = if reversed { n.checked_sub(r + 1)? } else { r };
+                let j = (r < n).then(|| fitted::point_on(m, reversed, n, r))?;
                 Some([m.pts[2 * j] as f64 / S, m.pts[2 * j + 1] as f64 / S])
             })
             .collect();

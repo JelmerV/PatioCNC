@@ -2,7 +2,10 @@
 //! sampling, never the module's own subdivision compared with itself.
 use super::*;
 mod edit;
+mod gestures;
+mod node_types;
 mod nodes;
+mod parts;
 mod snap;
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
@@ -368,11 +371,7 @@ fn arc_to_cubics_bound_holds() {
         for tol in [0.01, 0.001] {
             let (pieces, err) = arc_to_cubics(from, to, b, tol).unwrap();
             assert!(err <= tol);
-            let c = Contour {
-                start: from,
-                segs: pieces,
-                closed: false,
-            };
+            let c = Contour::of(from, pieces, false);
             assert_eq!(c.end(), to);
             for i in 0..c.segs.len() {
                 for p in samples(&c, i, 200) {
@@ -661,11 +660,7 @@ fn close_and_builder_refuse_nan_instead_of_overwriting() {
 #[test]
 fn split_and_transformed_validate_input_contour() {
     // Open contour falsely marked closed with a 50 mm gap must be refused by transformed.
-    let bad_closed = Contour {
-        start: [0.0, 0.0],
-        segs: vec![Seg::Line { to: [50.0, 0.0] }],
-        closed: true,
-    };
+    let bad_closed = Contour::of([0.0, 0.0], vec![Seg::Line { to: [50.0, 0.0] }], true);
     assert_eq!(
         bad_closed.transformed(&Affine::IDENTITY, 0.01),
         Err(CurveError::NotClosed)

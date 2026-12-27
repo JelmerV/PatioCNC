@@ -15,7 +15,7 @@ pub enum Kind {
     Centre,
     Crossing,
     Stock,
-    /// A node of a curve: drawn and ranked as a corner.
+    /// A node of a shape with a curve in it: drawn and ranked as a corner.
     Node,
     /// Where an arc of a curve is furthest left, right, up or down: drawn and ranked as a midpoint.
     Quadrant,
@@ -57,6 +57,11 @@ fn pts(l: &LoopData) -> Vec<[f64; 2]> {
 fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
     use patiocnc_core::curve::SnapKind;
     if let Some(n) = l.native() {
+        // where straight lines meet is a corner, as on a polyline
+        let node = match n.contour().only_lines() {
+            true => Kind::Corner,
+            false => Kind::Node,
+        };
         out.extend(
             n.contour()
                 .snap_points_near(p, tol)
@@ -64,13 +69,26 @@ fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
                 .map(|s| Hit {
                     p: s.p,
                     kind: match s.kind {
-                        SnapKind::Node => Kind::Node,
+                        SnapKind::Node => node,
                         SnapKind::Centre => Kind::Centre,
                         SnapKind::Midpoint => Kind::Midpoint,
                         SnapKind::Quadrant => Kind::Quadrant,
                     },
                 }),
         );
+        if let Some(p) = n.primitive() {
+            // the middle of a rectangle and the corners its sides would meet in, as a legacy one gives them
+            out.extend(p.outer_corners().into_iter().map(|p| Hit {
+                p,
+                kind: Kind::Corner,
+            }));
+            if n.contour().circle().is_none() {
+                out.push(Hit {
+                    p: p.centre(),
+                    kind: Kind::Centre,
+                });
+            }
+        }
         return;
     }
     let Some(b) = shapes::bbox(l) else { return };
@@ -82,7 +100,7 @@ fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
         });
         return;
     }
-    let round = l.el.is_some() || l.cr.is_some() || l.rc.is_some_and(|r| r > 1e-9);
+    let round = shapes::is_round(l) || shapes::corner_radius(l).is_some_and(|r| r > 1e-9);
     if round {
         out.push(Hit {
             p: c,
@@ -94,7 +112,7 @@ fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
                 kind: Kind::Midpoint,
             });
         }
-        if l.el.is_none() {
+        if shapes::drawn_as(l) != Some(shapes::DrawnAs::Ellipse) {
             for p in [[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]] {
                 out.push(Hit {
                     p,
@@ -454,6 +472,36 @@ mod tests {
         .is_none());
     }
 
+    /// A rectangle or ellipse drawn as a curve offers the places the old one does (curves everywhere AC2a).
+    #[test]
+    fn a_native_shape_snaps_where_the_legacy_one_does() {
+        use patiocnc_core::shapes::Drawing;
+        let (a, b) = ([10.0, 10.0], [50.0, 30.0]);
+        for (native, legacy) in [
+            (
+                Drawing::Rect { a, b, radius: 0.0 },
+                new_rect(a, b, 0.0, None),
+            ),
+            (
+                Drawing::Rect { a, b, radius: 6.0 },
+                new_rect(a, b, 6.0, None),
+            ),
+            (Drawing::Ellipse { a, b }, new_ellipse(a, b, None)),
+        ] {
+            let native = [native.shape().unwrap()];
+            let legacy = [legacy];
+            let xs = [10.0, 30.0, 50.0];
+            for p in xs.iter().flat_map(|x| [10.0, 20.0, 30.0].map(|y| [*x, y])) {
+                let near = [p[0] + 0.3, p[1] - 0.2];
+                let is = |l| find(l, &[], ST, near, 1.0).map(|h| h.p);
+                let (new, old) = (is(&native), is(&legacy));
+                let same = |(n, o): (&[f64; 2], &[f64; 2])| (n[0] - o[0]).hypot(n[1] - o[1]) < 1e-6;
+                assert_eq!(new.is_some(), old.is_some(), "at {p:?}");
+                assert!(new.iter().zip(&old).all(same), "at {p:?}: {new:?} {old:?}");
+            }
+        }
+    }
+
     #[test]
     fn smooth_vertices_of_a_sampled_curve_are_not_corners() {
         // a 72-sided "circle" that is not flagged as round (an imported one, say)
@@ -532,6 +580,20 @@ mod tests {
         assert!(reaches(&arc, [0.0, 0.0, 1.0, 1.0], 1.0));
         let h = find(&[arc], &[], ST, centre, 1.0).unwrap();
         assert_eq!(h.kind, Kind::Centre);
+    }
+
+    /// A drawn rectangle offers its corners, the middles of its sides and its centre, called as on a legacy one.
+    #[test]
+    fn a_drawn_rectangle_has_the_snap_points_of_a_legacy_one() {
+        let (a, b, radius) = ([10.0, 10.0], [50.0, 30.0], 0.0);
+        let drawn = shapes::Drawing::Rect { a, b, radius }.shape();
+        let drawn = [drawn.expect("draws")];
+        let legacy = [new_rect(a, b, radius, None)];
+        for p in [[50.3, 30.2], [10.2, 9.9], [30.4, 10.1], [30.1, 20.2]] {
+            let of = |l: &[LoopData]| find(l, &[], ST, p, 1.0).map(|h| (h.kind, h.p));
+            assert!(of(&legacy).is_some(), "{p:?}");
+            assert_eq!(of(&drawn), of(&legacy), "{p:?}");
+        }
     }
 
     #[test]

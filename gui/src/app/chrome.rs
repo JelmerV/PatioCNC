@@ -121,6 +121,8 @@ pub struct Chrome {
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
     /// banner as soon as the problem is fixed.
     pub notes: Vec<(NoteUntil, String)>,
+    /// The corner radius (mm) typed last and for which shapes, until its gesture ends ([`App::say_radius_held`]).
+    pub radius_typed: Option<(Selection, f64)>,
     /// The operations that had no shapes after the last change (so the status bar mentions each one only once).
     pub empty_ops: Vec<OperationId>,
     /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
@@ -233,6 +235,7 @@ impl Chrome {
             note: None,
             import_offers: None,
             notes: Vec::new(),
+            radius_typed: None,
             empty_ops: Vec::new(),
             esc_request: false,
             after_field: None,

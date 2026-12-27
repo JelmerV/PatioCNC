@@ -27,7 +27,7 @@ pub fn row_kind_icon(k: patiocnc_core::objects::RowKind) -> Icon {
         K::Rect => Icon::Rect,
         K::Line => Icon::Line,
         K::OpenPath => Icon::OpenPath,
-        K::Shape => Icon::Polygon,
+        K::Shape | K::Polygon | K::Star => Icon::Polygon,
         K::Curve => Icon::Path,
         K::Text => Icon::Text,
         K::Feature => Icon::Offset,
@@ -85,6 +85,7 @@ pub enum Icon {
     CenterBoth,
     DistH,
     DistV,
+    ChevL,
     ChevR,
     ChevD,
     Fold,
@@ -583,6 +584,7 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
                 }
             }
         }
+        Icon::ChevL => line(vec![p(3.0, -6.0), p(-3.5, 0.0), p(3.0, 6.0)]),
         Icon::ChevR => line(vec![p(-3.0, -6.0), p(3.5, 0.0), p(-3.0, 6.0)]),
         Icon::ChevD => line(vec![p(-6.0, -3.0), p(0.0, 3.5), p(6.0, -3.0)]),
         Icon::Eye | Icon::EyeOff => {

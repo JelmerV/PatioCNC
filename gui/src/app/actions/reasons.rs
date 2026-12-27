@@ -1,7 +1,16 @@
 //! Why an action cannot run now: the reasons its button, menu entry and key give.
-use super::App;
+use super::{Action, ActionId, App, Group};
 use patiocnc_core::drawing_export;
 use patiocnc_core::i18n::tr;
+
+impl App {
+    /// Whether `a` does nothing now, as Undo: something is dragged on the drawing, and would go on with what the action changed.
+    pub(super) fn waits_for_drag(&self, a: &Action) -> bool {
+        use Group::{Draw, Edit, Generate, Modify, Operations};
+        let edits = matches!(a.group, Edit | Draw | Modify | Generate | Operations);
+        self.canvas.dragging() && (edits || a.id == ActionId::Arrange)
+    }
+}
 
 pub(super) fn ok(_: &App) -> Option<String> {
     None

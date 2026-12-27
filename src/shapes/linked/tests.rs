@@ -544,3 +544,21 @@ fn a_tile_fill_is_anchored_to_its_boundary_and_moves_with_it() {
     }
     assert!(check_cutting(doc.data()).is_ok());
 }
+
+#[test]
+fn a_feature_reads_the_outline_of_a_curve_and_not_the_types_of_its_nodes() {
+    use crate::curve::{Contour, NodeType};
+    let c = Contour::new([0.0, 0.0])
+        .cubic([10.0, 0.0], [20.0, 10.0], [30.0, 10.0])
+        .cubic([40.0, 10.0], [50.0, 0.0], [60.0, 0.0]);
+    let shape = |c: Contour| {
+        let mut l = LoopData::default();
+        l.set_native(c, None).unwrap();
+        l
+    };
+    let typed = c.with_node_type(1, NodeType::Symmetric).unwrap();
+    let plain = shape(c);
+    let typed = shape(typed);
+    assert_ne!(typed, plain);
+    assert_eq!(geometry(&typed), geometry(&plain));
+}

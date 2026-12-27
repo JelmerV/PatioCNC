@@ -230,6 +230,7 @@ impl DynGenerator for Texts {
                         cr: l.cr,
                         el: l.el,
                         pt: l.pt,
+                        cv: None,
                         ..was.clone()
                     })
                 }));
@@ -269,6 +270,10 @@ fn as_set(
         }],
         ..crate::shapes::blank_project().data
     };
+    // a text sets polylines: a curve shape among its letters was edited by hand
+    if own.iter().any(|l| l.is_native()) {
+        return false;
+    }
     if relay_group(&mut w, g.id, font, &spec.content, None).is_err() {
         return true;
     }

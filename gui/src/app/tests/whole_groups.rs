@@ -155,7 +155,11 @@ fn shapes_of_a_group_are_not_left_behind_by_a_move() {
 /// What an edit of the drawing changes: the loose outlines, and where the groups are and what they hold.
 type Drawn = (Vec<Vec<i64>>, Vec<[f64; 3]>, Vec<Vec<i64>>);
 fn drawn(d: &ProjectData) -> Drawn {
-    let outline = |l: &patiocnc_core::model::LoopData| l.pts.to_vec();
+    // a polyline that becomes a curve through the same points is changed as well
+    let outline = |l: &patiocnc_core::model::LoopData| {
+        let curve = i64::from(l.is_native());
+        l.pts.iter().copied().chain([curve]).collect()
+    };
     let parts = d.parts.iter().flat_map(|p| &p.loops);
     (
         d.loops.iter().map(outline).collect(),
@@ -200,6 +204,9 @@ fn no_action_leaves_a_group_behind() {
                 // the entry works for the loose shape, and its window is open when the rest is selected as well
                 app.doc.set_selection(Selection::from([lone]));
                 app.run_action(&ctx, a.id);
+                if a.id == ActionId::CurveToPath {
+                    app.do_undo(); // done once, it has nothing left to do for the loose shape
+                }
                 let before = app.doc.data().clone();
                 if !app.doc.data().loops.iter().any(|l| l.id == lone) {
                     continue; // deleted, or made into a part
@@ -231,7 +238,16 @@ fn no_action_leaves_a_group_behind() {
     }
     assert!(ran > 100, "{ran}");
     // what changes shapes without moving them works on a shape in a group, and nothing else does
-    assert_eq!(Vec::from_iter(&through), ["Combine", "Corners", "Offset"]);
+    assert_eq!(
+        Vec::from_iter(&through),
+        [
+            "Combine",
+            "Corners",
+            "CurveFromPolyline",
+            "CurveToPath",
+            "Offset"
+        ]
+    );
 }
 
 /// Copying or exporting a selection with a shape of a group in it is refused with the reason; Delete says where that shape goes.

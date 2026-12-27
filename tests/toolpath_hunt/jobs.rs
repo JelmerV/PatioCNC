@@ -137,9 +137,9 @@ fn curve(r: &mut Rng, c: [f64; 2], w: f64, h: f64) -> Option<LoopData> {
         1 => {
             let q = w.min(h) / 2.0;
             let (x0, x1) = (l + q * 0.99, l + w - q * 0.99);
-            Contour {
-                start: [x0, c[1] - q],
-                segs: vec![
+            Contour::of(
+                [x0, c[1] - q],
+                vec![
                     Seg::Line { to: [x1, c[1] - q] },
                     Seg::Arc {
                         to: [x1, c[1] + q],
@@ -151,12 +151,12 @@ fn curve(r: &mut Rng, c: [f64; 2], w: f64, h: f64) -> Option<LoopData> {
                         bulge: 1.0,
                     },
                 ],
-                closed: true,
-            }
+                true,
+            )
         }
-        2 => Contour {
-            start: [c[0], t],
-            segs: vec![
+        2 => Contour::of(
+            [c[0], t],
+            vec![
                 Seg::Cubic {
                     c1: [l + w * 1.1, t + h * 0.1],
                     c2: [l + w * 0.95, t + h * 0.8],
@@ -168,11 +168,11 @@ fn curve(r: &mut Rng, c: [f64; 2], w: f64, h: f64) -> Option<LoopData> {
                     to: [c[0], t],
                 },
             ],
-            closed: true,
-        },
-        _ => Contour {
-            start: [l, t],
-            segs: vec![
+            true,
+        ),
+        _ => Contour::of(
+            [l, t],
+            vec![
                 Seg::Line {
                     to: [l + w * 0.6, t],
                 },
@@ -183,8 +183,8 @@ fn curve(r: &mut Rng, c: [f64; 2], w: f64, h: f64) -> Option<LoopData> {
                 Seg::Line { to: [l, t + h] },
                 Seg::Line { to: [l, t] },
             ],
-            closed: true,
-        },
+            true,
+        ),
     };
     let mut l = LoopData::default();
     l.set_native(k, None).ok()?;

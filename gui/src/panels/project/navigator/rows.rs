@@ -536,6 +536,7 @@ impl App {
             };
             format!("{toggle} · {}", tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together."))
         };
+        let help = crate::shortcuts::platform(&help);
         let response = response.on_hover_text(format!("{details}\n\n{help}"));
         crate::widgets::context_menu(&response, |ui| {
             if let Some(a) = self.row_menu(ui, i) {

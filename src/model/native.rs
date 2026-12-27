@@ -1,5 +1,5 @@
-//! Native curve geometry on a shape (native curves CV2a, decision CVD2): the wire form of `LoopData`, its checks, the
-//! derived points and the project format version a file needs.
+//! Native curve geometry on a shape (native curves CV2a, decision CVD2): the wire form of `LoopData` ([`wire`](mod@wire)), its
+//! checks and the derived points.
 //!
 //! A native shape stores a [`Contour`] (lines, circular arcs, cubic Béziers in mm) as its authoritative geometry. On disk it
 //! is the compact `cv` field, `{"s":[x,y],"g":[["L",x,y],["A",x,y,bulge],["C",x1,y1,x2,y2,x,y]]}`, with open or closed in
@@ -11,15 +11,25 @@
 //! A shape whose points were changed by an edit that does not know native geometry is no longer what its contour says:
 //! [`LoopData::native`] then answers `None`, and writing it saves its points as a legacy shape. The contour is never saved
 //! stale.
-use super::{is_false, operation_ids, Fillet, FingerSpec, LoopData};
+//!
+//! **Node types** (curves everywhere AC1b, decision AD5) are saved in `cv` as `n`, one letter per node: `c` corner, `s` smooth,
+//! `y` symmetric. A contour without types writes no `n`. They are part of the shape, so changing one is a change to save and to
+//! undo, but they are no geometry: neither the derived points nor the key a cut is known by ([`wire::wire`]) reads them.
+//!
+//! **Primitive record** (curves everywhere AC2a, decision AD3): a shape may keep what it was drawn as ([`record`]). It is no
+//! geometry either: the contour it builds is.
+use super::LoopData;
+use crate::curve::primitive::Primitive;
 use crate::curve::{Affine, Contour, LowerError, LowerLimits, Seg};
 use crate::i18n;
-use crate::ids::{LayerId, ObjectId, OperationId};
-use serde::de::{self, SeqAccess, Visitor};
-use serde::ser::SerializeSeq;
-use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+
+mod record;
+mod wire;
+
+pub use wire::wire;
+pub(super) use wire::LoopWire;
 
 /// The tolerance (mm, Hausdorff) a native shape's points are derived at, approved with the CV2a schema: a stage's share of the
 /// default 0.02 mm job accuracy. CV0's table charges lowering to the motion stage, and CAM reads a native shape at the job's
@@ -81,6 +91,12 @@ pub enum NativeError {
     BadErrorBound,
     /// `c` disagrees with the contour's closure, or is neither 0 nor 1.
     Closure,
+    /// `n` has a letter that is no node type, or not one letter per node.
+    NodeTypes,
+    /// `pr` without native geometry, or with values no primitive can have.
+    BadRecord,
+    /// `pr` is not what the contour beside it was made from.
+    RecordMismatch,
 }
 
 impl std::fmt::Display for NativeError {
@@ -104,6 +120,15 @@ impl std::fmt::Display for NativeError {
             }
             NativeError::Closure => {
                 i18n::tr("A curved shape's open or closed mark does not match its outline").into()
+            }
+            NativeError::NodeTypes => {
+                i18n::tr("A curved shape's node types do not match its nodes").into()
+            }
+            NativeError::BadRecord => {
+                i18n::tr("The values a shape was drawn with are not valid").into()
+            }
+            NativeError::RecordMismatch => {
+                i18n::tr("The values a shape was drawn with do not match its outline").into()
             }
         };
         f.write_str(&s)
@@ -143,7 +168,7 @@ thread_local! {
     static DERIVED: RefCell<Derived> = RefCell::new(Derived::default());
 }
 
-/// The exact contour as bits: closure, start, then each segment's kind and numbers.
+/// The exact contour as bits: closure, start, then each segment's kind and numbers. Node types are no geometry and not in it.
 fn contour_key(c: &Contour) -> Vec<u64> {
     let mut k = Vec::with_capacity(3 + 7 * c.segs.len());
     k.push(u64::from(c.closed));
@@ -231,6 +256,8 @@ pub struct Native {
     derived: u64,
     /// What its points cost against a load's budget ([`with_point_budget`]).
     cost: usize,
+    /// What the contour was built from ([`LoopData::set_primitive`]); every other way to set a contour leaves none.
+    pr: Option<Primitive>,
 }
 
 impl Native {
@@ -244,6 +271,10 @@ impl Native {
     /// The accumulated bound (mm) of the approximations made since the shape was authored or imported; `None` = exact.
     pub fn error_bound(&self) -> Option<f64> {
         self.ce
+    }
+    /// The primitive this shape is: the contour is what the record builds. `None` = a plain path.
+    pub fn primitive(&self) -> Option<&Primitive> {
+        self.pr.as_ref()
     }
 }
 
@@ -275,11 +306,13 @@ impl LoopData {
     }
 
     /// Make this a native shape: `c` becomes its authoritative geometry, its points are derived from it, its closure follows
-    /// it and its drawn-shape hints are cleared. `ce` is the approximation bound already spent (`None` = exact). Nothing
-    /// changes on an error.
-    pub fn set_native(&mut self, c: Contour, ce: Option<f64>) -> Result<(), NativeError> {
+    /// it and its drawn-shape hints are cleared. `ce` is the approximation bound already spent (`None` = exact). A stored node
+    /// type the geometry contradicts becomes a corner. A primitive record the shape had is gone: this is an edit of the outline
+    /// itself. Nothing changes on an error.
+    pub fn set_native(&mut self, mut c: Contour, ce: Option<f64>) -> Result<(), NativeError> {
         check_bound(ce)?;
         let (pts, cost) = derive(&c)?;
+        c.settle_types();
         self.c = u8::from(c.closed);
         self.rc = None;
         self.cr = None;
@@ -291,17 +324,38 @@ impl LoopData {
             contour: c,
             ce,
             cost,
+            pr: None,
         });
         self.pts = pts;
         Ok(())
     }
 
-    /// Map a native shape by `m` (mm), keeping it native: its contour is transformed (CV1b's `Contour::transformed`), its
+    /// Map a native shape by `m` (mm), keeping it native. A primitive stays one when its own axes stay square to each other, and its
+    /// contour is then built again from the mapped record ([`Primitive::transformed`]); any other map makes a plain path of it. A
+    /// plain path's contour is transformed (CV1b's `Contour::transformed`), its
     /// points are derived again, and an arc a non-uniform map turns into cubics adds its error to the bound `ce`. With
     /// `keep_direction`, a closed contour that a reflection turned round is reversed, as a mirror keeps a polyline's direction.
     /// Returns false, changing nothing, when the shape is not native or the map cannot keep it so (singular, out of range,
     /// too many points): the caller then maps its points, which makes it a polyline.
     pub fn transform_native(&mut self, m: &Affine, keep_direction: bool) -> bool {
+        let Some(n) = self.native() else {
+            return false;
+        };
+        if let Some(p) = n.pr.and_then(|p| p.transformed(m, keep_direction)) {
+            // a turned circle that is stretched starts at another node, and the chosen start is counted from the first
+            let start = (self.start).and_then(|f| crate::shapes::point_at_fraction(self, f));
+            let first = m.apply(n.contour.start);
+            if self.set_primitive(p).is_ok() {
+                let moved = self.native().is_some_and(|n| {
+                    let s = n.contour.start;
+                    (s[0] - first[0]).hypot(s[1] - first[1]) > 1e-3
+                });
+                if let Some(s) = start.filter(|_| moved) {
+                    self.start = crate::shapes::fraction_at(self, m.apply(s)).map(|(f, _)| f);
+                }
+                return true;
+            }
+        }
         let Some(n) = self.native() else {
             return false;
         };
@@ -321,314 +375,31 @@ impl LoopData {
         self.set_native(c, ce).is_ok()
     }
 
+    /// Turn the way a native shape runs round, from the same first node; a primitive stays one. Nothing happens to another shape.
+    pub fn reverse_native(&mut self) -> Result<(), NativeError> {
+        let Some(n) = self.native() else {
+            return Ok(());
+        };
+        match n.pr {
+            Some(p) => self.set_primitive(p.turned_round()),
+            None => {
+                let (c, ce) = (n.contour.reversed().0, n.ce);
+                self.set_native(c, ce)
+            }
+        }
+    }
+
+    /// Forget what a native shape keeps besides its geometry: the types of its nodes and its primitive record.
+    pub(crate) fn keep_geometry_only(&mut self) {
+        if let Some(n) = &mut self.cv {
+            n.contour.forget_types();
+            n.pr = None;
+        }
+    }
+
     /// Drop native geometry, keeping the current points as a legacy shape: the deliberate conversion to a polyline.
     pub fn drop_native(&mut self) {
         self.cv = None;
-    }
-}
-
-/// A segment on the wire: `["L",x,y]`, `["A",x,y,bulge]` or `["C",x1,y1,x2,y2,x,y]`.
-struct WireSeg(Seg);
-
-fn serialize_seg<S: Serializer>(seg: &Seg, s: S) -> Result<S::Ok, S::Error> {
-    let (tag, nums): (&str, &[f64]) = match seg {
-        Seg::Line { to } => ("L", &[to[0], to[1]]),
-        Seg::Arc { to, bulge } => ("A", &[to[0], to[1], *bulge]),
-        Seg::Cubic { c1, c2, to } => ("C", &[c1[0], c1[1], c2[0], c2[1], to[0], to[1]]),
-    };
-    let mut seq = s.serialize_seq(Some(nums.len() + 1))?;
-    seq.serialize_element(tag)?;
-    for n in nums {
-        seq.serialize_element(n)?;
-    }
-    seq.end()
-}
-
-fn serialize_segs<S: Serializer>(segs: &[Seg], s: S) -> Result<S::Ok, S::Error> {
-    struct One<'a>(&'a Seg);
-    impl Serialize for One<'_> {
-        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-            serialize_seg(self.0, s)
-        }
-    }
-    s.collect_seq(segs.iter().map(One))
-}
-
-impl<'de> Deserialize<'de> for WireSeg {
-    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        struct V;
-        impl<'de> Visitor<'de> for V {
-            type Value = WireSeg;
-            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-                f.write_str(r#"a curve segment such as ["L",x,y], ["A",x,y,bulge] or ["C",x1,y1,x2,y2,x,y]"#)
-            }
-            fn visit_seq<A: SeqAccess<'de>>(self, mut a: A) -> Result<WireSeg, A::Error> {
-                let tag: String = a
-                    .next_element()?
-                    .ok_or_else(|| de::Error::invalid_length(0, &self))?;
-                let want = match tag.as_str() {
-                    "L" => 2,
-                    "A" => 3,
-                    "C" => 6,
-                    _ => {
-                        return Err(de::Error::invalid_value(
-                            de::Unexpected::Str(&tag),
-                            &"\"L\", \"A\" or \"C\"",
-                        ))
-                    }
-                };
-                let mut n = [0.0f64; 6];
-                for (i, slot) in n.iter_mut().take(want).enumerate() {
-                    *slot = a
-                        .next_element()?
-                        .ok_or_else(|| de::Error::invalid_length(i + 1, &self))?;
-                }
-                if a.next_element::<de::IgnoredAny>()?.is_some() {
-                    return Err(de::Error::invalid_length(want + 2, &self));
-                }
-                Ok(WireSeg(match tag.as_str() {
-                    "L" => Seg::Line { to: [n[0], n[1]] },
-                    "A" => Seg::Arc {
-                        to: [n[0], n[1]],
-                        bulge: n[2],
-                    },
-                    _ => Seg::Cubic {
-                        c1: [n[0], n[1]],
-                        c2: [n[2], n[3]],
-                        to: [n[4], n[5]],
-                    },
-                }))
-            }
-        }
-        d.deserialize_seq(V)
-    }
-}
-
-/// A contour on the wire: start `s` and segments `g`. Closure is the shape's `c`.
-#[derive(Deserialize)]
-pub(super) struct WireContour {
-    s: [f64; 2],
-    g: Vec<WireSeg>,
-}
-
-/// [`WireContour`] as it is written, borrowed from the shape.
-#[derive(Serialize)]
-struct WireContourRef<'a> {
-    s: [f64; 2],
-    #[serde(serialize_with = "serialize_segs")]
-    g: &'a [Seg],
-}
-
-/// A contour in its wire form (`{"s":[x,y],"g":[…]}`), for keys that hash what a cut reads.
-pub fn wire(c: &Contour) -> impl Serialize + '_ {
-    WireContourRef {
-        s: c.start,
-        g: &c.segs,
-    }
-}
-
-/// `LoopData` as it is read. The field order is the one it was always written in, so a legacy shape's bytes do not change.
-#[derive(Deserialize)]
-pub(super) struct LoopWire {
-    #[serde(default, skip_serializing_if = "ObjectId::is_none")]
-    id: ObjectId,
-    #[serde(default)]
-    c: u8,
-    // compat(L-PROJ-04): see docs/legacy.md. `"ops"` is read as `"op"` and written back as `"op"`.
-    #[serde(default, rename = "op", alias = "ops", with = "operation_ids")]
-    ops: Vec<OperationId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    rc: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    cr: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    el: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pt: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    grp: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    lay: Option<LayerId>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fj: Option<FingerSpec>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    fillet: Option<Box<Fillet>>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    name: String,
-    #[serde(default, skip_serializing_if = "is_false")]
-    hide: bool,
-    #[serde(default, skip_serializing_if = "is_false")]
-    lock: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    start: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    arr: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    cv: Option<WireContour>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    ce: Option<f64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pts: Option<Vec<i64>>,
-}
-
-/// `LoopData` as it is written, borrowed: [`LoopWire`]'s fields in its order. (A serializer that marks skipped fields,
-/// `fingerprint::Fp`, sees the two new optional ones: its in-memory values changed with CV2a.)
-#[derive(Serialize)]
-struct LoopWireRef<'a> {
-    #[serde(skip_serializing_if = "ObjectId::is_none")]
-    id: ObjectId,
-    c: u8,
-    #[serde(rename = "op", serialize_with = "operation_ids::serialize")]
-    ops: &'a [OperationId],
-    #[serde(skip_serializing_if = "Option::is_none")]
-    rc: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cr: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    el: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pt: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    grp: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    lay: Option<LayerId>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fj: Option<&'a FingerSpec>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    fillet: Option<&'a Fillet>,
-    #[serde(skip_serializing_if = "str::is_empty")]
-    name: &'a str,
-    #[serde(skip_serializing_if = "is_false")]
-    hide: bool,
-    #[serde(skip_serializing_if = "is_false")]
-    lock: bool,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    start: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    arr: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    cv: Option<WireContourRef<'a>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    ce: Option<f64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pts: Option<&'a [i64]>,
-}
-
-impl Serialize for LoopData {
-    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-        // a contour that is no longer what the shape says (`native`) is not saved: the points are
-        let native = self.native();
-        // every field named, so a new one cannot be left out of the file unnoticed
-        let LoopData {
-            id,
-            c,
-            ops,
-            rc,
-            cr,
-            el,
-            pt,
-            grp,
-            lay,
-            fj,
-            fillet,
-            name,
-            hide,
-            lock,
-            start,
-            arr,
-            pts,
-            cv: _,
-        } = self;
-        LoopWireRef {
-            id: *id,
-            c: *c,
-            ops,
-            rc: *rc,
-            cr: *cr,
-            el: *el,
-            pt: *pt,
-            grp: *grp,
-            lay: *lay,
-            fj: fj.as_ref(),
-            fillet: fillet.as_deref(),
-            name,
-            hide: *hide,
-            lock: *lock,
-            start: *start,
-            arr: *arr,
-            cv: native.map(|n| WireContourRef {
-                s: n.contour.start,
-                g: &n.contour.segs,
-            }),
-            ce: native.and_then(|n| n.ce),
-            pts: native.is_none().then_some(pts.as_slice()),
-        }
-        .serialize(s)
-    }
-}
-
-impl TryFrom<LoopWire> for LoopData {
-    type Error = NativeError;
-    fn try_from(w: LoopWire) -> Result<Self, NativeError> {
-        let mut l = LoopData {
-            id: w.id,
-            c: w.c,
-            ops: w.ops,
-            rc: w.rc,
-            cr: w.cr,
-            el: w.el,
-            pt: w.pt,
-            grp: w.grp,
-            lay: w.lay,
-            fj: w.fj,
-            fillet: w.fillet,
-            name: w.name,
-            hide: w.hide,
-            lock: w.lock,
-            start: w.start,
-            arr: w.arr,
-            pts: Vec::new(),
-            cv: None,
-        };
-        let Some(cv) = w.cv else {
-            if w.ce.is_some() {
-                return Err(NativeError::BadErrorBound);
-            }
-            l.pts = w.pts.ok_or(NativeError::NoGeometry)?;
-            return Ok(l);
-        };
-        if w.pts.is_some() {
-            return Err(NativeError::BothGeometries);
-        }
-        for (name, set) in [
-            ("cr", w.cr.is_some()),
-            ("el", w.el.is_some()),
-            ("rc", w.rc.is_some()),
-            ("pt", w.pt.is_some()),
-        ] {
-            if set {
-                return Err(NativeError::Hint(name));
-            }
-        }
-        let closed = match w.c {
-            0 => false,
-            1 => true,
-            _ => return Err(NativeError::Closure),
-        };
-        let mut contour = Contour::new(cv.s);
-        contour.segs = cv.g.into_iter().map(|s| s.0).collect();
-        if closed {
-            // a closed contour ends exactly at its start: anything else is not the contour that was saved
-            if contour.end() != contour.start {
-                return Err(NativeError::Closure);
-            }
-            contour.closed = true;
-        }
-        contour
-            .validate()
-            .map_err(|e| NativeError::Geometry(e.to_string()))?;
-        l.set_native(contour, w.ce)?;
-        Ok(l)
     }
 }
 

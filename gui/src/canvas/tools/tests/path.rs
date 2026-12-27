@@ -279,7 +279,7 @@ fn a_drawn_path_saves_as_a_curve_and_opens_with_the_same_segments() {
     assert!(r.app.write_project(&path));
     let text = std::fs::read_to_string(&file).expect("written");
     let json: serde_json::Value = serde_json::from_str(&text).expect("json");
-    assert_eq!(json["v"], 5);
+    assert_eq!(json["v"], patiocnc_core::persistence::CURRENT_VERSION);
     let shape = &json["data"]["loops"][0];
     assert!(
         shape.get("cv").is_some() && shape.get("pts").is_none(),
@@ -311,6 +311,29 @@ fn a_new_project_drops_the_nodes_placed_in_the_old_one() {
     let c = r.drawn();
     assert_eq!(c.segs.len(), 1, "{c:?}");
     assert!((c.start[1] - c.end()[1]).abs() < 1e-6, "{c:?}");
+}
+
+/// A right-click while the drag that closes the path runs opens it again, as Esc puts back other drags, and Enter, C and O wait for the
+/// button: none of them makes a shape with the handle of a closing that did not happen.
+#[test]
+fn a_right_click_or_a_key_during_a_closing_drag_makes_no_shape() {
+    let mut r = Rig::path();
+    for p in [at(20.0, 20.0), at(80.0, 20.0), at(80.0, 60.0)] {
+        r.click(p);
+    }
+    let before = r.app.canvas.pen.clone();
+    r.drag_to(at(20.0, 20.0), at(30.0, 5.0));
+    let dragged = r.app.canvas.pen.clone();
+    assert!(dragged.drag.is_some_and(|d| d.close));
+    for k in [Key::Enter, Key::C, Key::O] {
+        r.key(k);
+        assert_eq!(r.app.canvas.pen, dragged, "{k:?}");
+    }
+    r.right_click(at(30.0, 5.0));
+    assert_eq!(r.app.canvas.pen, before);
+    r.release(at(30.0, 5.0));
+    assert_eq!(r.app.canvas.pen, before);
+    assert!(r.app.doc.data().loops.is_empty());
 }
 
 /// Closing with the arc by a press-drag on the first node: while the button is down the tool is out of arc mode and its hint

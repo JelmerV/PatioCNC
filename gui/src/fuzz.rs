@@ -12,7 +12,8 @@ use crate::app::*;
 use eframe::egui;
 use patiocnc_core::ids::OperationId;
 use patiocnc_core::settings::FieldValue;
-use patiocnc_core::{history::Kind, model::LoopData, shapes};
+use patiocnc_core::shapes::{self, Drawing};
+use patiocnc_core::{history::Kind, model::LoopData};
 
 struct Rng(u64);
 impl Rng {
@@ -30,7 +31,35 @@ impl Rng {
     }
 }
 
+/// A shape as the drawing tools make it, in operation `op`.
+fn random_drawing(r: &mut Rng, w: f64, h: f64, op: Option<OperationId>) -> Option<LoopData> {
+    let a = [r.f(0.0, w), r.f(0.0, h)];
+    let b = [a[0] + r.f(1.0, 60.0), a[1] + r.f(1.0, 60.0)];
+    let radius = r.f(0.0, 8.0);
+    let drawing = match r.below(4) {
+        0 => Drawing::Rect { a, b, radius },
+        1 => Drawing::Ellipse { a, b },
+        2 => Drawing::Polygon {
+            centre: a,
+            radius: 2.0 + radius,
+            angle: r.f(0.0, 6.0),
+            corners: 3 + r.below(6) as u32,
+            ratio: (r.below(2) == 0).then_some(0.5),
+        },
+        _ => Drawing::Line {
+            points: vec![a, b, [b[0], a[1]]],
+            closed: r.below(2) == 0,
+        },
+    };
+    let mut l = drawing.shape()?;
+    l.set_operation(op);
+    Some(l)
+}
+
 fn random_loop(r: &mut Rng, w: f64, h: f64, op: Option<OperationId>) -> Option<LoopData> {
+    if r.below(2) == 0 {
+        return random_drawing(r, w, h, op);
+    }
     let (x, y) = (r.f(0.0, w), r.f(0.0, h));
     match r.below(4) {
         0 => Some(shapes::new_rect(

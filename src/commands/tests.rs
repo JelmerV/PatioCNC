@@ -9,8 +9,18 @@ use crate::history::Scope;
 use crate::model::{GridArray, PartDef, PartInstance, TabPt};
 
 mod curve_commands;
+mod curve_convert;
+mod curve_nodes;
+mod curve_tabs;
+mod first_curve_edit;
+mod gesture_pairs;
+mod hand_edits;
+mod lost_values;
 mod panel_intents;
+mod picked_corners;
 mod regen;
+mod stacked_corners;
+mod tab_succession;
 
 fn op1() -> OperationId {
     OperationId::from_wire(1).expect("non-zero")

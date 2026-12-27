@@ -65,11 +65,6 @@ pub fn keys(ctx: &egui::Context) -> Option<Act> {
     })
 }
 
-/// A pinch on a trackpad (or Ctrl and the wheel): the factor to zoom by this frame, 1.0 when there is none.
-pub fn pinch(ctx: &egui::Context) -> f32 {
-    ctx.input(|i| i.zoom_delta())
-}
-
 /// A two-option switch like the macOS segmented control: one rounded pill, the chosen half in the selection colour.
 /// Returns (the half that was clicked, the half under the pointer).
 pub fn segmented(

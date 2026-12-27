@@ -74,7 +74,26 @@
   a marked group is meant for the whole group in Operations too. It is not written when it is not set.
 - **A layer** is selected with `objects::select_layer`: loose shapes and the shapes of groups at any depth, each by its own id. An id
   of a group's shape stands for that shape in every copy, so an operation or another layer given to it reaches all of them.
-- A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment); converting on purpose gives no note.
+- A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. A contour may store a type for each of its nodes (AC1b): a change of type is a change to save and to undo, but it is no geometry, so no point, program or cache key follows from it. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. Manual tabs and a chosen start are stored relative to the outline, so a command that gives a shape another outline ends in `commands::reshape`, or calls `shapes::keep` in its own step: both stay at their places on it. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment). It names a drawn shape that only lost its values too (a turned star stretched by one side, `document::curves`). An edit the person made to the curve or the values itself runs in `Document::on_purpose` and gives no note.
+- **A primitive** (AC2a) is a native shape that keeps what it was drawn as: a rectangle with a corner radius, an ellipse, or a polygon or
+  star (`curve::primitive`, saved as `pr` beside `cv`). The record is the authority and the contour is what it builds, so
+  `Native::primitive` is only ever given by `set_primitive` or by reading a file, where a record that does not build the saved contour
+  within 1e-6 mm is refused (`model::native::record`). One rule for every edit: a transform goes through the record
+  (`Primitive::transformed`: move, turn, mirror, even scale, and an uneven scale along the shape's own axes, which keeps the corner
+  radius); a transform it cannot express and every edit of the outline itself (`set_native`) drops the record and keeps the curve. A
+  record alone changes no point, program or cache key; it counts for save and undo. A turn found from the points, which are whole µm,
+  is a little off and does not belong in a record: `generators::fit_joints::place` finds the exact one.
+- **What a shape was drawn as** is asked with `shapes::drawn_as`, `is_rect`, `corner_radius` and `is_round`, which answer the same for a
+  native primitive and for a legacy hint (`rc`, `el`, `cr`). Do not read the hints themselves. `shapes::Drawing` is the one source of a
+  drawing tool's preview and of the shape it commits (`commands::curves::add_drawn`). `shapes::drawn_values` is what the inspector
+  shows of the selection.
+- **A polyline is lifted** to a curve of lines through its own points by `LoopData::lift_native` (AC2a); one still marked as a drawn
+  rectangle, ellipse or circle becomes that primitive when no point moves by more than 0.01 mm. The curve commands lift in the step of
+  the edit; `commands::curves::convert_to_curves` does it on purpose, for several shapes, and can recognise arcs and curves
+  (`Contour::recognised`), whose proven distance from the lines is added to `ce`.
+- **A set made from settings** (a text, a box) makes polylines, so its generator takes a member that is native for changed by hand,
+  however little it moved, and lets go of it with its note. A fitted set can have native members: it compares their points.
+  `why::made_from_settings` refuses the conversions and typed values of a member; Edit points is open.
 - Each `LoopData` has `ops: Vec<OperationId>`: operation IDs referencing the same editable geometry. The scalar JSON `op` number is accepted (0 = none); shared geometry uses an array. Membership edits affect only the chosen operation. Split exports intersect memberships before generation, so a shared outline cannot leak another operation into a file.
 - `LoopData::grp` names the text, import, linked feature or generated set a shape belongs to. A placed text and a linked feature are
   selected, moved and copied as one unit; an import's shapes are not.
@@ -95,7 +114,9 @@
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but
   gives the reason instead of a program until corrected). Loose outlines are what
-  the feature makes, point for point. The group editor shows a group on the stock but
+  the feature makes, point for point. The fillet of a curve that came out of a mirrored group is the exception: it may start at another point.
+  A fillet on picked corners keeps their point numbers, and `shapes::numbers` follows them whenever the outline they count on is
+  edited or made again as the result of another feature (`made_again`): a corner that cannot be told for certain unlinks the fillet. The group editor shows a group on the stock but
   stores feature settings in the group's own coordinates; a tile fill is made in those there too (`linked::scope::in_opened`), so the
   editor shows what the group makes. Ungrouping (`parts::breaking`) keeps the outlines that are cut:
   a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:

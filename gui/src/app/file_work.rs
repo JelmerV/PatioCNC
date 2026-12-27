@@ -54,6 +54,11 @@ pub struct FileWork {
 }
 
 impl FileWork {
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn idle(&self) -> bool {
+        self.running.is_empty() && self.waiting.is_empty()
+    }
+
     pub fn new() -> Self {
         FileWork {
             inline: true,
@@ -326,6 +331,17 @@ impl App {
         let waits = self.writing_files() && !self.ui.file_work.quitting;
         self.ui.file_work.quitting = waits;
         waits
+    }
+
+    /// Quitting now loses nothing: no unsaved changes, no file being written and no question open.
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn nothing_to_lose(&self) -> bool {
+        !self.doc.dirty()
+            && self.canvas.part_edit.is_none()
+            && self.ui.pending.is_none()
+            && self.ui.after_save.is_none()
+            && !self.writing_files()
+            && self.ui.file_work.idle()
     }
 
     /// The window is asked to close: whether it has to stay open for now, because a file is still being written (it closes by itself

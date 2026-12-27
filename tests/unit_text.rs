@@ -24,9 +24,9 @@ const NO_LENGTH: [(&str, &str); 11] = [
 /// Lengths that share the unit of a later number, as in "{w} × {h} mm": beside it a value that is none would be converted too, and
 /// this test would expect that. So every such placeholder is named, here or above.
 const SHARED: [&str; 11] = ["a", "h", "min", "mw", "v", "v2", "w", "w0", "w1", "x", "y"];
-/// Names: of a cutter, and other ones.
+/// Names: of a cutter, and other ones, such as that of the field a value was typed in.
 const TOOL_KEYS: [&str; 4] = ["tool", "tools", "corners", "fits"];
-const NAME_KEYS: [&str; 5] = ["op", "op2", "other", "name", "shape"];
+const NAME_KEYS: [&str; 6] = ["op", "op2", "other", "name", "shape", "field"];
 /// Names of cutters with a length in them, some with a number at their end.
 const CUTTERS: [&str; 3] = ["6 mm flat end mill", "Ball 6mm 2", "Fräser 6-mm 3"];
 

@@ -37,24 +37,27 @@ impl App {
             .ok_or(ONE)
     }
 
+    /// The points of the outline that are the nodes picked in Edit points. `None` for every corner: nothing is picked, or the shape has
+    /// arcs or curves, whose points come and go with its size.
+    fn picked_corners(&self) -> Option<tile_fill::PickedCorners> {
+        let id = self.canvas.node_edit?;
+        let picked = &self.canvas.node_sel;
+        let l = self.doc.data().loops.iter().find(|l| l.id == id)?;
+        let lines = self.edited_curve().is_none_or(|(_, c)| c.only_lines());
+        (l.closed() && lines && !picked.is_empty()).then(|| tile_fill::PickedCorners {
+            source: id,
+            points: l.points_at_nodes(picked),
+            point_count: l.pts.len() / 2,
+        })
+    }
+
     pub fn open_linked_outline(&mut self, fillet: bool) {
         let Ok(source) = self.linked_outline_source() else {
             return;
         };
         let feature = if fillet {
-            // a curve's picked nodes are not points of its outline: every corner then
-            let corners = (self.canvas.node_edit.is_some()
-                && self.edited_curve().is_none()
-                && !self.canvas.node_sel.is_empty())
-            .then(|| self.canvas.node_sel.clone());
-            let point_count = corners.as_ref().and_then(|_| {
-                self.doc
-                    .data()
-                    .loops
-                    .iter()
-                    .find(|l| l.id == source)
-                    .map(|l| l.pts.len() / 2)
-            });
+            let picked = self.picked_corners().filter(|p| p.source == source);
+            let (corners, point_count) = picked.map(|p| (p.points, p.point_count)).unzip();
             Feature::Fillet {
                 source,
                 radius_mm: 2.0,
@@ -101,6 +104,7 @@ impl App {
             app.canvas.ghost.clear_if(TOOL);
             return;
         }
+        app.tools.tile_fill.keep_up(app.doc.data());
         let selected = selected_outlines(app).ok().flatten();
         let selected_bounds = patiocnc_core::shapes::bbox_many(
             app.doc
@@ -115,22 +119,7 @@ impl App {
             .note_of(TOOL)
             .or_else(|| app.tools.note_for(TOOL).map(String::as_str))
             .map(str::to_owned);
-        let picked = app
-            .canvas
-            .node_edit
-            .filter(|_| !app.canvas.node_sel.is_empty() && app.edited_curve().is_none())
-            .and_then(|id| {
-                app.doc
-                    .data()
-                    .loops
-                    .iter()
-                    .find(|l| l.id == id && l.closed())
-            })
-            .map(|l| tile_fill::PickedCorners {
-                source: l.id,
-                points: app.canvas.node_sel.clone(),
-                point_count: l.pts.len() / 2,
-            });
+        let picked = app.picked_corners();
         let anchor = crate::csd::anchor(app);
         let tool = &mut app.tools.tile_fill;
         let (apply, mut close) = tile_fill::draw(
@@ -279,6 +268,59 @@ mod tests {
             shapes::delete_shapes(d, &[source].into_iter().collect());
         });
         assert!(app.export_blocked().unwrap().contains("Linked Offset"));
+    }
+
+    /// The Linked Fillet window is open while its source is mirrored: OK rounds the corner that was picked, not the one that has its
+    /// number now.
+    #[test]
+    fn a_fillet_window_keeps_up_with_its_source() {
+        let mut app = App::new(None);
+        app.edit(None, |d| d.loops.clear());
+        let (a, b) = ([20.0, 20.0], [80.0, 60.0]);
+        let radius = 0.0;
+        assert!(app.add_drawn(&shapes::Drawing::Rect { a, b, radius }));
+        let source = app.doc.data().loops[0].id;
+        let feature = Feature::Fillet {
+            source,
+            radius_mm: 6.0,
+            corners: Some([0].into()),
+            point_count: Some(4),
+        };
+        assert_eq!(app.apply_linked_feature(None, feature), None);
+        app.edit_linked_feature();
+        let ctx = eframe::egui::Context::default();
+        let show = |app: &mut App| {
+            let _ = crate::headless::run_pass(&ctx, Default::default(), |ctx| {
+                app.tile_fill_dialog(ctx)
+            });
+        };
+        show(&mut app);
+        app.doc.set_selection([source].into());
+        app.mirror_selection(true);
+        show(&mut app);
+        let (editing, feature) = (app.tools.tile_fill.editing, app.tools.tile_fill.feature());
+        assert_eq!(app.apply_linked_feature(editing, feature), None);
+        let d = app.doc.data();
+        let made = d.loops.iter().find(|l| l.id != source).expect("a result");
+        let has = |p: [i64; 2]| made.pts.chunks(2).any(|q| q == p);
+        assert!(has([20_000, 20_000]) && !has([80_000, 20_000]));
+        // corners that are only in the window say that they have to be picked again
+        let Feature::Fillet { radius_mm, .. } = app.tools.tile_fill.feature() else {
+            panic!("a fillet");
+        };
+        let feature = Feature::Fillet {
+            source,
+            radius_mm,
+            corners: Some([2].into()),
+            point_count: Some(4),
+        };
+        app.tools.tile_fill.open_geometry(None, feature);
+        show(&mut app);
+        app.doc.set_selection([source].into());
+        app.mirror_selection(false);
+        show(&mut app);
+        let said = app.apply_linked_feature(None, app.tools.tile_fill.feature());
+        assert!(said.is_some_and(|m| m.contains("point count changed")));
     }
 
     #[test]

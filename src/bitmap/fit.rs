@@ -4,6 +4,8 @@
 //! or with straight lines when smoothing is off. Every point of the traced edge is checked, so a curve cannot bulge
 //! away from the shape by more than the tolerance.
 
+pub(super) mod smart;
+
 type P = [f64; 2];
 
 fn sub(a: P, b: P) -> P {

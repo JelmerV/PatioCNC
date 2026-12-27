@@ -114,7 +114,10 @@ fn the_mark_changes_no_program() {
         assert_eq!(with.matches("\"whole\"").count(), 2);
         assert!(!without.contains("\"whole\""), "written when not set");
         let unknown = load_project(&with.replace("\"whole\"", "\"later\"")).unwrap();
-        assert!(unknown.v == 5 && unknown.data == load_project(&without).unwrap().data);
+        assert!(
+            unknown.v == patiocnc_core::persistence::CURRENT_VERSION
+                && unknown.data == load_project(&without).unwrap().data
+        );
     }
 }
 

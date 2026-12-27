@@ -119,23 +119,36 @@ pub enum NodeDrag {
     Box {
         start: [f64; 2],
     },
-    /// Moving the selected nodes of a curve: `base` is where the grabbed node was, `from` the contour when the drag began
-    /// (each frame is made from it, so the preview is the contour that commits).
+    /// Moving the selected nodes of a curve: `node` is the grabbed one and `base` where it was, `from` the contour when the
+    /// drag began (each frame is made from it, so the preview is the contour that commits; so in the three below).
     Curve {
         start: [f64; 2],
+        node: usize,
         base: [f64; 2],
         from: patiocnc_core::curve::Contour,
     },
-    /// Moving handle `h` of cubic segment `seg` of a curve: `base` is where the handle was, `from` the contour when the drag
-    /// began.
+    /// Moving handle `h` of cubic segment `seg` of a curve: `base` is where the handle was.
     CurveHandle {
         start: [f64; 2],
         base: [f64; 2],
         seg: usize,
         h: patiocnc_core::curve::Handle,
         from: patiocnc_core::curve::Contour,
-        /// The node was released by Make corner: this handle moves alone.
-        alone: bool,
+    },
+    /// Pulling handles out of `node` of a curve, which shows none: handle `h` follows the pointer.
+    CurvePull {
+        start: [f64; 2],
+        node: usize,
+        h: patiocnc_core::curve::Handle,
+        from: patiocnc_core::curve::Contour,
+    },
+    /// Bending segment `seg` of a curve by its point `base`, which is at the parameter `t`.
+    CurveBend {
+        start: [f64; 2],
+        base: [f64; 2],
+        seg: usize,
+        t: f64,
+        from: patiocnc_core::curve::Contour,
     },
 }
 
@@ -308,6 +321,8 @@ pub enum NoteUntil {
     Closed(patiocnc_core::selection::Selection),
     /// the group is no longer a placed text (converted to outlines) or is gone
     NotText(i64),
+    /// none of these rectangles is held to a smaller corner radius than this one (mm)
+    Radius(patiocnc_core::selection::Selection, f64),
 }
 
 pub struct App {

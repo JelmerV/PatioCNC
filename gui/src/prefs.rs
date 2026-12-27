@@ -28,6 +28,7 @@ pub struct Settings {
     pub autosave_seconds: Option<u64>,
     pub rounded_rectangles: bool,
     pub rect_radius: Option<f64>,
+    pub navigation: crate::navigation::Mode,
     pub display_dpi: Option<f64>,
     pub split_vertical: bool,
     pub toolpath_opacity: Option<f32>,

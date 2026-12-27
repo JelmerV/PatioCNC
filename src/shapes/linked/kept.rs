@@ -100,10 +100,15 @@ pub(crate) fn as_opened<'a>(opened: &ProjectData, sub: &'a ProjectData) -> Cow<'
     for g in opened.groups.iter().filter(|g| g.linked.is_some()) {
         let of = |d: &ProjectData| -> Vec<LoopData> { members(d, g.id).cloned().collect() };
         let (was, made) = (of(opened), of(&drawn));
-        if was == made || !sub.groups.contains(g) || of(sub) != made {
+        // with the numbers its corners have when what it follows was drawn again
+        let now = drawn.groups.iter().find(|now| now.id == g.id);
+        if was == made || !now.is_some_and(|g| sub.groups.contains(g)) || of(sub) != made {
             continue;
         }
-        let loops = &mut out.to_mut().loops;
+        let ProjectData { loops, groups, .. } = out.to_mut();
+        for (made, was) in made.iter().zip(&was) {
+            crate::shapes::numbers::made_again(groups, made, was);
+        }
         let at = loops.iter().position(|l| l.grp == Some(g.id));
         loops.retain(|l| l.grp != Some(g.id));
         let at = at.unwrap_or(loops.len()).min(loops.len());

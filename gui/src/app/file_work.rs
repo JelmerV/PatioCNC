@@ -54,6 +54,11 @@ pub struct FileWork {
 }
 
 impl FileWork {
+    #[cfg(any(target_os = "macos", test))]
+    pub(crate) fn idle(&self) -> bool {
+        self.running.is_empty() && self.waiting.is_empty()
+    }
+
     pub fn new() -> Self {
         FileWork {
             inline: true,

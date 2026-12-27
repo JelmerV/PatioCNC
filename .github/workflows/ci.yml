@@ -381,6 +381,11 @@ jobs:
         run: |
           cargo test --locked --workspace --lib --bins backup::tests 2>&1 | tee target/smoke-backup.log
           "$PYTHON" .github/ci/expect-tests.py target/smoke-backup.log
+      - name: Mac navigation, setup and document lifecycle
+        if: matrix.os == 'macos-15'
+        run: |
+          cargo test --locked -p patiocnc-gui -- navigation:: finder:: shortcuts:: setup:: tour:: app::file_work:: 2>&1 | tee target/smoke-mac.log
+          python3 .github/ci/expect-tests.py target/smoke-mac.log --min 15
       - name: Build and verify the universal Mac disk image
         if: matrix.os == 'macos-15'
         run: |

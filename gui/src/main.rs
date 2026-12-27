@@ -35,6 +35,8 @@ mod dynin;
 mod editpoints;
 mod exportui;
 mod fields;
+#[cfg(any(target_os = "macos", test))]
+mod finder;
 mod fitjoints;
 mod frame;
 #[cfg(test)]
@@ -190,6 +192,8 @@ fn main() -> eframe::Result<()> {
         },
         ..Default::default()
     };
+    #[cfg(target_os = "macos")]
+    finder::install();
     eframe::run_native(
         "PatioCNC",
         opts,
@@ -241,6 +245,9 @@ fn main() -> eframe::Result<()> {
                     ),
                 );
             }
+            #[cfg(target_os = "macos")]
+            finder::attach(&app.ctx, later);
+            #[cfg(not(target_os = "macos"))]
             if let Some(path) = later {
                 app.open_argument(&path);
             }
@@ -407,6 +414,9 @@ impl App {
                 .filter(|f| !f.path().as_os_str().is_empty())
                 .map(|f| f.path().display().to_string())
         });
+        #[cfg(target_os = "macos")]
+        finder::dispatch(self, dropped);
+        #[cfg(not(target_os = "macos"))]
         if let Some(p) = dropped {
             if !self.dispatch_import(&p) {
                 self.request(app::Action::Open(p));

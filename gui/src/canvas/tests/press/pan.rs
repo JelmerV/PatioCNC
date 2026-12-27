@@ -157,6 +157,44 @@ fn a_pan_presses_nothing_in_a_tool_window() {
     }
 }
 
+/// The Space of a pan is not in the typed value: not when it comes up after the mouse button, nor right after the first digit. And no
+/// value of an earlier point comes back.
+#[test]
+fn a_pan_leaves_no_space_in_a_typed_value() {
+    let vals = |w: &Window| w.app.canvas.dyn_in.as_ref().map(|d| d.vals[0].clone());
+    let typed = || [space(true, true), Event::Text(" ".into())].to_vec();
+    for rest in [false, true] {
+        let mut w = Window::line(Mode::Line);
+        let a = w.on_screen([60.0, 55.0]);
+        w.frame(vec![Event::PointerMoved(a)]);
+        // an earlier value, given up
+        w.type_in("77");
+        w.key(Key::Escape, Modifiers::NONE);
+        assert_eq!(vals(&w), None);
+        w.t += 1.0;
+        w.type_in("4");
+        if rest {
+            w.rest();
+        }
+        w.frame(vec![space(true, false), Event::Text(" ".into())]);
+        w.frame(typed());
+        w.frame(vec![Window::button(a, true)]);
+        w.frame([vec![Event::PointerMoved(a + BY)], typed()].concat());
+        w.frame([vec![Window::button(a + BY, false)], typed()].concat());
+        for _ in 0..4 {
+            w.frame(typed());
+        }
+        w.type_in("0");
+        w.frame(vec![space(false, false)]);
+        w.rest();
+        assert_eq!(vals(&w).as_deref(), Some("40"), "at rest {rest}");
+        // the next Space is typed again
+        w.frame(vec![space(true, false), Event::Text(" ".into())]);
+        w.frame(vec![space(false, false)]);
+        assert_eq!(vals(&w).as_deref(), Some("40 "));
+    }
+}
+
 #[test]
 fn a_mixed_fraction_outlasts_a_pan() {
     let mut w = Window::line(Mode::Line);

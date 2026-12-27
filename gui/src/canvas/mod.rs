@@ -433,10 +433,8 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         let by = |b| resp.dragged_by(b) || resp.drag_stopped_by(b);
         d.focus |= nav.captured || by(PointerButton::Middle) || by(PointerButton::Secondary);
         // the Space of the pan went into the value before the button came down
-        let before = &mut app.canvas.dyn_before_space;
-        if !ctx.input(|i| i.key_down(Key::Space)) {
-            before.clone_from(&d.vals);
-        } else if nav.captured && before.len() == d.vals.len() {
+        let before = &app.canvas.dyn_before_space;
+        if nav.captured && before.len() == d.vals.len() {
             d.vals.clone_from(before);
         }
     }
@@ -447,6 +445,13 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     } else {
         app.canvas_interact(&ctx, &resp, &frame)
     };
+    match &app.canvas.dyn_in {
+        None => app.canvas.dyn_before_space.clear(),
+        Some(d) if !ctx.input(|i| i.key_down(Key::Space)) => {
+            app.canvas.dyn_before_space.clone_from(&d.vals)
+        }
+        Some(_) => {}
+    }
 
     // ---------------------------------------------------------------- render prep + pure paint
     sync_textures(&ctx, &app.doc, &mut app.canvas);

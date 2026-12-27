@@ -73,6 +73,11 @@ fn space_pan(view: Id) -> Id {
     view.with("space pan")
 }
 
+/// Whether the Space that is held has moved a view.
+fn space_spent() -> Id {
+    Id::unique("space spent on a pan")
+}
+
 fn button_pan(view: Id) -> Id {
     view.with("button pan")
 }
@@ -109,7 +114,7 @@ fn hold_space(ctx: &Context, view: Id) {
         }
         if mouse {
             // the pan has the keyboard, as any press on the drawing
-            if let Some(id) = was.filter(|_| over) {
+            if let Some(id) = focus.filter(|_| over) {
                 ctx.memory_mut(|m| m.surrender_focus(id));
             }
         } else if let Some(id) = was.or(focus.filter(|_| first && over)) {
@@ -131,6 +136,18 @@ fn hold_space(ctx: &Context, view: Id) {
 /// Before anything of the frame is drawn or reads the keys: Space over a view is for its pan first, and Esc during a pan ends that only.
 fn own_keys(ctx: &Context) {
     let Some(view) = view(ctx) else { return };
+    // the Space of a pan types nothing, also when it comes up after the mouse button
+    if !ctx.input(|i| i.key_down(Key::Space)) {
+        ctx.data_mut(|d| d.remove::<bool>(space_spent()));
+    } else if ctx.data(|d| d.get_temp(space_spent())) == Some(true) {
+        ctx.input_mut(|i| {
+            i.events.retain(|e| match e {
+                Event::Text(t) => t != " ",
+                Event::Key { key, pressed, .. } => *key != Key::Space || !pressed,
+                _ => true,
+            })
+        });
+    }
     if !ctx.text_edit_focused() {
         hold_space(ctx, view);
     }
@@ -211,6 +228,9 @@ pub fn read(resp: &Response, mode: Mode, can_start: bool) -> Motion {
         {
             (pan, zoom) = scroll(mode, source, delta, pinch);
         }
+    }
+    if captured && space {
+        ctx.data_mut(|d| d.insert_temp(space_spent(), true));
     }
     if captured && !stopped {
         ctx.set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -417,6 +437,13 @@ mod tests {
         assert_eq!(frame(vec![mouse(false)], false), (false, true));
         assert_eq!(frame(vec![space(true)], false), (false, false));
         assert_eq!(frame(vec![space(false)], false), (false, false));
+        // Space went down beside the view: egui clicked, and the drag in the view is a pan all the same
+        frame(vec![Event::PointerMoved(egui::pos2(500., 500.))], true);
+        assert_eq!(frame(vec![space(true)], false), (true, false));
+        frame(vec![Event::PointerMoved(pos)], false);
+        assert_eq!(frame(vec![mouse(true)], false), (false, true));
+        frame(vec![mouse(false)], false);
+        frame(vec![space(false)], false);
         // without a drag it is a click, once
         frame(vec![], true);
         assert_eq!(frame(vec![space(true)], false), (false, false));

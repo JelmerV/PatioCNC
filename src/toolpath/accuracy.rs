@@ -90,8 +90,8 @@ pub(super) fn curve_note(data: &ProjectData) -> Option<super::note::Note> {
     (!over.is_empty()).then(|| {
         super::note::Note::warning(crate::i18n::tr_nf(
             over.len() as u64,
-            "⚠ {n} curved shape is only known within {ce} mm, more than the job accuracy leaves for the drawing ({share} mm).",
-            "⚠ {n} curved shapes are only known within {ce} mm, more than the job accuracy leaves for the drawing ({share} mm).",
+            "⚠ {n} curved shape can be off by {ce} mm, more than the job accuracy allows it ({share} mm). Set a coarser accuracy if that is good enough.",
+            "⚠ {n} curved shapes can be off by {ce} mm, more than the job accuracy allows them ({share} mm). Set a coarser accuracy if that is good enough.",
             &[("ce", &super::to_fixed(worst, 4)), ("share", &super::to_fixed(budget.source(), 4))],
         ))
         .code(super::note::NoteCode::CurveAccuracy)

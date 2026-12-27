@@ -1,6 +1,6 @@
-//! The section of the operation inspector each setting sits in (workspace plan U3b, `docs/plans/workspace-layout.md`, "Operation
-//! settings"). Every kind uses the same sections in the same order and leaves out what it does not have; [`section`] is the one place
-//! that says where a setting goes, beside [`super::group`] (which says whether it is advanced: *Advanced* is a filter, not a section).
+//! The section of the operation inspector each setting sits in. Every kind uses the same sections in the same order and leaves out
+//! what it does not have; [`section`] is the one place that says where a setting goes, beside [`super::group`] (which says whether
+//! it is advanced: *Advanced* is a filter, not a section).
 use super::{Card, Setting};
 use crate::i18n::{n_, tr};
 
@@ -67,9 +67,8 @@ impl Section {
 /// The section a setting sits in, whatever the kind (a kind that lacks the setting does not show it: [`super::shows`]). A field within
 /// a row sits where its row does ([`Setting::row`]).
 ///
-/// This is the plan's recommended table (`docs/plans/workspace-layout.md`, "Operation settings"; its "Rough…, Finish…" are the relief
-/// steps' rows, which also hold a photo V-carve's line spacing and direction). The one row it does not name, the bore's helix angle
-/// (`BoreAngle`), is how the cutter moves down the hole, so *Path*, not *Entry* (where the helical entry of other kinds is). `Preset`
+/// The rows of a relief's roughing and finishing steps also hold a photo V-carve's line spacing and direction. The bore's helix angle
+/// (`BoreAngle`) is how the cutter moves down the hole, so *Path*, not *Entry* (where the helical entry of other kinds is). `Preset`
 /// is in the [`Section::Header`].
 pub const fn section(s: Setting) -> Section {
     use Section as X;
@@ -221,7 +220,7 @@ mod tests {
     fn the_plan_assignment() {
         use Section as X;
         use Setting as S;
-        // every setting the plan's table names (docs/plans/workspace-layout.md, "Operation settings"), and the header's preset
+        // where every setting goes, and the header's preset
         let table: [(X, &[S]); 7] = [
             (X::Header, &[S::Preset]),
             (X::Shapes, &[S::Shapes, S::Layers, S::Piece, S::PieceStock]),

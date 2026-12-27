@@ -1,6 +1,6 @@
 //! How the window looked for each project, so reopening a design puts it back: the view's position and zoom, the step, the 2D + 3D split of
 //! `Operations` and its orientation, which operation cards were folded, what was shown (toolpaths, rapids, rulers...), the folded side-panel sections and the
-//! tab of `Export`'s panel. It is the user's own arrangement, so it is kept in the settings folder (`workspaces.json`, keyed by the project's
+//! tab of the Job summary. It is the user's own arrangement, so it is kept in the settings folder (`workspaces.json`, keyed by the project's
 //! path), never in the project file that is shared with others. The 40 projects used last are kept.
 use crate::ids::OperationId;
 use serde::{Deserialize, Serialize};
@@ -55,7 +55,7 @@ pub struct Workspace {
     pub shown: Shown,
     /// The folded sections of the side panels.
     pub sidebar_collapsed: Vec<String>,
-    /// The tab of `Export`'s panel: "export", "gcode" or "notes".
+    /// The tab of the Job summary: "export", "gcode" or "notes".
     pub export_tab: String,
 }
 

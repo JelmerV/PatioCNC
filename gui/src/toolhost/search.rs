@@ -1,5 +1,5 @@
 //! The search of a tool that finds a better plan the longer it looks (`patiocnc_core::tools::PlanSearch`; Nest). It runs round by
-//! round on a worker thread while the tool's window is open: each better plan becomes the plan the window shows and Apply
+//! round on a worker thread while the tool is open: each better plan becomes the plan the tool shows and Apply
 //! commits. Another value or another selection starts it again; Stop holds it between two rounds and Continue goes on. It ends by
 //! itself when it finds little more; Continue then goes on until Stop. After Apply it rests until something changes, as the parts
 //! lie where it put them.
@@ -14,7 +14,7 @@ use std::sync::atomic::Ordering;
 /// What one round gives back.
 pub(super) type Round = (PlanSearch, Option<ToolPlan>);
 
-/// The search for the inputs in the window.
+/// The search for one set of inputs.
 pub(super) struct Running {
     key: PlanKey,
     step: Step,
@@ -90,7 +90,7 @@ impl Running {
         matches!(self.step, Step::Done(_))
     }
 
-    /// What the window says about it.
+    /// What the panel says about it.
     fn line(&self, found: bool) -> String {
         let state = match &self.step {
             Step::Applied => tr("Applied. Change a value or the selection to go again."),
@@ -131,7 +131,7 @@ impl ToolHost {
     }
 
     /// Why Apply has nothing to write now, while a search is on.
-    pub(super) fn search_why(&self) -> Option<&'static str> {
+    pub(crate) fn search_why(&self) -> Option<&'static str> {
         match &self.search {
             Some(s) if s.is_applied() => {
                 Some(tr("It was applied: change a value or the selection first"))
@@ -153,7 +153,7 @@ impl ToolHost {
 }
 
 impl App {
-    /// Keeps the search of tool `t` going for the values and the selection in the window: starts it, takes what a round found
+    /// Keeps the search of tool `t` going for the values and the selection as they are: starts it, takes what a round found
     /// and starts the next one. Never waits. Without a search (a tool with one answer) it does nothing.
     pub(super) fn follow_search(&mut self, t: &'static dyn ShapeTool, ready: bool) {
         if !ready {
@@ -211,8 +211,8 @@ impl App {
         }
     }
 
-    /// The plan the window of tool `t` shows and its Apply commits: with a search the best one it found for the values in the
-    /// window, else the tool's one answer.
+    /// The plan tool `t` shows and its Apply commits: with a search the best one it found for the values in the
+    /// form, else the tool's one answer.
     pub(super) fn shown_plan(&mut self, t: &'static dyn ShapeTool) -> Option<ToolPlan> {
         match &self.tools.host.search {
             Some(s) if s.is_applied() => None,
@@ -234,7 +234,7 @@ impl App {
     }
 }
 
-/// The search's line in the window, with Stop or Continue.
+/// The search's line under the form, with Stop or Continue.
 pub(super) fn line(ui: &mut egui::Ui, host: &mut ToolHost) {
     let Some(run) = &host.search else {
         return;

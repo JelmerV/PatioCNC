@@ -432,7 +432,7 @@ impl App {
             }
             if r.clicked() {
                 if open {
-                    self.close_tool_windows();
+                    self.toggle_tool_window(win);
                 } else {
                     self.run_action(ui.ctx(), id);
                 }

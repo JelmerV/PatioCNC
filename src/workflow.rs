@@ -1,5 +1,5 @@
-//! The three steps of a job, `Design` → `Operations` → `Export`, and what each step has: which side panels, whether toolpaths
-//! are generated, and which step an action belongs to. The GUI asks these; nothing here knows about the interface.
+//! The three steps of a job, `Design` → `Operations` → `Export` (shown as *Preview*), and what each step has: which side panels,
+//! whether toolpaths are generated, and which step an action belongs to. The GUI asks these; nothing here knows about the interface.
 
 /// One step of the workflow, shown as the centred tabs of the header bar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
@@ -9,7 +9,7 @@ pub enum Step {
     Design,
     /// Operations, tabs, start points and clamps on the drawing.
     Operations,
-    /// The 3D simulation, checks and the G-code.
+    /// *Preview*: the 3D simulation, what the job will do and its G-code. The key it is saved under is from when it was called Export.
     Export,
 }
 
@@ -38,7 +38,7 @@ impl Step {
         match self {
             Step::Design => crate::i18n::n_("Design"),
             Step::Operations => crate::i18n::n_("Operations"),
-            Step::Export => crate::i18n::n_("Export"),
+            Step::Export => crate::i18n::n_("Preview"),
         }
     }
 }
@@ -72,9 +72,16 @@ pub fn generates(step: Step) -> bool {
 /// The side panels `step` has: (left, right). The user's toggles can hide one of these, never show another.
 pub fn panels(step: Step) -> (bool, bool) {
     match step {
-        Step::Design | Step::Operations => (true, true),
-        Step::Export => (false, true),
+        Step::Design | Step::Operations | Step::Export => (true, true),
     }
+}
+
+/// Why the selected shapes are not deleted in `step` while its left panel lists the operations (`operations`): in *Preview* that list
+/// only shows the job, and what is selected in the drawing is not on screen.
+pub fn delete_why(step: Step, operations: bool) -> crate::why::Reason {
+    (step == Step::Export && operations).then(|| {
+        crate::i18n::n_("Preview only shows the operations: delete in Design or Operations")
+    })
 }
 
 /// What a press on the canvas may start in a step: the canvas asks before it starts a drag or a mode.
@@ -170,7 +177,25 @@ mod tests {
     fn each_step_has_its_panels() {
         assert_eq!(panels(Step::Design), (true, true));
         assert_eq!(panels(Step::Operations), (true, true));
-        assert_eq!(panels(Step::Export), (false, true));
+        assert_eq!(panels(Step::Export), (true, true));
+    }
+
+    #[test]
+    fn preview_keeps_its_saved_key() {
+        assert_eq!(
+            (Step::Export.as_str(), Step::Export.label()),
+            ("export", "Preview")
+        );
+    }
+
+    #[test]
+    fn delete_waits_for_a_step_that_shows_what_goes() {
+        assert!(delete_why(Step::Export, true).is_some());
+        assert_eq!(delete_why(Step::Export, false), None);
+        for operations in [true, false] {
+            assert_eq!(delete_why(Step::Design, operations), None);
+            assert_eq!(delete_why(Step::Operations, operations), None);
+        }
     }
 
     #[test]

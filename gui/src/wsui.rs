@@ -1,6 +1,6 @@
 //! Reopening a project puts the window back as it was for that project (`patiocnc_core::workspace`): the view's position and zoom, the
 //! step, the split of `Operations` and its orientation, the folded operation cards, what is shown, the folded side-panel sections and
-//! the tab of `Export`'s panel. The
+//! the tab of the Job summary. The
 //! arrangement is noted while the project is open (written at most every two seconds, and at once before another project opens or the
 //! window closes) and applied when the project is opened again.
 use crate::app::{App, ExportTab, Step};

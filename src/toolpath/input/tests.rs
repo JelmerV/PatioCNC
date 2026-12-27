@@ -233,7 +233,7 @@ fn a_source_known_less_well_than_its_share_is_warned_about() {
     assert_eq!(w.len(), 1);
     assert!(
         w[0].text
-            .starts_with("⚠ 1 curved shape is only known within 0.008 mm")
+            .starts_with("⚠ 1 curved shape can be off by 0.008 mm")
             && w[0].text.contains("(0.005 mm)"),
         "{}",
         w[0].text

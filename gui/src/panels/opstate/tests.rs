@@ -11,11 +11,11 @@ fn every_state_has_a_sign_and_a_word_and_up_to_date_a_quiet_tick() {
     let s = |f: fn(&mut OpSignals)| {
         let mut x = OpSignals::default();
         f(&mut x);
-        of_state(x.state(), false)
+        of_state(x.state())
     };
-    let cases: [(Badge, Sign, &str); 6] = [
+    let cases: [(Badge, Sign, &str); 8] = [
         (s(|x| x.stale = true), Sign::Updating, "Updating…"),
-        (s(|x| x.refused = true), Sign::Error, "Error 1"),
+        (s(|x| x.refused = true), Sign::Error, "Error"),
         (s(|x| x.errors = 2), Sign::Error, "Error 2"),
         (s(|x| x.warnings = 3), Sign::Warning, "Warning 3"),
         (
@@ -23,6 +23,8 @@ fn every_state_has_a_sign_and_a_word_and_up_to_date_a_quiet_tick() {
             Sign::Nothing,
             "Nothing to cut · No shapes",
         ),
+        (s(|x| x.unmade = true), Sign::Nothing, "Not made"),
+        (s(|x| x.unchecked = true), Sign::Warning, "Not checked"),
         (s(|_| {}), Sign::Done, ""),
     ];
     for (b, sign, word) in cases {
@@ -35,36 +37,33 @@ fn every_state_has_a_sign_and_a_word_and_up_to_date_a_quiet_tick() {
         warnings: 2,
         ..Default::default()
     };
-    assert_eq!(of_state(x.state(), false).sign, Sign::Updating);
+    assert_eq!(of_state(x.state()).sign, Sign::Updating);
     x.stale = false;
-    assert_eq!(of_state(x.state(), false).word, "Warning 2");
+    assert_eq!(of_state(x.state()).word, "Warning 2");
     assert_eq!(
-        of_state(
-            OpState::NothingToCut {
-                reason: Nothing::AllSkipped
-            },
-            false
-        )
+        of_state(OpState::NothingToCut {
+            reason: Nothing::AllSkipped
+        })
         .word,
         "Nothing to cut · Every shape is skipped"
     );
     // the Updating tip assumes no settings change: it also stands for the first toolpath and for warnings still on their way
-    assert!(!of_state(OpState::Updating, false).tip.contains("settings"));
+    assert!(!of_state(OpState::Updating).tip.contains("settings"));
 }
 
 #[test]
-fn a_failed_job_is_an_error_without_a_count_and_a_blocking_finding_counts() {
-    // the failure names no operation yet: no count, and the tip speaks of the whole job and the status bar
-    let failed = of_state(OpState::Error { count: 1 }, true);
-    assert_eq!((failed.sign, failed.word.as_str()), (Sign::Error, "Error"));
-    assert!(
-        failed.tip.contains("whole job") && failed.tip.contains("status bar"),
-        "{}",
-        failed.tip
-    );
+fn a_refusal_has_no_count_and_a_blocking_finding_has() {
+    // it is this operation's, and the status bar has the reason
+    let refused = of_state(OpState::Refused);
+    let other = of_state(OpState::NotMade);
+    assert_eq!(refused.word, "Error");
+    assert!(refused.tip.contains("this operation") && !other.tip.contains("this operation"));
+    for b in [&refused, &other] {
+        assert!(b.tip.contains("status bar"), "{}", b.tip);
+    }
     // a finding that is an error (a collision with a clamp) is counted, and the tip says what it is without claiming it stops
     // the export (the export dialog only asks)
-    let found = of_state(OpState::Error { count: 2 }, false);
+    let found = of_state(OpState::Error { count: 2 });
     assert_eq!(found.word, "Error 2");
     assert!(
         found.tip.starts_with("2 errors") && found.tip.contains("clamp"),
@@ -72,7 +71,7 @@ fn a_failed_job_is_an_error_without_a_count_and_a_blocking_finding_counts() {
         found.tip
     );
     assert!(!found.tip.contains("export"), "{}", found.tip);
-    assert!(of_state(OpState::Error { count: 1 }, false)
+    assert!(of_state(OpState::Error { count: 1 })
         .tip
         .starts_with("1 error about"));
 }
@@ -122,6 +121,7 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
     a.tp.state.checks.push(
         0,
         Finding {
+            remedy: None,
             kind: Kind::TooDeep,
             op: Some(0),
             mv: None,
@@ -145,9 +145,12 @@ fn the_states_follow_the_toolpath_and_are_worked_out_once_per_version() {
     assert_eq!(*a.op_states(), [OpState::Warning { count: 1 }]);
     // making the toolpath failed: no toolpath, an error rather than out of date
     a.tp.state.output = None;
-    a.tp.state.gen_error = Some("no".into());
-    assert_eq!(*a.op_states(), [OpState::Error { count: 1 }]);
-    assert!(a.job_failed(), "the header says Error without a count");
+    a.tp.state.gen_error = Some(patiocnc_core::toolpath::Note::error(
+        patiocnc_core::toolpath::NoteCode::Internal,
+        "no",
+    ));
+    assert!(a.job_failed());
+    assert_eq!(*a.op_states(), [OpState::NotMade], "it names no operation");
 }
 
 #[test]
@@ -173,6 +176,7 @@ fn a_warning_about_a_plug_piece_counts_on_its_operation() {
     a.tp.state.checks.push(
         1,
         Finding {
+            remedy: None,
             kind: Kind::TooDeep,
             op: Some(0),
             mv: None,
@@ -189,6 +193,7 @@ fn a_warning_about_a_plug_piece_counts_on_its_operation() {
 fn a_collision_with_a_clamp_is_an_error_as_in_the_warnings_list() {
     let mut a = settled();
     let finding = |kind| Finding {
+        remedy: None,
         kind,
         op: Some(0),
         mv: None,
@@ -202,8 +207,28 @@ fn a_collision_with_a_clamp_is_an_error_as_in_the_warnings_list() {
     assert_eq!(*a.op_states(), [OpState::Error { count: 1 }]);
 }
 
+/// A generation that fails for one operation marks that one: the others only have no toolpath.
 #[test]
-fn a_check_worker_that_dies_does_not_keep_the_operation_updating() {
+fn a_failed_generation_marks_the_operation_it_names() {
+    let mut a = App::new(None);
+    a.open(&format!(
+        "{}/../tests/data/two_ops_toolchange.project.json",
+        env!("CARGO_MANIFEST_DIR")
+    ));
+    let tool = a.doc.data().ops[1].p.tool.clone();
+    a.edit(None, |d| {
+        let cutter = d.tools.iter_mut().find(|t| t.id == tool);
+        cutter.unwrap().feed = 0.;
+    });
+    a.regenerate();
+    let why = a.tp.state.gen_error.clone().expect("it is refused");
+    assert_eq!(why.context().operation, Some(a.doc.data().ops[1].id));
+    assert!(why.starts_with("Operation 2: "), "{why}");
+    assert_eq!(*a.op_states(), [OpState::NotMade, OpState::Refused]);
+}
+
+#[test]
+fn a_check_worker_that_dies_leaves_no_operation_up_to_date_or_updating() {
     let mut a = settled();
     a.edit(None, |d| d.ops[0].p.depth += 0.5);
     a.after_doc_edit();
@@ -214,17 +239,14 @@ fn a_check_worker_that_dies_does_not_keep_the_operation_updating() {
     );
     assert_eq!(*a.op_states(), [OpState::Updating]);
     a.tp.jobs.checks_job = Some(crate::jobs::Job::lost());
-    let _ = a.poll_checks();
-    assert!(a.tp.jobs.checks_job.is_none());
-    assert_ne!(
-        a.tp.state.checks_ver, a.tp.state.out_ver,
-        "no warnings came"
-    );
-    assert_eq!(
-        *a.op_states(),
-        [OpState::UpToDate],
-        "nothing more is coming"
-    );
+    assert!(!a.poll_checks(), "nothing more is coming");
+    assert!(a.tp.jobs.checks_job.is_none() && a.tp.checks_failed());
+    assert_eq!(*a.op_states(), [OpState::NotChecked]);
+    // the next change is checked again
+    a.edit(None, |d| d.ops[0].p.depth += 0.5);
+    a.regenerate();
+    a.finish_checks();
+    assert_eq!(*a.op_states(), [OpState::UpToDate]);
 }
 
 #[test]

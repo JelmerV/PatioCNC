@@ -38,7 +38,7 @@ fn shape_name(s: &str) -> &str {
         .map_or(s, |(_, n)| tr(n))
 }
 
-fn zero_name(zero: XyZero) -> &'static str {
+pub(crate) fn zero_name(zero: XyZero) -> &'static str {
     match zero {
         XyZero::LowerRight => tr("lower-right corner"),
         XyZero::UpperLeft => tr("upper-left corner"),
@@ -164,7 +164,7 @@ pub fn html(
     info: &SheetInfo,
     project_name: &str,
 ) -> String {
-    let expanded = crate::expand::cutting(data);
+    let (whole, expanded) = (data, crate::expand::cutting(data));
     let data = expanded.as_ref();
     let main = &parts[0].out;
     let n = data.ops.len();
@@ -418,13 +418,11 @@ ul.check{list-style:none;margin:0;padding:0}ul.check li{padding:3px 0 3px 26px;p
     }
     h += &format!("<li>{}</li></ul>", esc(tr("Dust collection, eye and ear protection are on. A hand on the stop button for the first minute.")));
 
-    // warnings
-    let warns: Vec<String> = main
-        .notes
+    // warnings: the same as the window and the command line say
+    let names = crate::unit_text::tool_names(&whole.tools);
+    let warns: Vec<String> = crate::checks::job::warnings(whole, parts)
         .iter()
-        .chain(parts[1..].iter().flat_map(|p| p.out.notes.iter()))
-        .filter(|n| n.starts_with('\u{26a0}'))
-        .map(|n| n.trim_start_matches('\u{26a0}').trim().to_string())
+        .map(|(part, f)| crate::checks::job::sentence(parts, *part, f, units, &names))
         .collect();
     if !warns.is_empty() {
         h += &format!("<h2>{}</h2><ul>", esc(tr("Warnings")));

@@ -79,7 +79,7 @@ fn a_fitted_import_opens_edit_joints_again_in_its_group() {
     a.run_action(&eframe::egui::Context::default(), ActionId::FitJoints);
     let ctx = eframe::egui::Context::default();
     let _ = crate::headless::run_pass(&ctx, Default::default(), |ctx| {
-        crate::toolhost::dialog(ctx, &mut a);
+        crate::toolhost::follow(ctx, &mut a);
     });
     assert!(a.tools.host.editing_at().is_some());
     let now = a

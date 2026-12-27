@@ -54,6 +54,7 @@ fn finding_codes_are_pinned() {
         (Kind::TooSmall, "check.too-small"),
         (Kind::Overcut, "check.overcut"),
         (Kind::Setting, "check.setting"),
+        (Kind::SafeHeight, "check.setting"),
         (Kind::CutLoose, "check.cut-loose"),
         (Kind::ChamferOrder, "check.chamfer-order"),
         (Kind::ChamferReach, "check.chamfer-reach"),
@@ -68,6 +69,14 @@ fn finding_codes_are_pinned() {
         (Kind::OpenContour, "check.open-contour"),
         (Kind::EmptyOperation, "check.empty-operation"),
         (Kind::AllSkipped, "check.all-skipped"),
+        (Kind::DeeperThanStock, "check.deeper-than-stock"),
+        (Kind::ToolLoad, "check.tool-load"),
+        (Kind::ToolNotUsed, "check.tool-not-used"),
+        (Kind::TabsLeftOut, "check.tabs-left-out"),
+        (Kind::NotCut, "check.not-cut"),
+        (Kind::NotAsDrawn, "check.not-as-drawn"),
+        (Kind::ToolNumbers, "check.tool-numbers"),
+        (Kind::Post, "check.post"),
     ] {
         assert_eq!(finding_code(kind), code);
     }
@@ -115,6 +124,7 @@ fn findings_have_the_level_the_app_signs_them_with() {
         (Kind::Holder, "error"),
     ] {
         let f = Finding {
+            remedy: None,
             kind,
             op: None,
             mv: None,
@@ -166,6 +176,45 @@ fn setup_names_every_operation_without_a_tool() {
         .collect();
     let no_tool = |op| ("operation.no-tool".to_string(), Some(op), "error");
     assert_eq!(got, [no_tool(1), no_tool(2)]);
+}
+
+/// Checks that stop with an error are an error in the report, with what nobody looked at: a script must not take the job for a good one.
+#[test]
+fn a_fault_in_the_checks_is_an_error_in_the_report() {
+    let mut project = blank_project();
+    project.data = crate::checks::job::tests::job();
+    let file = std::env::temp_dir().join(format!("patio-inspect-{}.json", std::process::id()));
+    std::fs::write(&file, crate::save_project(&project).unwrap()).unwrap();
+    let req = Request {
+        command: Command::Validate,
+        file: file.to_str().unwrap(),
+        machine: None,
+        units: Units::Metric,
+    };
+    let unchecked = |of: Option<Of>| {
+        crate::checks::job::FAULT.set(of);
+        let report = run(&req);
+        crate::checks::job::FAULT.set(None);
+        let programs = report.programs.as_ref().expect("the programs are made");
+        let pieces: Vec<_> = programs.iter().map(|p| p.piece).collect();
+        let said = report.problems.iter();
+        let said = said.filter(|p| p.code() == "check.unchecked");
+        let said: Vec<_> = said.map(|p| (p.stage, p.piece, p.level())).collect();
+        (said, pieces, report.exit_code())
+    };
+    let (said, pieces, _) = unchecked(None);
+    assert_eq!(said, []);
+    assert!(pieces.len() > 1 && pieces[1].is_some(), "{pieces:?}");
+    let (said, _, code) = unchecked(Some(Of::Drawing));
+    assert_eq!(said, [(Stage::Drawing, None, "error")]);
+    assert_eq!(code, 3);
+    let (said, _, code) = unchecked(Some(Of::Programs));
+    let each: Vec<_> = pieces
+        .iter()
+        .map(|p| (Stage::Toolpath, *p, "error"))
+        .collect();
+    assert_eq!((said, code), (each, 3));
+    std::fs::remove_file(&file).unwrap();
 }
 
 #[test]

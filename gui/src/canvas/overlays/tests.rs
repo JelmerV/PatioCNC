@@ -266,3 +266,38 @@ fn flute_patterns_show_until_their_toolpath_does() {
     a.canvas.overlays.flute = false;
     assert!(!painted(&mut a).contains(&"flute_paths"));
 }
+
+/// The lines of a plug piece stand where its operation has them, also when that has another place in the list than when the
+/// toolpath was made.
+#[test]
+fn a_piece_is_drawn_where_its_own_operation_puts_it() {
+    let mut a = app();
+    a.edit(None, |d| {
+        let mut tool = patiocnc_core::setup::starter_tools(Default::default());
+        d.tools.append(&mut tool);
+        d.loops.clear();
+        for x in [40., 120.] {
+            d.loops.push(shapes::new_circle([x, 60.], 15., None));
+            patiocnc_core::ids::normalize(d);
+            let shape = d.loops.last().unwrap().id;
+            shapes::add_inlay(d, &[shape].into_iter().collect());
+            let n = d.ops.len();
+            let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
+            let mut piece = patiocnc_core::pieces::default_piece(&d.stock);
+            (piece.x, piece.y) = (x * 10., 500.);
+            shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+        }
+    });
+    a.regenerate();
+    assert_eq!(a.tp.state.pieces.len(), 2, "{:?}", a.tp.state.gen_error);
+    a.ui.step = crate::app::Step::Operations;
+    let at = |a: &App| -> Vec<_> { toolpath::piece_places(a).map(|p| p.map(|c| c.0)).collect() };
+    assert_eq!(at(&a), [Some([400., 500.]), Some([1200., 500.])]);
+    a.edit(None, |d| d.ops.swap(1, 3));
+    assert!(a.gen_stale());
+    assert_eq!(at(&a), [Some([400., 500.]), Some([1200., 500.])]);
+    a.edit(None, |d| {
+        d.ops.remove(1);
+    });
+    assert_eq!(at(&a), [Some([400., 500.]), None]);
+}

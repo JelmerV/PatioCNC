@@ -37,7 +37,6 @@ pub fn row_kind_icon(k: patiocnc_core::objects::RowKind) -> Icon {
 
 #[derive(Clone, Copy)]
 pub enum Icon {
-    Solo,
     Pen,
     Relief,
     Point,
@@ -122,10 +121,6 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             };
             ring(-4.0);
             ring(4.0);
-        }
-        Icon::Solo => {
-            painter.circle_stroke(c, 8.0 * s, st);
-            painter.circle_filled(c, 3.0 * s, fg);
         }
         Icon::Select => closed(vec![
             p(-6.0, -9.0),

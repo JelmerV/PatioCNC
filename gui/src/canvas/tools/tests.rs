@@ -375,7 +375,7 @@ fn esc_clears_the_measurement_before_the_selection_and_then_the_tool() {
     assert_eq!(r.app.canvas.mode, Mode::Select);
 }
 
-/// Esc closes whichever tool window is open first, through the registry: the tool host's and every one of `WINDOWS`
+/// Esc ends whichever tool is open first, through the registry: the tool host's and every one of `WINDOWS`
 /// (Surface and Relief from shapes included); the selection stays for the next press.
 #[test]
 fn esc_closes_any_tool_window_before_the_selection() {

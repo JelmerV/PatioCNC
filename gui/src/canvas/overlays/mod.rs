@@ -293,7 +293,7 @@ pub(crate) const CHECKS: Overlay = Overlay {
     paint: checks::paint,
 };
 
-/// The joints of the selected fitted set, or of the shapes the Fit joints window is fitting: coloured by kind, dimmed when
+/// The joints of the selected fitted set, or of the shapes the Fit joints tool is fitting: coloured by kind, dimmed when
 /// left as drawn, red with a sign when they cannot be fitted; hovering one tells its measure and what it joins.
 pub(crate) const JOINTS: Overlay = Overlay {
     id: "joints",

@@ -4,7 +4,7 @@ Behaviour that cost time on earlier projects. The program changes: if one of the
 
 | What you see | Why, and what helps |
 |---|---|
-| The 3D preview shows an uncut board | Generation was refused. Read the message in the Export step. A V-carve beyond the travel of the machine is one cause, and a project without a machine gets the machine of the person who opens it, 300 × 200 mm by default. |
+| The 3D preview shows an uncut board | Generation was refused. Read the message in Preview. A V-carve beyond the travel of the machine is one cause, and a project without a machine gets the machine of the person who opens it, 300 × 200 mm by default. |
 | The machine inside a project is ignored | It has no `id`. With an `id` the app adds it to that person's own list of machines. For a project to share, leave the machine out and state the travel it needs. |
 | An island stands where two shapes cross | Outlines in one Pocket count as even and odd: where two overlap, the material stays. Merge them, or put them in two operations. |
 | A groove in the floor of a recess takes long | A Pocket starts at the top of the stock, so its first passes run through air. Use a wider cutter or fewer, deeper passes, or build the part from two layers. |

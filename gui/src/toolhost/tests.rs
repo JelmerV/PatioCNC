@@ -1,5 +1,5 @@
 //! The registered tools in the app (Ext 3, E1/E2): the action list reads the registry, the host's preview is the applied
-//! result, Apply never writes a stale plan, and the window keeps its values.
+//! result, Apply never writes a stale plan, and the tool keeps its values.
 use super::*;
 
 mod groups;
@@ -12,7 +12,7 @@ use patiocnc_core::settings::FieldValue;
 use patiocnc_core::shapes;
 use patiocnc_core::tools::offset;
 
-/// A rectangle 20 × 10 and a circle r = 4, both selected, and the Offset window open.
+/// A rectangle 20 × 10 and a circle r = 4, both selected, and Offset open.
 fn app() -> App {
     let mut a = App::new(None);
     a.edit(None, |d| {
@@ -35,7 +35,7 @@ fn frame(a: &mut App) {
             time: Some(0.1 * (i + 1) as f64),
             ..Default::default()
         };
-        let _ = crate::headless::run_pass(&ctx, input, |ctx| dialog(ctx, a));
+        let _ = crate::headless::run_pass(&ctx, input, |ctx| follow(ctx, a));
     }
 }
 
@@ -84,7 +84,7 @@ fn the_offset_action_needs_a_selection_and_opens_the_host() {
     assert!((action(ActionId::Offset).why)(&a).is_none());
     a.run_action(&ctx, ActionId::Offset);
     assert!(a.tool_window_open(ToolWin::Shape(offset::ID)));
-    // another tool's window closes it: one tool at a time
+    // another tool ends it: one tool at a time
     a.open_tool_window(ToolWin::Array);
     assert!(a.tools.host.open.is_none());
 }
@@ -143,7 +143,7 @@ fn apply_after_a_change_writes_a_fresh_plan_not_the_shown_one() {
 }
 
 #[test]
-fn notes_stay_in_the_window_when_nothing_changed_and_values_are_kept() {
+fn notes_stay_with_the_tool_when_nothing_changed_and_values_are_kept() {
     let mut a = app();
     set(
         &mut a,
@@ -194,11 +194,11 @@ fn three() -> App {
 }
 
 #[test]
-fn ok_closes_a_once_tool_after_a_change_and_keeps_it_open_with_a_note_otherwise() {
+fn apply_ends_a_once_tool_after_a_change_and_keeps_it_open_with_a_note_otherwise() {
     use patiocnc_core::tools::combine;
     let mut a = three();
     let ids: Vec<_> = a.doc.data().loops.iter().map(|l| l.id).collect();
-    // the two rectangles do not meet the circle: no intersection, the window stays with the note
+    // the two rectangles do not meet the circle: no intersection, the tool stays with the note
     a.open_tool_window(ToolWin::Shape(combine::ID));
     a.tools.host.set(
         combine::ID,
@@ -213,7 +213,7 @@ fn ok_closes_a_once_tool_after_a_change_and_keeps_it_open_with_a_note_otherwise(
         .tools
         .note_for("combine")
         .is_some_and(|n| n.contains("overlap")));
-    // the two rectangles do: OK makes one step and closes the window
+    // the two rectangles do: Apply makes one step and ends the tool
     a.doc.set_selection([ids[0], ids[1]].into_iter().collect());
     assert!(a.apply_shape_tool(combine::ID));
     assert!(a.tools.host.open.is_none());
@@ -228,7 +228,7 @@ fn ok_closes_a_once_tool_after_a_change_and_keeps_it_open_with_a_note_otherwise(
 }
 
 #[test]
-fn a_tool_without_what_it_needs_keeps_its_action_greyed_and_its_window_shut() {
+fn a_tool_without_what_it_needs_keeps_its_action_greyed_and_stays_shut() {
     use patiocnc_core::tools::{combine, corners};
     let ctx = egui::Context::default();
     let mut a = three();
@@ -252,7 +252,7 @@ fn a_tool_without_what_it_needs_keeps_its_action_greyed_and_its_window_shut() {
 }
 
 #[test]
-fn esc_closes_the_open_tool_window() {
+fn esc_ends_the_open_tool() {
     let mut a = app();
     let ctx = egui::Context::default();
     let input = egui::RawInput {
@@ -302,7 +302,7 @@ fn opening_another_tool_takes_the_first_ones_ghost_away() {
     frame(&mut a);
     assert_eq!(a.canvas.ghost.owner, "offset");
     assert!(!a.canvas.ghost.loops.is_empty());
-    // Align has no window of its own and draws no ghost: Offset's must not stay on the canvas under it
+    // Align has no panel and draws no ghost: Offset's must not stay on the canvas under it
     a.open_tool_window(ToolWin::Shape(tools::align::ID));
     frame(&mut a);
     assert!(a.canvas.ghost.loops.is_empty() && a.canvas.ghost.hide.is_empty());
@@ -416,7 +416,7 @@ fn the_box_tool_opened_on_a_box_edits_it_and_gives_the_own_values_back() {
     assert!(a.apply_reopen(t, &r));
     assert_eq!(plates(&a), 6, "a divider more");
     assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
-    assert!(!a.tools.host.is_open(boxes::ID), "OK closes it");
+    assert!(!a.tools.host.is_open(boxes::ID), "Apply ends it");
     assert_eq!(width(&a), Some(200.0), "the person's own values are back");
     // nothing selected: the tool adds a new box again
     a.doc.set_selection(Selection::new());
@@ -441,9 +441,9 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
         "3 mm design: 24 finger edges."
     );
     let steps = a.doc.history().undo_len();
-    assert!(a.apply_shape_tool(fj::ID), "OK fits them");
+    assert!(a.apply_shape_tool(fj::ID), "Apply fits them");
     assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
-    assert!(!a.tools.host.is_open(fj::ID), "OK closes the window");
+    assert!(!a.tools.host.is_open(fj::ID), "Apply ends the tool");
     let set = |a: &App| {
         a.doc.data().groups.iter().find_map(|g| match &g.generated {
             Some(Generated::FitJoints(r)) => Some((g.id, r.groups[0].fit)),
@@ -461,7 +461,7 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
         .tools
         .host
         .set(fj::ID, FIT, FieldValue::Choice(LOOSE), &ctx));
-    // the set selected (as a click selects it): the window edits it with its own settings
+    // the set selected (as a click selects it): the tool edits it with its own settings
     let members: Selection = a
         .doc
         .data()
@@ -489,7 +489,7 @@ fn fit_joints_makes_a_set_in_one_step_and_opened_on_it_fits_it_again_with_a_new_
     assert_eq!(a.doc.history().undo_len(), steps + 1, "one step");
     assert_eq!(set(&a), Some((key, patiocnc_core::model::FitChoice::Loose)));
     assert_ne!(a.doc.data().loops, before, "deeper fingers");
-    assert!(!a.tools.host.is_open(fj::ID), "OK closes it");
+    assert!(!a.tools.host.is_open(fj::ID), "Apply ends it");
     assert_eq!(a.doc.selection(), &members);
 }
 
@@ -570,8 +570,8 @@ fn fit_joints_says_why_a_changed_set_shows_nothing_and_fits_it_afresh() {
     assert!(f.marks.iter().all(|m| !m.lines.is_empty()));
 }
 
-/// The texts drawn in the last of a few frames of the open tool's window.
-fn window_texts(a: &mut App) -> Vec<String> {
+/// The texts drawn in the last of a few frames of the inspector, where the open tool is.
+fn panel_texts(a: &mut App) -> Vec<String> {
     let ctx = egui::Context::default();
     let mut out = None;
     for i in 0..3 {
@@ -580,7 +580,9 @@ fn window_texts(a: &mut App) -> Vec<String> {
             time: Some(0.1 * (i + 1) as f64),
             ..Default::default()
         };
-        out = Some(crate::headless::run_pass(&ctx, input, |ctx| dialog(ctx, a)));
+        out = Some(crate::headless::run_ui(&ctx, input, |ui| {
+            a.show_right(ui);
+        }));
     }
     let mut texts = Vec::new();
     for s in out.map(|o| o.shapes).unwrap_or_default() {
@@ -602,18 +604,18 @@ fn the_preview_switch_gives_way_to_words_while_a_set_is_edited() {
     use patiocnc_core::tools::fit_joints as fj;
     let mut a = crate::fitjoints::box_sample();
     a.open_tool_window(ToolWin::Shape(fj::ID));
-    let texts = window_texts(&mut a);
+    let texts = panel_texts(&mut a);
     assert!(texts.iter().any(|t| t == "Preview"), "{texts:?}");
     assert!(a.apply_shape_tool(fj::ID));
     a.open_tool_window(ToolWin::Shape(fj::ID));
-    let texts = window_texts(&mut a);
+    let texts = panel_texts(&mut a);
     assert!(a.tools.host.editing().is_some());
     assert!(!texts.iter().any(|t| t == "Preview"), "{texts:?}");
     assert!(texts.iter().any(|t| t == "No preview"), "{texts:?}");
 }
 
 #[test]
-fn fit_joints_on_more_shapes_than_a_preview_takes_plans_on_ok_only() {
+fn fit_joints_on_more_shapes_than_a_preview_takes_plans_on_apply_only() {
     use patiocnc_core::tools::fit_joints as fj;
     let mut a = App::new(None);
     a.edit(None, |d| {
@@ -629,7 +631,7 @@ fn fit_joints_on_more_shapes_than_a_preview_takes_plans_on_ok_only() {
     a.doc
         .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
     a.open_tool_window(ToolWin::Shape(fj::ID));
-    let texts = window_texts(&mut a);
+    let texts = panel_texts(&mut a);
     assert!(
         texts
             .iter()
@@ -641,7 +643,7 @@ fn fit_joints_on_more_shapes_than_a_preview_takes_plans_on_ok_only() {
     // one shape fewer: planned and found as usual
     let fewer: Selection = a.doc.selection().iter().copied().skip(1).collect();
     a.doc.set_selection(fewer);
-    window_texts(&mut a);
+    panel_texts(&mut a);
     assert!(a.tools.host.plan.is_some());
     assert!(a.joint_marks().is_some());
 }

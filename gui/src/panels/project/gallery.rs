@@ -44,10 +44,12 @@ impl App {
         let response = ui
             .horizontal_wrapped(|ui| {
                 let w = ui.available_width();
-                let preset_w =
-                    crate::panels::tw(ui, tr("Preset")) + ui.spacing().button_padding.x * 2. + 18.;
-                let btn_w = if w >= 120. + preset_w + ui.spacing().item_spacing.x {
-                    w * 0.58
+                let wide = |t| crate::panels::tw(ui, t) + ui.spacing().button_padding.x * 2. + 2.;
+                let beside = w - wide(tr("Preset")) - ui.spacing().item_spacing.x;
+                let add = wide(tr("+ Add operation"));
+                // beside each other when both are whole, else a row each
+                let btn_w = if add <= beside {
+                    add.max(w * 0.58).min(beside)
                 } else {
                     w
                 };

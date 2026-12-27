@@ -94,6 +94,11 @@ impl App {
         self.ui.focus_operation(ctx, &mut self.doc, id);
     }
 
+    /// Whether the left panel lists the operations of the job in Preview: to look at, not to change.
+    pub(crate) fn lists_operations(&self) -> bool {
+        self.ui.step == Step::Export && !showing_objects(&self.ctx, self.ui.step)
+    }
+
     pub(crate) fn open_operation_gallery(&mut self, ctx: &egui::Context) {
         self.ui.step = Step::Operations;
         choose(ctx, self.ui.step, false);
@@ -117,7 +122,7 @@ impl App {
             fmt_len(ui, st.t)
         );
         let z = super::z_zero_label(ui, st);
-        let zero = format!("XY {} · Z0 {z}", super::label_of(super::ZEROS, &st.zr));
+        let zero = format!("XY {} · Z0 {z}", super::xy_zero_label(st));
         let w = ui.available_width();
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
         let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
@@ -126,7 +131,7 @@ impl App {
         } else {
             (
                 egui::Button::new(label).wrap(),
-                tr("Change stock").to_owned(),
+                tr("The machine, the stock with its zero, and the clamps").to_owned(),
             )
         };
         let job = ui.add(card.min_size(egui::vec2(w, 0.))).on_hover_text(tip);
@@ -142,7 +147,7 @@ impl App {
         }
     }
 
-    /// Returns true for the object tree. Only Design and Operations have a navigator.
+    /// Returns true for the object tree.
     pub(super) fn navigator(&mut self, ui: &mut Ui) -> bool {
         self.reconcile_operation_focus();
         // Leave a complete operation row below the switches and gallery, even
@@ -169,17 +174,20 @@ impl App {
                     choose(ui.ctx(), step, show);
                 }
             }
-            if !objects && step == Step::Operations && self.ui.op_sel.len() <= 1 {
-                self.selected_operation_menu(ui);
+            let one = step == Step::Export || step == Step::Operations && self.ui.op_sel.len() <= 1;
+            if !objects && one {
+                self.marked_operation_menu(ui);
             }
         });
         if objects {
-            if !self.ui.prefs.operation_presets.is_empty() {
+            if step != Step::Export && !self.ui.prefs.operation_presets.is_empty() {
                 crate::presetui::panel(ui, self, tr("Apply preset"));
             }
             return true;
         }
-        self.operation_gallery(ui);
+        if step != Step::Export {
+            self.operation_gallery(ui);
+        }
         self.operation_rows(ui);
         false
     }
@@ -285,24 +293,26 @@ impl App {
     fn cut_at(&self, p: [f64; 2], tol: f64) -> Option<(OperationId, f64)> {
         let tp = &self.tp.state;
         let d = self.doc.data();
-        // the operations as they were when the toolpath was made: the list may have changed since
-        let made = tp.out_from.as_ref().map_or(&d.ops, |from| &from.ops);
+        let made = self.tp.made_ops(d);
+        let shown = |id: OperationId| {
+            self.canvas.solo_op.is_none_or(|solo| solo == id) && d.ops.iter().any(|o| o.id == id)
+        };
+        let seen: Vec<bool> = made.iter().map(|o| shown(o.id)).collect();
+        let seen = |op: usize| seen.get(op).is_some_and(|&s| s);
         let main = tp.output.iter().filter_map(|o| {
-            let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol)?;
+            let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol, seen)?;
             Some((made.get(op)?.id, dist))
         });
         // each separate piece's toolpath is drawn where the piece sits
         let pieces = tp.pieces.iter().filter_map(|pp| {
-            let op = d.ops.get(pp.job.op_index)?;
+            let op = d.ops.iter().find(|op| op.id == pp.job.op_id)?;
+            let seen = shown(op.id);
             let at = op.p.piece.as_ref()?;
             let q = [p[0] - at.x, p[1] - at.y];
-            let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol)?;
+            let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol, |_| seen)?;
             Some((op.id, dist))
         });
-        main.chain(pieces)
-            .filter(|(id, _)| d.ops.iter().any(|o| o.id == *id))
-            .filter(|(id, _)| self.canvas.solo_op.is_none_or(|solo| solo == *id))
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+        main.chain(pieces).min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     pub(crate) fn save_operation_preset(

@@ -1,23 +1,23 @@
-//! The host of the registered shape tools (`patiocnc_core::tools::REGISTRY`): one window for whichever tool is open, drawn from
-//! its descriptor and settings form, and the common lifecycle every tool shares. The host keeps each tool's values between
-//! openings and the last plan; the window shows the plan's notes, the ghost on the canvas is its preview, and Apply (or OK)
-//! commits that same plan when it is still current (otherwise it plans again first: a stale plan is never written). A
-//! [`Finish::Repeat`] tool keeps its window open after Apply; a [`Finish::Once`] tool closes it once it changed something. Esc
-//! closes the window (the canvas's Esc handler), as Close and Cancel do.
+//! The host of the registered shape tools (`patiocnc_core::tools::REGISTRY`): the common lifecycle of whichever tool is open.
+//! The host keeps each tool's values between openings and the last plan. The open tool is a task in the inspector's place
+//! ([`panel`]): it shows the plan's notes, the ghost on the canvas is its preview, and Apply commits that same plan when it is
+//! still current (otherwise it plans again first: a stale plan is never written). A [`Finish::Repeat`] tool stays open after
+//! Apply; a [`Finish::Once`] tool ends once it changed something. Close and Esc (the canvas's Esc handler) end it, and so do
+//! another step, another project and an undo of what it worked on.
 //!
 //! A tool added to the registry needs no field on `App` and no branch here. Two small adapters cover what a form cannot say:
 //! [`extras`] adds a tool's own lines under its form (Clean up's loose ends), and [`face`] gives a tool another face than the
-//! window (Align's row of buttons under the palette, which commits a plan per button). A third, [`reopen`], lets a tool edit
-//! what it made: the Box tool opened on a selected box shows the settings it was made with, and its OK makes that box again
+//! panel (Align's row of buttons under the palette, which commits a plan per button). A third, [`reopen`], lets a tool edit
+//! what it made: the Box tool opened on a selected box shows the settings it was made with, and its Apply makes that box again
 //! (`commands::regen::edit_box`) instead of adding one; the person's own values come back once the box is no longer selected.
-//! Fit joints uses all three of its own kind: [`lead`] puts what it found after the window's first line, [`extras`] lists the
+//! Fit joints uses all three of its own kind: [`lead`] puts what it found after the first line, [`extras`] lists the
 //! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`). A fourth, [`fresh`], starts
-//! its choices for single joints again when the window meets another selection.
+//! its choices for single joints again when the tool meets another selection.
 //!
-//! A tool that finds a better plan the longer it looks (Nest) is planned in the background while its window is open ([`search`]).
+//! A tool that finds a better plan the longer it looks (Nest) is planned in the background while it is open ([`search`]).
+pub mod panel;
 mod search;
 use crate::app::{App, Level};
-use crate::widgets::Tip;
 use eframe::egui;
 use patiocnc_core::commands::{fit_joints::SetAt, Outcome};
 use patiocnc_core::document::edit::EditError;
@@ -42,10 +42,21 @@ pub struct ToolHost {
     leaving: Option<crate::jobs::Job<search::Round>>,
     /// Where the palette button of the open tool is: Align's buttons hang under it.
     pub anchor: Option<egui::Rect>,
-    /// What the open tool is editing ([`reopen`]): where the set is, and the person's own values to give back afterwards.
-    editing: Option<(SetAt, Values)>,
+    /// What the open tool is editing ([`reopen`]).
+    editing: Option<Editing>,
     /// The selection a tool's own values were last made ready for ([`fresh`]).
     readied: std::collections::HashMap<ToolId, Selection>,
+    /// The open tool's stay in the inspector's place.
+    stay: panel::Stay,
+}
+
+/// A set the open tool makes again.
+struct Editing {
+    at: SetAt,
+    /// The values the set had when they went into the form.
+    made: Values,
+    /// The person's own values, to give back afterwards.
+    own: Values,
 }
 
 impl ToolHost {
@@ -94,16 +105,22 @@ impl ToolHost {
         self.forget_plan();
     }
 
+    /// Another project: nothing chosen for the shapes of the one before is for its shapes, which can have the same ids.
+    pub fn leave_project(&mut self) {
+        self.close();
+        self.readied.clear();
+    }
+
     /// Tool `id` no longer edits what it made: the person's own values come back.
     fn stop_editing(&mut self, id: ToolId) {
-        if let (Some((_, own)), Some(t)) = (self.editing.take(), tools::find(id)) {
-            *self.values(t) = own;
+        if let (Some(edit), Some(t)) = (self.editing.take(), tools::find(id)) {
+            *self.values(t) = edit.own;
         }
     }
 
     /// The set tool `id` is editing, if any.
     pub fn editing_at(&self) -> Option<SetAt> {
-        self.editing.as_ref().map(|(k, _)| *k)
+        self.editing.as_ref().map(|e| e.at)
     }
 
     /// The key of that set.
@@ -112,7 +129,7 @@ impl ToolHost {
         self.editing_at().map(|at| at.key)
     }
 
-    /// Drops the kept plan: the document it was made on is no longer the one in the window.
+    /// Drops the kept plan: the document it was made on is no longer the one on screen.
     pub fn forget_plan(&mut self) {
         self.end_search();
         self.plan = None;
@@ -141,7 +158,7 @@ fn lead(id: ToolId) -> Option<fn(&mut App, &egui::Ui) -> Option<String>> {
     }
 }
 
-/// What a tool does to its own values when its window meets a selection it was not open on before: Fit joints' choices
+/// What a tool does to its own values when it meets a selection it was not open on before: Fit joints' choices
 /// for single joints belong to the shapes they were made on, so they start again from what those shapes bring.
 fn fresh(id: ToolId) -> Option<fn(&mut App)> {
     match id {
@@ -183,8 +200,8 @@ fn fresh(id: ToolId) -> Option<fn(&mut App)> {
 /// A command that makes set `key` again with new values, as one step; it returns its note.
 type Remake = fn(&mut Document, SetAt, &Values) -> Result<Outcome<Option<String>>, EditError>;
 
-/// How a tool edits what it made: the set the selection is, with the values it was made with; the command its OK runs then;
-/// the window's first line while it does.
+/// How a tool edits what it made: the set the selection is, with the values it was made with; the command its Apply runs then;
+/// the first line while it does.
 struct Reopen {
     find: fn(&ToolContext) -> Option<(SetAt, Values)>,
     commit: Remake,
@@ -200,20 +217,20 @@ fn reopen(id: ToolId) -> Option<Reopen> {
         tools::boxes::ID => Some(Reopen {
             find: regen::selected_box_at,
             commit: |doc, at, v| regen::edit_box(doc, at, v),
-            line: n_("Editing the selected box: OK makes it again with these settings, where its plates stand."),
-            no_preview: n_("The selected box is made again where its plates stand when you press OK: nothing is shown before."),
+            line: n_("Editing the selected box: Apply makes it again with these settings, where its plates stand."),
+            no_preview: n_("The selected box is made again where its plates stand when you press Apply: nothing is shown before."),
         }),
         tools::fit_joints::ID => Some(Reopen {
             find: patiocnc_core::commands::fit_joints::selected_fit_values_at,
             commit: |doc, at, v| patiocnc_core::commands::fit_joints::edit_fit_set(doc, at, v),
-            line: n_("Editing the selected fitted shapes: OK fits their joints again with these settings, from the design as drawn."),
+            line: n_("Editing the selected fitted shapes: Apply fits their joints again with these settings, from the design as drawn."),
             no_preview: n_("While you change fitted shapes, the joints drawn on them say what each becomes: hover one (View > Joints of fitted shapes)."),
         }),
         _ => None,
     }
 }
 
-/// A tool whose face is not the window.
+/// A tool whose face is not the panel.
 fn face(id: ToolId) -> Option<fn(&egui::Context, &mut App)> {
     match id {
         tools::align::ID => Some(crate::align::popover),
@@ -246,8 +263,8 @@ impl App {
         }
     }
 
-    /// Why the action of tool `d` cannot start now: an empty selection or one without what the tool works on keeps its window
-    /// shut (a locked or linked selection is explained in the window).
+    /// Why the action of tool `d` cannot start now: an empty selection or one without what the tool works on (a locked or
+    /// linked selection is explained once it is open).
     pub fn shape_tool_why(&self, d: &ToolDescriptor) -> Option<String> {
         let t = tools::find(d.id)?;
         match t.available(&self.tool_ctx(d)) {
@@ -282,9 +299,8 @@ impl App {
         Some(p)
     }
 
-    /// Apply (or OK) in a tool's window: commits the current plan as one step. A note about what was done goes to the banner;
-    /// one that comes with no change stays in the window. A [`Finish::Once`] tool's window closes once something changed, and
-    /// picked points are let go (their numbers changed). True when the drawing changed.
+    /// Apply: commits the current plan as one step. A note about what was done goes to the banner; one that comes with no
+    /// change stays with the tool. A [`Finish::Once`] tool ends once something changed, and picked points are let go (their numbers changed). True when the drawing changed.
     pub fn apply_shape_tool(&mut self, id: ToolId) -> bool {
         let Some(t) = tools::find(id) else {
             return false;
@@ -342,17 +358,18 @@ impl App {
         changed
     }
 
-    /// Follows the selection for a tool that edits what it made ([`reopen`]): the selected set's values go into the window
-    /// when it becomes selected, and the person's own come back when it no longer is. What the tool edits now, if anything.
+    /// Follows the selection for a tool that edits what it made ([`reopen`]): the selected set's values go into the form
+    /// when it becomes selected or an undo changes it, and the person's own come back when it no longer is. What the tool edits now, if anything.
     fn follow_reopen(&mut self, t: &'static dyn ShapeTool) -> Option<Reopen> {
         let id = t.descriptor().id;
         let r = reopen(id)?;
         match (r.find)(&ToolContext::of(&self.doc)) {
-            Some((key, values)) => {
-                if self.tools.host.editing_at() != Some(key) {
+            Some((at, made)) => {
+                let same = |e: &Editing| e.at == at && e.made == made;
+                if !self.tools.host.editing.as_ref().is_some_and(same) {
                     self.tools.host.stop_editing(id);
-                    let own = std::mem::replace(self.tools.host.values(t), values);
-                    self.tools.host.editing = Some((key, own));
+                    let own = std::mem::replace(self.tools.host.values(t), made.clone());
+                    self.tools.host.editing = Some(Editing { at, made, own });
                     self.tools.host.plan = None;
                 }
                 Some(r)
@@ -364,8 +381,8 @@ impl App {
         }
     }
 
-    /// OK while tool `t` edits what it made: its command with the window's values, as one step. Its note goes to the banner;
-    /// the window closes once something changed. True when the drawing changed.
+    /// Apply while tool `t` edits what it made: its command with the form's values, as one step. Its note goes to the banner;
+    /// the tool ends once something changed. True when the drawing changed.
     fn apply_reopen(&mut self, t: &'static dyn ShapeTool, r: &Reopen) -> bool {
         let Some(key) = self.tools.host.editing_at() else {
             return false;
@@ -449,7 +466,7 @@ impl App {
     }
 }
 
-/// The first line of a window: what the tool will work on, or what it needs.
+/// The first line: what the tool will work on, or what it needs.
 fn status(app: &App, d: &ToolDescriptor, avail: &Result<(), Unavailable>) -> String {
     if app.tool_points(d).is_some() {
         let k = app.canvas.node_sel.len();
@@ -482,7 +499,7 @@ fn heavy(id: ToolId) -> bool {
     id == tools::fit_joints::ID
 }
 
-/// Whether the window leaves the tool's plan to Apply: a whole-drawing tool on more shapes than a preview takes, or a
+/// Whether the tool's plan is left to Apply: a whole-drawing tool on more shapes than a preview takes, or a
 /// [`heavy`] tool on a selection that large.
 pub(crate) fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
     let n = match d.scope {
@@ -496,170 +513,102 @@ pub(crate) fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
     n > crate::preview::MAX_SHAPES
 }
 
-/// The window (or other face) of the open registered tool.
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    let Some(t) = open_tool(app) else {
-        for t in tools::REGISTRY {
-            let owner = t.descriptor().id.0;
-            app.canvas.ghost.clear_if(owner);
-            app.tools.clear_note(owner);
-        }
-        return;
-    };
-    let d = t.descriptor();
-    // one tool opened straight from another: what the other one showed goes with it
+/// The open tool that is a task in the inspector's place, not one with a face of its own.
+pub fn task(app: &App) -> Option<&'static dyn ShapeTool> {
+    open_tool(app).filter(|t| face(t.descriptor().id).is_none())
+}
+
+/// What the open task has to work on: `None` when it lacks the shapes it needs, else the set it edits, if it edits one.
+pub fn works_on(app: &App) -> Option<Option<SetAt>> {
+    let d = task(app)?.descriptor();
+    if app.shape_tool_why(d).is_some() {
+        return None;
+    }
+    let set = reopen(d.id).and_then(|r| (r.find)(&ToolContext::of(&app.doc)));
+    Some(set.map(|(at, _)| at))
+}
+
+/// Once a frame: the open tool follows the document and its values, whether its panel is on screen or put away, and tools that
+/// are not open leave nothing on the drawing.
+pub fn follow(ctx: &egui::Context, app: &mut App) {
+    let open = open_tool(app);
     for other in tools::REGISTRY {
-        let owner = other.descriptor().id.0;
-        if owner != d.id.0 {
-            app.canvas.ghost.clear_if(owner);
-            app.tools.clear_note(owner);
+        let id = other.descriptor().id;
+        if open.is_none_or(|t| t.descriptor().id != id) {
+            app.canvas.ghost.clear_if(id.0);
+            app.tools.clear_note(id.0);
         }
     }
-    if let Some(f) = face(d.id) {
-        f(ctx, app);
-        return;
-    }
-    let owner = d.id.0;
-    let edit = app.follow_reopen(t);
-    if let Some(f) = fresh(d.id).filter(|_| edit.is_none()) {
-        if app.tools.host.readied.get(&d.id) != Some(app.doc.selection()) {
-            f(app);
-            app.tools
-                .host
-                .readied
-                .insert(d.id, app.doc.selection().clone());
+    let Some(t) = open else { return };
+    match face(t.descriptor().id) {
+        Some(f) => f(ctx, app),
+        None => {
+            app.follow_tool(t);
         }
     }
-    app.tool_values(t);
-    if edit.is_some() {
-        // the ghost would be a new box beside the drawing: OK makes the selected one again instead
-        app.canvas.ghost.clear_if(owner);
-    } else {
-        let ready = t.available(&app.tool_ctx(d)).is_ok();
-        app.follow_search(t, ready);
-        app.shape_tool_preview(t);
-    }
-    let avail = t.available(&app.tool_ctx(d));
-    let line = match &edit {
-        Some(r) => tr(r.line).to_string(),
-        None => status(app, d, &avail),
-    };
-    let note: Option<(Level, String)> = match avail {
-        Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
-        Err(_) => None,
-        // a tool that takes the whole drawing plans it only on Apply once the drawing is large: the plan would otherwise
-        // run again on every value typed
-        Ok(()) if heavy(d.id) && plans_on_apply_only(app, d) => Some((
-            Level::Info,
-            tr("Too many shapes for a preview.").to_string(),
-        )),
-        Ok(()) if plans_on_apply_only(app, d) || edit.is_some() => None,
-        // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
-        Ok(()) => app
-            .shown_plan(t)
-            .and_then(|p| p.warning().map(|m| (Level::Warning, m))),
-    }
-    .or_else(|| {
-        app.tools
-            .note_for(owner)
-            .map(|m| (Level::Warning, m.clone()))
-    });
-    let ready = avail.is_ok();
-    let wait = app.tools.host.search_why();
-    let (cancel, apply_tip) = match d.finish {
-        Finish::Repeat => (
-            tr("Close"),
-            tr("Do it and keep the window open, to go again"),
-        ),
-        Finish::Once => (tr("Cancel"), tr("Do it and close the window")),
-    };
-    let mut apply = false;
-    let mut close = false;
-    egui::Window::new(d.title)
-        .frame(crate::csd::dialog_frame(ctx))
-        .constrain_to(crate::csd::dialog_bounds(ctx))
-        .title_bar(false)
-        .collapsible(false)
-        .movable(false)
-        .resizable(false)
-        .current_pos(crate::csd::spot(ctx, d.title, crate::csd::anchor(app)))
-        .show(
-            ctx,
-            crate::csd::trapped(|ui| {
-                ui.set_width(crate::csd::dialog_w(376.0));
-                if crate::csd::dialog_header_help(ui, tr(d.title), true, |ui| {
-                    ui.label(tr(d.help));
-                }) {
-                    close = true;
-                }
-                crate::csd::scroll(ui, 96.0, |ui| {
-                    // a tool's own lead follows the line: it needs the window to know the unit lengths are shown in
-                    match lead(d.id).filter(|_| ready).and_then(|f| f(app, ui)) {
-                        Some(found) => ui.label(format!("{line} {found}")),
-                        None => ui.label(&line),
-                    };
-                    ui.add_space(6.0);
-                    let fctx = FieldContext {
-                        tools: &app.doc.data().tools,
-                    };
-                    crate::fields::form(ui, owner, app.tools.host.values(t), &fctx);
-                    if let Some(f) = extras(d.id) {
-                        f(ui, app);
-                    }
-                    if ready {
-                        search::line(ui, &mut app.tools.host);
-                    }
-                    if let Some((level, n)) = &note {
-                        crate::msg::line(ui, *level, n);
-                    }
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(ready && wait.is_none(), egui::Button::new(tr(d.apply)))
-                            .on_disabled_hover_text(wait.unwrap_or(tr(d.needs)))
-                            .on_hover_text(apply_tip)
-                            .clicked()
-                        {
-                            apply = true;
-                        }
-                        if ui.button(cancel).clicked() {
-                            close = true;
-                        }
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            match &edit {
-                                // no ghost while a set is edited: a switch that does nothing is not shown
-                                Some(r) => {
-                                    ui.weak(tr("No preview")).tip(tr(r.no_preview));
-                                }
-                                None => {
-                                    crate::widgets::check(
-                                        ui,
-                                        &mut app.canvas.preview_on,
-                                        tr("Preview"),
-                                    )
-                                    .tip(tr(
-                                        "Show the result in the drawing while you change the values",
-                                    ));
-                                }
-                            }
-                        });
-                    });
-                });
-            }),
-        );
-    if apply {
-        app.canvas.ghost.clear();
-        match edit {
-            Some(r) => {
-                app.apply_reopen(t, &r);
-            }
-            None => {
-                app.apply_shape_tool(d.id);
+}
+
+impl App {
+    /// Puts the values, the search and the preview of tool `t` right for the document and the selection as they are now. What the
+    /// tool edits, if it edits what it made.
+    fn follow_tool(&mut self, t: &'static dyn ShapeTool) -> Option<Reopen> {
+        let d = t.descriptor();
+        let edit = self.follow_reopen(t);
+        if let Some(f) = fresh(d.id).filter(|_| edit.is_none()) {
+            if self.tools.host.readied.get(&d.id) != Some(self.doc.selection()) {
+                f(self);
+                let met = self.doc.selection().clone();
+                self.tools.host.readied.insert(d.id, met);
             }
         }
+        self.tool_values(t);
+        if edit.is_some() {
+            // the ghost would be a new box beside the drawing: Apply makes the selected one again instead
+            self.canvas.ghost.clear_if(d.id.0);
+        } else {
+            let ready = t.available(&self.tool_ctx(d)).is_ok();
+            self.follow_search(t, ready);
+            self.shape_tool_preview(t);
+        }
+        edit
     }
-    if close {
-        app.tools.host.close();
+
+    /// Why Apply would change nothing: the plan on screen has nothing in it. `ready`: the tool has what it needs and makes something
+    /// new. A plan that is left to Apply is not known before.
+    fn nothing_to_do(&mut self, t: &'static dyn ShapeTool, ready: bool) -> Option<String> {
+        if !ready || plans_on_apply_only(self, t.descriptor()) {
+            return None;
+        }
+        let plan = self.shown_plan(t)?;
+        plan.edits.is_empty().then(|| plan.message()).flatten()
+    }
+
+    /// What the open tool has to say: a warning of its plan, or why the last Apply changed nothing.
+    fn tool_says(
+        &mut self,
+        t: &'static dyn ShapeTool,
+        avail: &Result<(), Unavailable>,
+        editing: bool,
+    ) -> Option<(Level, String)> {
+        let d = t.descriptor();
+        let now = match avail {
+            Err(why @ Unavailable::Refused(_)) => Some((Level::Warning, why.message().into())),
+            Err(_) => None,
+            // a tool that takes the whole drawing plans it only on Apply once the drawing is large: the plan would otherwise
+            // run again on every value typed
+            Ok(()) if heavy(d.id) && plans_on_apply_only(self, d) => {
+                Some((Level::Info, tr("Too many shapes for a preview.").into()))
+            }
+            Ok(()) if plans_on_apply_only(self, d) || editing => None,
+            // only what the plan warns of: a note that tells what the tool did is true after Apply, and goes to the banner then
+            Ok(()) => self
+                .shown_plan(t)
+                .and_then(|p| p.warning().map(|m| (Level::Warning, m))),
+        };
+        now.or_else(|| {
+            let note = self.tools.note_for(d.id.0)?;
+            Some((Level::Warning, note.clone()))
+        })
     }
 }
 

@@ -454,8 +454,8 @@ pub(in crate::toolpath) fn assign_manual<T, FPath, FClosed, FOff, FSetIv>(
         notes.push(
             Note::signed(tr_nf(
                 skipped as u64,
-                "{pre}{n} manual tab is not on the outline, skipped.",
-                "{pre}{n} manual tabs are not on the outline, skipped.",
+                "⚠ {pre}{n} holding tab is left out: it is not on the outline. Move it onto the outline, or delete it.",
+                "⚠ {pre}{n} holding tabs are left out: they are not on the outline. Move them onto the outline, or delete them.",
                 &[("pre", &pre)],
             ))
             .code(NoteCode::ManualTabsOffOutline)

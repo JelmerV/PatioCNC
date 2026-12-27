@@ -872,7 +872,7 @@ fn form(ui: &mut Ui, app: &mut App) {
         }
     });
     ui.add_space(10.0);
-    ui.weak(tr("Limits (0 = no limit). A tool that asks for more is held to the limit in the G-code, with a warning."));
+    ui.weak(tr("Limits (0 = no limit). A tool that asks for more is held to the limit in the G-code, and its operation's card says so."));
     ui.add_space(4.0);
     let limits = egui::Grid::new("mach_limits")
         .num_columns(5)

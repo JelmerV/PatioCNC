@@ -193,14 +193,7 @@ impl Strategy for Relief {
         let sz = rs.heights.safe_z + (z0 - rs.heights.z0);
         let hop = rs.heights.hop;
 
-        if depth > rs.stock.t + 1e-6 {
-            notes.push(super::depth_exceeds_note(
-                k,
-                tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
-                depth,
-                rs.stock.t,
-            ));
-        }
+        notes.extend(super::depth_exceeds_note(k, depth, rs.stock.t, input.units));
         let (mw, mh) = rel.size();
         if rel.x() < -1e-6
             || rel.y() < -1e-6
@@ -211,7 +204,7 @@ impl Strategy for Relief {
                 Note::of_op(
                     k,
                     tr_f(
-                        "⚠ {pre}the model ({mw} x {mh} mm) extends beyond the stock.",
+                        "⚠ {pre}the model ({mw} × {mh} mm) reaches beyond the stock. Make it smaller, move it, or use a larger stock.",
                         &[
                             ("pre", &pre),
                             ("mw", &format!("{:.0}", mw)),
@@ -417,7 +410,7 @@ impl Strategy for Relief {
             }
         } else if !r_off {
             notes.push(
-                Note::of_op(k, tr_f("{pre}no roughing tool chosen: the finishing tool cuts everything (slow, and hard on the tool). Pick a flat end mill as the roughing tool.", &[("pre", &pre)]))
+                Note::of_op(k, tr_f("⚠ {pre}the finishing tool cuts everything, which is slow and hard on it. Choose a flat end mill as the roughing tool.", &[("pre", &pre)]))
                     .code(NoteCode::ReliefNoRoughingTool)
                     .setting(Setting::Tool2)
                     .tool(ToolRole::Second, None),
@@ -521,7 +514,7 @@ impl Strategy for Relief {
                     Note::of_op(
                         k,
                         tr_f(
-                            "{pre}nothing to finish: the finishing tool does not reach below the top of the stock.",
+                            "⚠ {pre}the finishing tool cuts nothing: it does not get below the top of the stock. Choose a smaller one, or make the relief deeper.",
                             &[("pre", &pre)],
                         ),
                     )
@@ -567,7 +560,7 @@ impl Strategy for Relief {
             let dgeo = ToolGeo::new(dt);
             if dt.dia >= tool.dia {
                 notes.push(
-                    Note::of_op(k, tr_f("{pre}the detail tool ({v} {un}) is not smaller than the finishing tool ({v2} {un2}): choose a smaller ball nose.", &[("pre", &pre), ("v", &fnum(dt.dia)), ("un", &un), ("v2", &fnum(tool.dia)), ("un2", &un)]))
+                    Note::of_op(k, tr_f("⚠ {pre}the detail tool is not used: it is {v} {un}, not smaller than the finishing tool ({v2} {un2}). Choose a smaller ball nose.", &[("pre", &pre), ("v", &fnum(dt.dia)), ("un", &un), ("v2", &fnum(tool.dia)), ("un2", &un)]))
                         .code(NoteCode::ReliefDetailNotSmaller)
                         .setting(Setting::Rest)
                         .tool(ToolRole::Detail, Some(&dt.id))

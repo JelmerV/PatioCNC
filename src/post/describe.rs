@@ -66,7 +66,10 @@ pub struct ExportInfo {
     /// The file extension without the dot ("" = none).
     pub extension: String,
     pub line_ending: LineEnding,
-    /// What to know or check before running the program, one sentence each.
+    /// What to know before running the program, one sentence each: true of every program of the machine, so no warnings.
+    pub notes: Vec<String>,
+    /// What can go wrong with the files of a split program, which are made only when they are written. The warnings about the
+    /// programs on hand are in `checks::job`.
     pub warnings: Vec<String>,
 }
 
@@ -92,9 +95,10 @@ fn slots(tools: &[&ToolRef], with_h: bool) -> String {
         .join(", ")
 }
 
-/// What the export window says about the project's post before saving: its name, extension and line ending, and the warnings its
-/// capabilities call for (no arcs; a tool changer: check the rack and the measured offsets, with the slots the program uses; a spindle run
-/// by hand; no comments), and, for a tool changer whose tools are numbered by first use, that multiple files are numbered individually.
+/// What the export window says about the project's post before saving: its name, extension and line ending, and what its
+/// capabilities make worth knowing (no arcs; a tool changer: check the rack and the measured offsets, with the slots the program uses; a spindle run
+/// by hand; no comments), and, for a tool changer whose tools are numbered by first use, a warning that the files of a split program
+/// are numbered individually.
 /// `outs`: the main program and the plug pieces' (as they are exported); `split`: the program is written as several files.
 pub fn export_info(
     data: &ProjectData,
@@ -103,9 +107,9 @@ pub fn export_info(
 ) -> Result<ExportInfo, String> {
     let post = super::for_machine(&data.machine_or_default())?;
     let c = post.caps();
-    let mut warnings: Vec<String> = vec![];
+    let (mut notes, mut warnings) = (vec![], vec![]);
     if c.arcs == ArcSupport::None {
-        warnings.push(tr("This post has no arcs: circles and rounded corners are written as short straight moves.").into());
+        notes.push(tr("This post has no arcs: circles and rounded corners are written as short straight moves.").into());
     }
     if c.tool_change == ToolChangeMode::Atc {
         let tools: Vec<_> = outs
@@ -119,7 +123,7 @@ pub fn export_info(
         } else {
             tr("slots")
         };
-        warnings.push(if s.is_empty() {
+        notes.push(if s.is_empty() {
             tr_f(
                 "Tool changer: check the tool rack's {what} on the machine before you run it.",
                 &[("what", &what)],
@@ -130,21 +134,21 @@ pub fn export_info(
                 &[("what", &what), ("slots", &s)],
             )
         });
-        // Split files and separate pieces are generated individually and can reuse first-use numbers.
-        if (split || outs.len() > 1) && tools.iter().any(|tool| tool.from == NumberFrom::FirstUse) {
-            warnings.push(tr("Some tools have no rack slot and are numbered by first use, and each file is numbered on its own: a tool can have another number in each file. Give them slots in the tool rack to keep one number.").into());
+        if split && tools.iter().any(|tool| tool.from == NumberFrom::FirstUse) {
+            warnings.push(tr("A tool can have another number in each file, because some have no slot in the machine's tool rack. Give them slots, so that each keeps its number.").into());
         }
     }
     if c.spindle == SpindleCtl::Manual {
-        warnings.push(tr("This post does not run the spindle: the program stops for you to start and stop it.").into());
+        notes.push(tr("This post does not run the spindle: the program stops for you to start and stop it.").into());
     }
     if c.comments == CommentStyle::None {
-        warnings.push(tr("This post writes no comments: the file has no summary at the top, and a pause shows no message on the controller.").into());
+        notes.push(tr("This post writes no comments: the file has no summary at the top, and a pause shows no message on the controller.").into());
     }
     Ok(ExportInfo {
         post_name: post.name().to_string(),
         extension: post.extension().to_string(),
         line_ending: post.line_ending(),
+        notes,
         warnings,
     })
 }
@@ -242,7 +246,7 @@ mod tests {
         assert_eq!(changes, expected);
         let info = export_info(&d, &[&out], false).unwrap();
         assert_eq!(
-            info.warnings,
+            info.notes,
             ["Check the tool rack's slots before running (T9, T10, T12)."]
         );
     }
@@ -267,35 +271,32 @@ mod tests {
             ("TX-35 ATC", "nc", LineEnding::Crlf)
         );
         assert!(
-            i.warnings
+            i.notes
                 .iter()
                 .any(|w| w.contains("measured length offsets") && w.ends_with("(T10, T11/H21).")),
             "{:?}",
-            i.warnings
+            i.notes
         );
         assert!(
-            i.warnings.iter().any(|w| w.contains("no comments")),
+            i.notes.iter().any(|w| w.contains("no comments")),
             "{:?}",
-            i.warnings
+            i.notes
         );
-        assert_eq!(i.warnings.len(), 2, "{:?}", i.warnings);
+        assert_eq!(i.notes.len(), 2, "{:?}", i.notes);
         // rack slots are the same in every file: no note about numbers per file
         assert_eq!(
-            export_info(&d, &[&parts[0].out], true)
-                .unwrap()
-                .warnings
-                .len(),
-            2
+            export_info(&d, &[&parts[0].out], true).unwrap().warnings,
+            [""; 0]
         );
         // a GRBL job: nothing to warn about
         let g = project("tests/data/two_ops_toolchange.project.json");
         let out = crate::generate(&g, Units::Metric).unwrap();
         let i = export_info(&g, &[&out], true).unwrap();
         assert_eq!(
-            (i.post_name.as_str(), i.line_ending, i.warnings.len()),
+            (i.post_name.as_str(), i.line_ending, i.notes.len()),
             ("GRBL", LineEnding::Lf, 0),
             "{:?}",
-            i.warnings
+            i.notes
         );
         // Mach3 numbered by first use: the slots (no H), and in a split export the numbers per file
         let mut m = project("tests/data/rack_two_tools.project.json");
@@ -303,7 +304,7 @@ mod tests {
         let out = crate::generate(&m, Units::Metric).unwrap();
         let one = export_info(&m, &[&out], false).unwrap();
         assert_eq!(
-            one.warnings,
+            one.notes,
             ["Check the tool rack's slots before running (T1, T2)."]
         );
         let split = export_info(&m, &[&out], true).unwrap();
@@ -311,7 +312,7 @@ mod tests {
             split
                 .warnings
                 .iter()
-                .any(|w| w.contains("numbered by first use")),
+                .any(|w| w.contains("another number in each file")),
             "{:?}",
             split.warnings
         );
@@ -321,25 +322,19 @@ mod tests {
         let outputs: Vec<_> = files.iter().map(|file| &file.out).collect();
         let multiple = export_info(&m, &outputs, false).unwrap();
         assert!(
-            multiple.warnings.iter().any(|w| w.ends_with("(T1).")),
+            multiple.notes.iter().any(|w| w.ends_with("(T1).")),
             "{:?}",
-            multiple.warnings
+            multiple.notes
         );
-        assert!(
-            multiple
-                .warnings
-                .iter()
-                .any(|w| w.contains("numbered by first use")),
-            "{:?}",
-            multiple.warnings
-        );
+        // the programs on hand are for the list of warnings to judge
+        assert_eq!(multiple.warnings, [""; 0]);
         // Marlin runs no spindle; a post with no arcs says so
         let mut mar = g.clone();
         mar.machine.as_mut().unwrap().post = Some("builtin:marlin".into());
         let out = crate::generate(&mar, Units::Metric).unwrap();
         assert!(export_info(&mar, &[&out], false)
             .unwrap()
-            .warnings
+            .notes
             .iter()
             .any(|w| w.contains("does not run the spindle")));
         let mut none = g.clone();
@@ -355,7 +350,7 @@ mod tests {
         let out = crate::generate(&none, Units::Metric).unwrap();
         assert!(export_info(&none, &[&out], false)
             .unwrap()
-            .warnings
+            .notes
             .iter()
             .any(|w| w.contains("no arcs")));
         // a post that does not load: the reason, as the export gives it

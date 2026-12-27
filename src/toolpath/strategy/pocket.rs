@@ -1,6 +1,6 @@
 //! Pocket operation: ring clearing, finishing pass and rest machining with a smaller flat cutter.
 use super::super::dressup::{corner_relief, corner_slow, CornerRelief};
-use super::super::geom::{narrowest_width, S};
+use super::super::geom::{separate, widest_fit, S};
 use super::super::oppath::{Cancel, GenError, PathBuilder};
 use super::super::plan::{mk_jobs_cancel, no_toolpath_reason, Job, OpCtx, PlanTool};
 use super::super::runs::{run_jobs, run_with_finish, Finish};
@@ -11,7 +11,7 @@ use super::{
     PrepInput, PreparedState, ResolvedTools, TypedStrategy,
 };
 use crate::clip::{self, Path};
-use crate::i18n::tr_f;
+use crate::i18n::{tr_f, tr_nf};
 use crate::model::*;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{CommonCutSettings, PocketSettings, ResolvedOp, RestTool};
@@ -84,7 +84,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining skipped: its tool is not in the tool list.",
+                    "⚠ {pre}the corners are not cleared: the Corners tool is not in the tool list. Choose another one.",
                     &[("pre", &pre)],
                 ),
             )
@@ -99,7 +99,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining needs flat end mills (the main tool and the cleanup tool).",
+                    "⚠ {pre}the corners are not cleared: the main tool and the Corners tool must both be flat end mills.",
                     &[("pre", &pre)],
                 ),
             )
@@ -111,7 +111,7 @@ fn prepare_rest(
     }
     if rt.dia >= tool.dia - 1e-9 {
         notes.push(
-            Note::of_op(k, tr_f("{pre}rest machining skipped: the cleanup tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)]))
+            Note::of_op(k, tr_f("⚠ {pre}the corners are not cleared: the Corners tool ({v} {un}) must be smaller than the main tool ({v2} {un2}).", &[("pre", &pre), ("v", &num(to_fixed(rt.dia / ku, 4))), ("un", &un), ("v2", &num(to_fixed(tool.dia / ku, 4))), ("un2", &un)]))
                 .code(NoteCode::PocketRestNotSmaller)
                 .setting(Setting::Rest)
                 .tool(ToolRole::Second, Some(&rt.id))
@@ -125,7 +125,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining skipped: check the cleanup tool's values.",
+                    "⚠ {pre}the corners are not cleared: a value of the Corners tool is missing. Fill it in under Tools.",
                     &[("pre", &pre)],
                 ),
             )
@@ -153,7 +153,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining: nothing is left for the {v} {un} tool to clear.",
+                    "{pre}the main tool leaves nothing for the {v} {un} Corners tool to clear.",
                     &[
                         ("pre", &pre),
                         ("v", &num(to_fixed(rt.dia / ku, 4))),
@@ -215,7 +215,7 @@ fn prepare_rest(
             Note::of_op(
                 k,
                 tr_f(
-                    "{pre}rest machining: what is left is too narrow for the {v} {un} tool.",
+                    "⚠ {pre}the corners are not cleared: they are too narrow for the {v} {un} Corners tool. Choose a smaller one.",
                     &[
                         ("pre", &pre),
                         ("v", &num(to_fixed(rt.dia / ku, 4))),
@@ -392,7 +392,7 @@ impl TypedStrategy for Pocket {
         }
 
         if !by_pass && jobs.is_empty() {
-            // a pocket the main tool is too wide for is cut whole by its Corners tool, when it has one
+            // where the main tool fits in none of the shapes, its Corners tool cuts what it fits in itself
             if let Some(rest) = &ps.rest {
                 if let Some(rp) = prepare_rest(
                     input,
@@ -405,9 +405,12 @@ impl TypedStrategy for Pocket {
                     cancel,
                 )? {
                     let rn = tool_label(&rp.tool.name);
-                    let w = narrowest_width(&setup.region, setup.tool.dia);
+                    let w = widest_fit(&setup.region, setup.tool.dia);
+                    let n = separate(&setup.region).len() as u64;
                     notes.push(
-                        Note::of_op(k, tr_f("{pre}the {tool} is wider than the shape (about {w} {un}), so the whole pocket is cut with the Corners tool, the {corners}.",
+                        Note::of_op(k, tr_nf(n,
+                            "⚠ {pre}the {tool} does not fit in the shape (at most {w} {un} wide), so only the Corners tool, the {corners}, cuts here. Choose a smaller main tool.",
+                            "⚠ {pre}the {tool} fits in none of the {n} shapes (at most {w} {un} wide), so only the Corners tool, the {corners}, cuts here. Choose a smaller main tool.",
                             &[("pre", &pre), ("tool", &tool_label(&setup.tool.name)), ("w", &num(to_fixed(w / ku, 2))), ("un", &un), ("corners", &rn)]))
                             .code(NoteCode::PocketRestWholePocket)
                             .setting(Setting::Tool)
@@ -525,7 +528,7 @@ impl TypedStrategy for Pocket {
                         input.units.factor(),
                         input.units.name(),
                     )
-                    .unwrap_or_else(|| super::no_toolpath_note(k, &pre, &info.tool)),
+                    .unwrap_or_else(|| super::no_toolpath_note(k, &pre, &info.tool, input.units)),
                 );
                 Ok(planned)
             }

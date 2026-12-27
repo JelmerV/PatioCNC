@@ -3,7 +3,7 @@
 //! and its tool needs no stepover.
 use super::{air_lift, custom_feeds, CommonSettings, Diag, OpEnv, OpTools};
 use crate::flute::{max_depth, Flute};
-use crate::model::{OpParams, Tool};
+use crate::model::{Held, OpParams, Tool};
 use serde::Serialize;
 
 /// A Flute operation's settings.
@@ -12,7 +12,7 @@ pub struct FluteSettings {
     /// The tool, held to the machine's limits, with the operation's custom feeds and speeds applied and held again.
     pub tool: Tool,
     /// What the machine's limits held of those custom feeds and speeds, as words; empty when nothing was held.
-    pub held: String,
+    pub held: Held,
     /// The profile and pattern (the default flute when none is set), without the ids of its flipped paths.
     pub flute: Flute,
     /// The flipped paths ([`Flute::flip`]) as places among the shapes the operation cuts, rising; empty when both ends of its profile
@@ -46,7 +46,7 @@ pub(super) fn resolve(
     }
     let (tool, held) = match &p.custom {
         Some(cf) => custom_feeds(cf, main, &env.limits),
-        None => (main.clone(), String::new()),
+        None => (main.clone(), Held::default()),
     };
     let t = &tool;
     if !(common.depth > 0.0) {
@@ -102,7 +102,7 @@ mod tests {
             flute_of(&p, &e),
             FluteSettings {
                 tool: tool("ball"),
-                held: String::new(),
+                held: Held::default(),
                 flute: Flute::default(),
                 flipped: vec![],
                 deepest: 3.0,
@@ -142,6 +142,6 @@ mod tests {
         limited.limits.feed_max = Some(2500.0);
         let s = flute_of(&p, &limited);
         assert_eq!(s.tool.feed, 2500.0);
-        assert!(s.held.contains("feed"), "{}", s.held);
+        assert!(s.held.what.contains("feed"), "{}", s.held.what);
     }
 }

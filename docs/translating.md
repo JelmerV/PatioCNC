@@ -1,6 +1,6 @@
 # Translating PatioCNC
 
-PatioCNC is written in English and can be shown in other languages. Italian, Dutch, German, French and Spanish are available. Dutch, German, French and Spanish are complete; Italian shows some newer texts in English. None has been reviewed by a second native speaker yet. This page says how to add a language or improve one.
+PatioCNC is written in English and can be shown in other languages. Italian, Dutch, German, French and Spanish are available and complete. None has been reviewed by a second native speaker yet. This page says how to add a language or improve one.
 
 You do not need to know Rust to translate. You edit one file, `locales/<code>.json`, where `<code>` is the language code (`it` for Italian, `de` for German, `pt` for Portuguese). To try it in the app you need to build the app once (see the README, "Build and test").
 
@@ -76,7 +76,8 @@ cargo run -p patiocnc-core --bin patio-i18n -- check de
 A translator who is not sure of a translation (a technical word with more than one name at the machine, a sentence whose grammar depends on
 a text filled in) puts the text in `locales/<code>-review.csv`, the table `review` writes, with the doubt in its Note column ("Unsure: …").
 A reviewer reads that table first, writes any change in the Correction column, and puts it back with `apply` (above); a row whose
-translation is confirmed is taken out of the file. `locales/it-review.csv` lists the Italian of the machine manager and the post texts (new in 0.8.0) that wants a second opinion.
+translation is confirmed is taken out of the file. The tables are in `locales/`: `it-review.csv` (the longest), `nl-review.csv`,
+`de-review.csv`, `fr-review.csv` and `es-review.csv`.
 
 ## When the English changes
 
@@ -91,7 +92,7 @@ cargo run -p patiocnc-core --bin patio-i18n -- sync fr
 cargo run -p patiocnc-core --bin patio-i18n -- sync es
 ```
 
-Dutch, German, French and Spanish are complete: translate the new texts `sync` adds (they are the empty entries) in the same change, so they stay complete. In a sprint they are translated [once, for the whole sprint](engineering/sprint.md#leftovers-and-translations). `check <code>` counts what is missing.
+All five languages are complete: translate the new texts `sync` adds (they are the empty entries) in the same change, so they stay complete. In a sprint they are translated [once, for the whole sprint](engineering/sprint.md#leftovers-and-translations). `check <code>` counts what is missing.
 
 `extract` writes `locales/template.json` anew. `sync` keeps what is translated, adds the new texts empty and drops the ones no longer in the code. A changed English text is a new text: its old translation is dropped and it is shown in English until someone translates it. The test `tests/i18n.rs` fails when the template is out of date, when a translation has texts the code no longer has, or when braces or count forms are wrong.
 

@@ -76,7 +76,7 @@ pub fn dialog(
         if crate::csd::dialog_header_help(ui, tr("Surface"), true, |ui| {
             ui.label(tr("Takes a thin layer off the whole stock with a wide flat cutter, so the top is flat and level with the work zero. Use it on a new stock, or on the spoilboard to level the bed."));
             ui.add_space(4.0);
-            ui.label(tr("It adds an ordinary Pocket operation over a rectangle as big as the stock, so you can still change it in the Operations panel."));
+            ui.label(tr("It adds an ordinary Pocket operation over a rectangle as big as the stock, so you can still change it in Operations."));
         }) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
         let (c, _) = crate::zoomcard::seg2(ui, [tr("Stock top"), tr("Spoilboard")], [tr("Flatten the top of the material"), tr("Level the bed the material sits on")], tools.surface.spoil as usize);

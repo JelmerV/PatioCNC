@@ -13,7 +13,7 @@ use eframe::egui;
 /// All floating tool dialogs and generators owned by `App`.
 #[derive(Default)]
 pub struct ToolWindows {
-    /// The registered shape tools' window (`toolhost`): Combine, Align, Fillet and chamfer, Offset, Clean up, Nest, Finger
+    /// The registered shape tools (`toolhost`), tasks in the inspector: Combine, Align, Fillet and chamfer, Offset, Clean up, Nest, Finger
     /// joint, Box and every tool `patiocnc_core::tools::REGISTRY` adds.
     pub host: crate::toolhost::ToolHost,
     pub tile_fill: crate::tile_fill::TileFillTool,
@@ -28,16 +28,21 @@ pub struct ToolWindows {
     pub array: crate::array::ArrayTool,
     pub surface: crate::surface::SurfaceTool,
     pub reliefgen: crate::reliefgen::ReliefTool,
-    /// The selection tool windows that were open at the end of the last frame (see `one_tool_window`).
+    /// The selection tools that were open at the end of the last frame (see `one_tool_window`).
     pub seen: Vec<ToolWin>,
-    /// What the last Apply of a selection tool had to say when it changed nothing: shown in the tool's own window, not in the banner.
+    /// What the last Apply of a selection tool had to say when it changed nothing: shown with the tool, not in the banner.
     pub note: Option<(&'static str, String)>,
 }
 
 impl ToolWindows {
-    /// Closes the windows of the tools that work on the selection.
+    /// Closes the tools that work on the selection.
     pub fn close_selection(&mut self) {
         self.host.close();
+        self.close_windows();
+    }
+
+    /// Closes the tools with a window of their own.
+    pub fn close_windows(&mut self) {
         for w in WINDOWS {
             (w.close)(self);
         }
@@ -54,7 +59,7 @@ impl ToolWindows {
         self.text.rest = [1.0, 0.0, 0.0, 1.0];
     }
 
-    /// Whether any tool window is open: the tool host's, or one of [`WINDOWS`].
+    /// Whether any tool is open: the tool host's, or one of [`WINDOWS`].
     pub fn any_open(&self) -> bool {
         self.host.open.is_some() || WINDOWS.iter().any(|w| (w.is_open)(self))
     }

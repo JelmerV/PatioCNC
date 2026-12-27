@@ -140,6 +140,6 @@ Assembly\n\
 \n\
 Make it yours\n\
 - This is a live box: select it and choose Edit box to change its size, the number of compartments or the width of the fingers, or to add a lid.\n\
-- Measure your plywood and set its thickness in the Stock panel: the box is made again to fit it. The joints have 0.1 mm of play.",
+- Measure your plywood and set its thickness in Job setup: the box is made again to fit it. The joints have 0.1 mm of play.",
     )
 }

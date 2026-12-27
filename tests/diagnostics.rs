@@ -152,6 +152,31 @@ fn no_toolpath_is_a_coded_job_failure() {
     assert!(n.text.starts_with("No toolpath"), "{n}");
 }
 
+/// A refusal about one operation is of that operation, so its row can say so, and names it once.
+#[test]
+fn a_refusal_about_one_operation_names_it() {
+    let narrow = |d: &mut ProjectData| {
+        let own = d.ops[1].id;
+        d.loops.clear();
+        d.ops[1].p.kind = OpKind::Pocket;
+        (d.loops).push(shapes::new_rect([5.0, 5.0], [15.0, 6.0], 0.0, Some(own)));
+    };
+    for too_narrow in [false, true] {
+        let mut d = project("two_ops_toolchange");
+        let code = if too_narrow {
+            narrow(&mut d);
+            NoteCode::NoToolpath
+        } else {
+            d.ops[1].p.depth = f64::NAN;
+            NoteCode::OutOfRange
+        };
+        let n = failure(&d);
+        assert_eq!((n.code, n.op), (code, Some(1)), "{n}");
+        assert_eq!(n.context().operation, Some(d.ops[1].id));
+        assert_eq!(n.text.matches("Operation 2").count(), 1, "{n}");
+    }
+}
+
 /// A number no machine could use is refused with its code before anything is prepared.
 #[test]
 fn out_of_range_input_is_coded() {
@@ -416,14 +441,14 @@ fn pocket_rest_note_names_the_rest_row_and_the_second_tool() {
     });
     d.ops[0].p.rest = Some("no-such-tool".into());
     let n = find(&generate_ok(&d), NoteCode::PocketRestMissing);
-    assert_eq!(n.level, NoteLevel::Info);
+    assert_eq!(n.level, NoteLevel::Warning);
     assert_eq!(n.op, Some(0));
     assert_eq!(n.context().operation, Some(d.ops[0].id));
     assert_eq!(n.context().setting, Some(Setting::Rest));
     assert_eq!(n.context().role, Some(ToolRole::Second));
     assert_eq!(
         n.text,
-        "Op 1: rest machining skipped: its tool is not in the tool list."
+        "⚠ Op 1: the corners are not cleared: the Corners tool is not in the tool list. Choose another one."
     );
 
     // a Corners tool as large as the main tool: the note names that tool and both diameters, unrounded
@@ -458,10 +483,16 @@ fn profile_tabs_skipped_note_names_the_tab_height() {
     assert_eq!(n.context().setting, Some(Setting::TabHeight));
     assert_eq!(
         n.text,
-        "Op 1: tabs skipped: the tab height must be smaller than the cut depth."
+        "Op 1: the holding tabs are left out: the cut is not deep enough for them, and does not go through the stock."
     );
     assert_eq!(value(&n, "depth"), 3.0);
     assert_eq!(value(&n, "height"), 5.0);
+
+    // through the stock they are missed: what is cut out comes loose
+    d.stock.t = 3.0;
+    let n = find(&generate_ok(&d), NoteCode::TabsSkipped);
+    assert_eq!(n.level, NoteLevel::Warning);
+    assert!(n.text.contains("Make them lower."), "{n}");
 }
 
 /// A Drill on a shape that is not a circle drills its centre and says so, about the operation's shapes.
@@ -474,14 +505,14 @@ fn drill_non_circle_note_is_coded() {
         ]
     });
     let n = find(&generate_ok(&d), NoteCode::DrillNonCircle);
-    assert_eq!(n.level, NoteLevel::Info);
+    assert_eq!(n.level, NoteLevel::Warning);
     assert_eq!(n.op, Some(0));
     assert_eq!(n.context().operation, Some(d.ops[0].id));
     assert_eq!(n.context().setting, Some(Setting::Shapes));
     assert_eq!(value(&n, "shapes"), 1.0);
     assert_eq!(
         n.text,
-        "Op 1: 1 shape(s) are not circles; drilled at their centre."
+        "⚠ Op 1: 1 shape is not a circle: only a hole is drilled at its centre."
     );
 }
 

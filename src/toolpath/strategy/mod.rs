@@ -5,8 +5,8 @@ use super::oppath::{Cancel, GenError, OpPath};
 use super::plan::{finish_depths, reversed, OpCtx, PlanTool};
 use super::{no_shapes_note, num, to_fixed, ShapeKind, TabMark, ToolGeo};
 use crate::clip::{self, Path};
-use crate::i18n::{tr_f, tr_nf};
-use crate::model::{Tool, Units};
+use crate::i18n::{tr, tr_f, tr_nf};
+use crate::model::{Held, Strain, Tool, Units};
 use crate::modes::CutDir;
 use crate::opkind::{OpKind, Setting};
 use crate::opsettings::{Clearing, KindSettings, WallSettings};
@@ -309,6 +309,8 @@ pub(super) struct CutSetup<'a> {
     pub(super) fz: Vec<f64>,
     pub(super) fz_limited: bool,
     pub(super) tabs_req: bool,
+    /// The cut goes through the stock.
+    pub(super) through: bool,
     pub(super) tabs_on: bool,
     pub(super) ctx: OpCtx,
 }
@@ -425,15 +427,15 @@ pub(super) fn prepare_cut_to<'a>(
             let text = if kind == OpKind::Online {
                 tr_nf(
                     near.len() as u64,
-                    "⚠ {pre}{n} outline lies almost on top of another one, near {x}, {y} {un}: both are cut. Delete one of them.",
-                    "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: all of them are cut. Delete one of each pair.",
+                    "⚠ {pre}{n} outline lies almost on top of another one near {x}, {y} {un}: both are cut. Delete one of them.",
+                    "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: all are cut. Delete one of each pair.",
                     &args,
                 )
             } else {
                 tr_nf(
                     near.len() as u64,
-                    "⚠ {pre}{n} outline lies almost on top of another one, near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of them.",
-                    "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: only the thin ring between the two counts as the shape, so the tool can cut into the part. Delete one of each pair.",
+                    "⚠ {pre}{n} outline lies almost on top of another one near {x}, {y} {un}: the tool can cut into the part. Delete one of them.",
+                    "⚠ {pre}{n} outlines lie almost on top of another one, first near {x}, {y} {un}: the tool can cut into the part. Delete one of each pair.",
                     &args,
                 )
             };
@@ -451,14 +453,7 @@ pub(super) fn prepare_cut_to<'a>(
         .filter(|l| !l.closed())
         .map(|l| l.path())
         .collect();
-    if depth > env.stock_t {
-        notes.push(depth_exceeds_note(
-            k,
-            tr_f("⚠ {pre}depth exceeds stock thickness.", &[("pre", &pre)]),
-            depth,
-            env.stock_t,
-        ));
-    }
+    notes.extend(depth_exceeds_note(k, depth, env.stock_t, input.units));
     // drilling and boring go by each shape's own circle; the union of the shapes (slow when there are many) is not needed
     let region = if matches!(kind, OpKind::Drill | OpKind::Bore) {
         Vec::new()
@@ -576,6 +571,7 @@ pub(super) fn prepare_cut_to<'a>(
         fz,
         fz_limited,
         tabs_req,
+        through: depth >= env.stock_t - 0.01,
         tabs_on,
         ctx,
     }))
@@ -585,18 +581,25 @@ pub(super) fn prepare_cut_to<'a>(
 /// names the tool in the sentence: empty or `V-bit`/`finishing` for the main tool, `flat end mill`/`roughing` for the second; the
 /// note names that tool's role and `id`, and the custom feeds row (`Custom2` for a relief's roughing tool).
 pub(super) fn custom_feeds_note(
-    what: &str,
+    held: &Held,
     notes: &mut Vec<Note>,
     k: usize,
     which: &str,
     id: Option<&str>,
 ) {
-    if !what.is_empty() {
+    if !held.what.is_empty() {
         let pre = format!("Op {}: ", k + 1);
-        let who = if which.is_empty() {
+        let name = match which {
+            "V-bit" => tr("V-bit"),
+            "flat end mill" => tr("flat end mill"),
+            "finishing" => tr("finishing"),
+            "roughing" => tr("roughing"),
+            other => other,
+        };
+        let who = if name.is_empty() {
             String::new()
         } else {
-            format!(" ({which})")
+            format!(" ({name})")
         };
         let (role, setting) = match which {
             // the Custom row also holds the flat end mill's feeds (`custom2` of a two-tool kind)
@@ -604,27 +607,43 @@ pub(super) fn custom_feeds_note(
             "roughing" => (ToolRole::Second, Setting::Custom2),
             _ => (ToolRole::Main, Setting::Custom),
         };
-        let n = Note::of_op(
-            k,
+        let args: [(&str, &dyn std::fmt::Display); 4] = [
+            ("pre", &pre),
+            ("who", &who),
+            ("what", &held.what),
+            (
+                "advice",
+                &held.strain.map(Strain::advice).unwrap_or_default(),
+            ),
+        ];
+        let text = if held.strain.is_some() {
             tr_f(
-                "⚠ {pre}Custom feeds and speeds{who} held to the machine's limits: {what}.",
-                &[("pre", &pre), ("who", &who), ("what", &what)],
-            ), // the sign first, like every warning note
-        )
-        .code(NoteCode::CustomFeedsHeld)
-        .tool(role, id)
-        .setting(setting);
+                "⚠ {pre}the machine's limits change the custom feeds and speeds{who}: {what}. {advice}",
+                &args,
+            )
+        } else {
+            tr_f(
+                "{pre}the machine's limits change the custom feeds and speeds{who}: {what}.",
+                &args,
+            )
+        };
+        let n = Note::of_op(k, text)
+            .code(NoteCode::CustomFeedsHeld)
+            .tool(role, id)
+            .setting(setting);
         notes.push(n);
     }
 }
 
-/// `{pre}{n} drill point(s) skipped: only Drill operations use points.`
+/// Drill points that an operation other than a Drill leaves out.
 pub(super) fn points_skipped_note(k: usize, pre: &str, n: usize) -> Note {
     Note::of_op(
         k,
-        tr_f(
-            "{pre}{n} drill point(s) skipped: only Drill operations use points.",
-            &[("pre", &pre), ("n", &n)],
+        tr_nf(
+            n as u64,
+            "⚠ {pre}{n} drill point is left out: only a Drill operation uses points.",
+            "⚠ {pre}{n} drill points are left out: only a Drill operation uses points.",
+            &[("pre", &pre)],
         ),
     )
     .code(NoteCode::PointsSkipped)
@@ -632,13 +651,39 @@ pub(super) fn points_skipped_note(k: usize, pre: &str, n: usize) -> Note {
     .value("points", n as f64, Unit::Count)
 }
 
-/// `{pre}{n} open path(s) skipped.`
+/// Holding tabs `height` mm high that a cut `depth` mm deep leaves out altogether, and why. Whether that lets something come loose
+/// (`needed`) only the whole job tells: `left_out` asks it once every operation is known.
+pub(super) fn tabs_skipped_note(
+    k: usize,
+    height: f64,
+    depth: f64,
+    through: bool,
+    needed: bool,
+) -> Note {
+    let args: [(&str, &dyn std::fmt::Display); 1] = [("pre", &format!("Op {}: ", k + 1))];
+    let text = match (needed, height > 0.0) {
+        (true, true) => tr_f("⚠ {pre}the holding tabs are left out, because they are as high as the cut is deep, or higher. Make them lower.", &args),
+        (true, false) => tr_f("⚠ {pre}the holding tabs are left out, because they have no height. Make them higher.", &args),
+        (false, _) if through => tr_f("{pre}the holding tabs are left out: nothing that needs them comes loose.", &args),
+        (false, true) => tr_f("{pre}the holding tabs are left out: the cut is not deep enough for them, and does not go through the stock.", &args),
+        (false, false) => tr_f("{pre}the holding tabs are left out, because they have no height.", &args),
+    };
+    Note::of_op(k, text)
+        .code(NoteCode::TabsSkipped)
+        .setting(Setting::TabHeight)
+        .value("height", height, Unit::Mm)
+        .value("depth", depth, Unit::Mm)
+}
+
+/// Open shapes in an operation that needs closed ones, in the words the drawing's check has for them.
 pub(super) fn open_skipped_note(k: usize, pre: &str, n: usize) -> Note {
     Note::of_op(
         k,
-        tr_f(
-            "{pre}{n} open path(s) skipped.",
-            &[("pre", &pre), ("n", &n)],
+        tr_nf(
+            n as u64,
+            "⚠ {pre}{n} open shape is left out: only closed shapes are cut here. Close it, or cut it with Profile on the line.",
+            "⚠ {pre}{n} open shapes are left out: only closed shapes are cut here. Close them, or cut them with Profile on the line.",
+            &[("pre", &pre)],
         ),
     )
     .code(NoteCode::OpenPathsSkipped)
@@ -646,13 +691,29 @@ pub(super) fn open_skipped_note(k: usize, pre: &str, n: usize) -> Note {
     .value("paths", n as f64, Unit::Count)
 }
 
-/// The depth-exceeds-stock note (`text` is that sentence), with the depth and the stock thickness, mm.
-pub(super) fn depth_exceeds_note(k: usize, text: String, depth: f64, stock: f64) -> Note {
-    Note::of_op(k, text)
+/// The note of an operation set so deep that it can cut into the table under a stock of `stock` mm. The depth of a V-carve or a
+/// relief is only its limit, so the note does not say that it does.
+pub(super) fn depth_exceeds_note(k: usize, depth: f64, stock: f64, units: Units) -> Option<Note> {
+    if !crate::checks::into_table(depth, stock) {
+        return None;
+    }
+    let dec = if units == Units::Imperial { 4 } else { 2 };
+    let fl = |v: f64| num(to_fixed(v / units.factor(), dec));
+    let text = tr_f(
+        "⚠ {pre}the depth ({d} {un}) is more than the stock is thick ({t} {un}): the tool can cut into the table. Reduce the depth.",
+        &[
+            ("pre", &format!("Op {}: ", k + 1)),
+            ("d", &fl(depth)),
+            ("t", &fl(stock)),
+            ("un", &units.name()),
+        ],
+    );
+    let note = Note::of_op(k, text)
         .code(NoteCode::DepthExceedsStock)
         .setting(Setting::Depth)
         .value("depth", depth, Unit::Mm)
-        .value("stock", stock, Unit::Mm)
+        .value("stock", stock, Unit::Mm);
+    Some(note)
 }
 
 /// The too-many-passes failure (`text` is its sentence): the pass depth and depth, mm, and the passes.
@@ -703,11 +764,42 @@ fn passes_refused(
         .value("passes", n as f64, Unit::Count)
 }
 
-/// `{pre}no toolpath (tool too large?).`
-pub(super) fn no_toolpath_note(k: usize, pre: &str, tool: &Tool) -> Note {
+/// The diameter of `tool` in `units`, for a sentence.
+pub(super) fn tool_width(tool: &Tool, units: Units) -> String {
+    let dec = if units == Units::Imperial { 4 } else { 2 };
+    num(to_fixed(tool.dia / units.factor(), dec))
+}
+
+/// Whether the closed shapes of an operation cancel each other.
+pub(super) fn no_area(closed: &[Path], region: &[Path]) -> bool {
+    region.is_empty() && !closed.is_empty()
+}
+
+/// An operation that cuts nothing because its closed shapes cancel each other ([`no_area`]).
+pub(super) fn no_area_note(k: usize, pre: &str) -> Note {
     Note::of_op(
         k,
-        tr_f("{pre}no toolpath (tool too large?).", &[("pre", &pre)]),
+        tr_f(
+            "⚠ {pre}nothing is cut, because its closed shapes enclose no area. Look for two outlines on top of each other.",
+            &[("pre", &pre)],
+        ),
+    )
+    .code(NoteCode::OpNoToolpath)
+    .setting(Setting::Shapes)
+}
+
+/// An operation that cuts nothing, when nothing better is known about why.
+pub(super) fn no_toolpath_note(k: usize, pre: &str, tool: &Tool, units: Units) -> Note {
+    Note::of_op(
+        k,
+        tr_f(
+            "⚠ {pre}nothing is cut. The {v} {un} tool may be too large for its shapes.",
+            &[
+                ("pre", &pre),
+                ("v", &tool_width(tool, units)),
+                ("un", &units.name()),
+            ],
+        ),
     )
     .code(NoteCode::OpNoToolpath)
     .setting(Setting::Tool)

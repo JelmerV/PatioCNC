@@ -1,4 +1,4 @@
-//! The sections of an operation card (workspace plan U3b, `docs/plans/workspace-layout.md`, "Operation settings"): the body is
+//! The sections of an operation card (`docs/engineering/interface.md`, *Where things go*): the body is
 //! drawn in the order of `opkind::Section::BODY` (Shapes, Tool, Depth, Path, Entry and holding, At the machine), each with its
 //! heading when it has rows. Which section a setting sits in is the core's (`opkind::section_on`); this file only says which of them
 //! have a row on this card.
@@ -29,6 +29,68 @@ pub(super) fn has(p: &OpParams, tools: &[Tool], adv: bool, x: Section) -> bool {
 /// Temporary UI state keyed by operation, independent of order and project edits.
 fn key(id: OperationId, section: Section) -> egui::Id {
     egui::Id::unique(("operation_section", id, section))
+}
+
+/// The rows that hold a setting, the best first: a number in the row of its own name, else the switch or the list it belongs to.
+fn rows_of(s: Setting) -> Vec<String> {
+    use Setting as S;
+    let others: &[&str] = match s {
+        S::Shapes => &["shapes"],
+        S::Tool => &["tool"],
+        S::Tool2 => &["tool2"],
+        S::Rest => &["rest"],
+        S::Corners => &["corners"],
+        S::WallLeave => &["w_leave"],
+        S::FinishPass => &["f_pass"],
+        S::ThroughOffset | S::CutThrough => &["cut_through"],
+        S::FlatPass => &["flat_pass"],
+        S::VbitPass => &["vbit_pass"],
+        S::Dir => &["dir"],
+        S::Ramp => &["ramp"],
+        S::Tabs => &["tabs"],
+        S::TabLayout => &["TabCount", "placement"],
+        S::Helix => &["helix"],
+        S::Lead => &["lead"],
+        S::Clearing => &["clearing"],
+        S::CornerSlow => &["cslow"],
+        S::Overrun => &["overrun_on"],
+        S::Piece => &["piece"],
+        S::PieceStock => &["zm"],
+        S::Hatch => &["hatch"],
+        S::FinishLines => &["lines"],
+        S::Join => &["join"],
+        S::Custom => &["custom"],
+        S::Custom2 => &["custom2"],
+        S::Rough => &["rough"],
+        S::Finish => &["finish"],
+        S::Air => &["air"],
+        S::Pause => &["pause"],
+        S::FluteProfile => &["shape"],
+        S::FlutePattern => &["preset"],
+        _ => &[],
+    };
+    let mut keys = vec![s.name()];
+    keys.extend(others.iter().map(|k| (*k).to_owned()));
+    keys
+}
+
+/// Has the card of operation `o` show setting `s`: its section is unfolded, an advanced row comes out with *Advanced options*, and
+/// the row's control is scrolled to and takes the keyboard focus once it is drawn.
+pub fn show_setting(
+    ctx: &egui::Context,
+    chrome: &mut crate::app::Chrome,
+    o: &patiocnc_core::model::Operation,
+    tools: &[Tool],
+    s: Setting,
+) {
+    let adv = crate::widgets::op_advanced(ctx);
+    if !row_on(&o.p, s, tools, adv) && row_on(&o.p, s, tools, true) {
+        crate::widgets::set_op_advanced(ctx, true);
+        chrome.show_op_advanced = true;
+    }
+    ctx.data_mut(|d| d.insert_temp(key(o.id, drawn_in(&o.p, s)), false));
+    let rows = rows_of(s).iter().map(egui::Id::unique).collect();
+    crate::fields::row::focus::want(ctx, egui::Id::unique(o.id), rows);
 }
 
 pub(in crate::panels::project) fn fold_all(

@@ -9,9 +9,13 @@ extern bool patio_quit(void);
 
 // A window that is covered, minimised or hidden draws no frames, and only a frame opens a file or asks about unsaved changes.
 static void bringForward(NSApplication *app) {
+    // Still starting: winit activates the app once its menu is ready.
+    if (app.windows.count == 0) return;
     [app unhide:nil];
     for (NSWindow *window in app.windows) {
         if (window.miniaturized) [window deminiaturize:nil];
+        // macOS may refuse the activation below, but not this.
+        if (window.visible) [window orderFrontRegardless];
     }
     [app activateIgnoringOtherApps:YES];
 }
@@ -34,6 +38,8 @@ static NSApplicationTerminateReply shouldTerminate(id self, SEL selector, NSAppl
 }
 
 void patio_observe_launch(void) {
+    // main reads the command line itself. AppKit would open the same file a second time.
+    [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"NSTreatUnknownArgumentsAsOpen": @"NO"}];
     [[NSNotificationCenter defaultCenter]
         addObserverForName:NSApplicationWillFinishLaunchingNotification
         object:nil queue:nil usingBlock:^(NSNotification *note) {

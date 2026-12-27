@@ -66,7 +66,7 @@ fn scroll(mode: Mode, source: Option<Source>, delta: Vec2, pinch: f32) -> (Vec2,
 
 // Forget the previous owner when another panel receives a fresh finger scroll.
 pub fn begin_frame(ctx: &Context) {
-    if ctx.input(|i| !i.focused || i.scroll_source() == Some(Source::Trackpad)) {
+    if ctx.input(|i| i.scroll_source() == Some(Source::Trackpad)) {
         ctx.data_mut(|d| d.remove::<Id>(Id::unique("scroll owner")));
     }
 }
@@ -148,11 +148,16 @@ mod tests {
     }
 
     #[test]
-    fn the_wheel_zooms_a_window_that_does_not_have_the_focus() {
+    fn a_window_without_the_focus_zooms_and_keeps_its_momentum() {
         use egui::{Event, Modifiers, MouseWheelUnit, RawInput, Sense, TouchPhase};
         let ctx = Context::default();
-        let mut zoom = 1.;
-        for _ in 0..2 {
+        let mut moved = vec![];
+        for source in [
+            Source::Wheel,
+            Source::Wheel,
+            Source::Trackpad,
+            Source::Momentum,
+        ] {
             let events = vec![
                 Event::PointerMoved(egui::pos2(40., 40.)),
                 Event::MouseWheel {
@@ -160,7 +165,7 @@ mod tests {
                     delta: Vec2::new(0., 1.),
                     phase: TouchPhase::Move,
                     modifiers: Modifiers::NONE,
-                    source: Source::Wheel,
+                    source,
                 },
             ];
             let input = RawInput {
@@ -169,11 +174,13 @@ mod tests {
                 ..Default::default()
             };
             let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                begin_frame(ui.ctx());
                 let resp = ui.allocate_response(Vec2::splat(200.), Sense::click_and_drag());
-                zoom = read(&resp, Mode::Automatic, true).zoom;
+                let m = read(&resp, Mode::Automatic, true);
+                moved.push((m.zoom > 1., m.pan.y > 0.));
             });
         }
-        assert!(zoom > 1.);
+        assert_eq!(moved[1..], [(true, false), (false, true), (false, true)]);
     }
 
     #[test]

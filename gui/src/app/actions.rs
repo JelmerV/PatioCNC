@@ -13,7 +13,10 @@ use patiocnc_core::usage::Surface;
 use patiocnc_core::workflow::{self, StepOf};
 
 mod reasons;
+mod shortcut;
 use reasons::*;
+pub use shortcut::Shortcut;
+use shortcut::{cmd, cmd_shift, plain};
 
 /// One action. The order of the variants is the order of [`ACTIONS`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -182,69 +185,6 @@ impl Group {
             Group::Steps => n_("Steps"),
             Group::Help => n_("Help"),
         }
-    }
-}
-
-/// A key combination (`Ctrl` is `Cmd` on a Mac, as everywhere in the app).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Shortcut {
-    pub mods: Modifiers,
-    pub key: Key,
-}
-
-const fn plain(key: Key) -> Shortcut {
-    Shortcut {
-        mods: Modifiers::NONE,
-        key,
-    }
-}
-const fn cmd(key: Key) -> Shortcut {
-    Shortcut {
-        mods: Modifiers::COMMAND,
-        key,
-    }
-}
-const fn cmd_shift(key: Key) -> Shortcut {
-    Shortcut {
-        mods: Modifiers {
-            alt: false,
-            ctrl: false,
-            shift: true,
-            mac_cmd: false,
-            command: true,
-        },
-        key,
-    }
-}
-
-impl Shortcut {
-    /// As the menus and the shortcut window write it: "Ctrl+Shift+Z", "Del", "F1".
-    pub fn text(self) -> String {
-        let mut s = String::new();
-        if self.mods.command {
-            s.push_str(if cfg!(target_os = "macos") {
-                "Cmd+"
-            } else {
-                "Ctrl+"
-            });
-        }
-        if self.mods.shift {
-            s.push_str("Shift+");
-        }
-        s.push_str(match self.key {
-            Key::Delete => "Del",
-            Key::Comma => ",",
-            Key::Backspace => "Backspace",
-            Key::Num1 => "1",
-            Key::Num2 => "2",
-            Key::Num3 => "3",
-            k => k.name(),
-        });
-        s
-    }
-    /// A plain letter or Delete: off while tabs are placed or points edited (those modes have keys of their own).
-    fn is_plain(self) -> bool {
-        !self.mods.command && !self.mods.alt && !matches!(self.key, Key::F1 | Key::F2)
     }
 }
 

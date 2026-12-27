@@ -227,13 +227,7 @@ pub(crate) fn lines(samples: &[P], closed: bool, f: &Fit) -> Option<Vec<P>> {
             return None;
         }
         if cursor < e.start {
-            let gap = &p[cursor..=e.start];
-            // A curve through the few points of a rounded or pointed end can loop back over itself.
-            if gap.len() <= 8 {
-                out.extend(gap);
-            } else {
-                out.extend(open(gap, f));
-            }
+            out.extend(open(&p[cursor..=e.start], f));
             out.pop();
         }
         out.push(a);
@@ -250,7 +244,28 @@ pub(crate) fn lines(samples: &[P], closed: bool, f: &Fit) -> Option<Vec<P>> {
             return None;
         }
     }
-    Some(out)
+    // Straightening one side of a thin or pointed part can push it through the other side.
+    // So can a curve through the few points left at its end.
+    (!crosses(&out, closed)).then_some(out)
+}
+
+/// Whether a path crosses itself. Segments are taken from left to right, so each meets only those that overlap it.
+fn crosses(p: &[P], closed: bool) -> bool {
+    let mut all: Vec<(P, P)> = p.windows(2).map(|w| (w[0], w[1])).collect();
+    if closed {
+        all.push((p[p.len() - 1], p[0]));
+    }
+    all.sort_by(|a, b| a.0[0].min(a.1[0]).total_cmp(&b.0[0].min(b.1[0])));
+    let split = |a: (P, P), b: (P, P)| {
+        let d = sub(a.1, a.0);
+        cross(d, sub(b.0, a.0)) * cross(d, sub(b.1, a.0)) < 0.0
+    };
+    all.iter().enumerate().any(|(i, &a)| {
+        all[i + 1..]
+            .iter()
+            .take_while(|b| b.0[0].min(b.1[0]) <= a.0[0].max(a.1[0]))
+            .any(|&b| split(a, b) && split(b, a))
+    })
 }
 
 #[cfg(test)]
@@ -451,17 +466,8 @@ mod tests {
         assert!(circle(&p, 1., 60.).is_none());
     }
 
-    fn crosses_itself(p: &[P]) -> bool {
-        let ends = |i: usize| (p[i], p[(i + 1) % p.len()]);
-        let split = |a: (P, P), b: (P, P)| {
-            let d = sub(a.1, a.0);
-            cross(d, sub(b.0, a.0)) * cross(d, sub(b.1, a.0)) < 0.0
-        };
-        (0..p.len())
-            .any(|i| (i + 1..p.len()).any(|j| split(ends(i), ends(j)) && split(ends(j), ends(i))))
-    }
-
-    /// Long thin wedges, hard-edged as in a scan: the few points left at a tip must not make the outline cross itself.
+    /// Long thin wedges, hard-edged as in a scan: the few points left at a tip, and a side straightened
+    /// close to the other one, must not make the outline cross itself.
     #[test]
     fn thin_wedges_do_not_cross_themselves() {
         let mut crossed = vec![];
@@ -491,7 +497,7 @@ mod tests {
                         .iter()
                         .map(|q| [q[0] as f64, q[1] as f64])
                         .collect();
-                    if crosses_itself(&p) {
+                    if crosses(&p, true) {
                         crossed.push((turn, wide));
                     }
                 }

@@ -265,3 +265,39 @@ fn marlin_output_has_no_spindle_words_and_asks_the_operator() {
         "Marlin (no spindle control)"
     );
 }
+
+/// The same job with controller-safe ASCII and with pasted operator text must
+/// produce exactly the same blocks, including the drill order and every depth.
+#[test]
+fn operator_text_keeps_numbers_and_never_changes_motion() {
+    let mut seed = 0x4012_6d89_u32;
+    for _ in 0..32 {
+        seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        let mut d = drill_project(1.0 + f64::from(seed % 800) / 100., Some(1.));
+        on(&mut d, Dialect::Grbl);
+        d.loops.rotate_left((seed % 3) as usize);
+        let n = 1 + seed % 50;
+        let mut run = |start: &str, end: &str, pause: String| {
+            set(
+                &mut d,
+                crate::post::START_CODE,
+                PropValue::Text(start.into()),
+            );
+            set(&mut d, crate::post::END_CODE, PropValue::Text(end.into()));
+            d.ops[0].p.pause = Some(pause);
+            generate(&d, Units::Metric).unwrap().program_text()
+        };
+        let expected = run(
+            "M8 (Mist {on})",
+            "M9 (Mist {off})",
+            format!("Z-{n} mm for 5-10 s"),
+        );
+        let actual = run(
+            "M8 (Mist! {on})",
+            "M9 (Mist {off!})",
+            format!("Z−{n} mm for 5–10 s!"),
+        );
+        assert!(actual.contains(&format!("Z-{n} mm for 5-10 s")));
+        assert_eq!(actual, expected);
+    }
+}

@@ -212,7 +212,7 @@ const CASES: &[Case] = &[
         name: "the first pass left out",
         job: pocket,
         base: nothing,
-        sees: What::Step,
+        sees: What::LoadLong,
         edit: |v| {
             let a = nth(v, 0, |l| word(l, 'Z') == Some(-3.0));
             let b = nth(v, 0, |l| word(l, 'Z') == Some(-6.0));

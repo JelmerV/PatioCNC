@@ -518,6 +518,9 @@ fn limits(data: &ProjectData, out: &Output) -> Vec<Finding> {
     found
 }
 
+mod route;
+pub use route::{obstructions, split_obstruction};
+
 fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
     let mut found = Vec::new();
     // ---- against the drawing ----
@@ -631,25 +634,9 @@ fn contacts(data: &ProjectData, out: &Output) -> Vec<Finding> {
             ]
         };
 
-        // A vertical lift cannot add a collision at the already checked endpoint.
-        // Test the horizontal return at its actual height, never a diagonal to the park.
-        let returning = (i + 1 == out.moves.len())
-            .then(|| clamps::park(data, out))
-            .flatten()
-            .map(|to| ([m.to[0], m.to[1], to[2]], to, None));
-        for (from, to, mv) in std::iter::once((m.from, m.to, Some(i))).chain(returning) {
-            for (ci, c) in data.clamps.iter().enumerate() {
-                let Some(part) = clamp_contact_seg(c, from, to, r, holder) else {
-                    continue;
-                };
-                let point = clamp_first_contact(c, from, to, r, holder);
-                let kind = match part {
-                    Part::Cutter => Kind::Clamp,
-                    Part::Holder => Kind::Holder,
-                };
-                note(&mut found, kind, mv, point, String::new(), Some(ci));
-            }
-        }
+        clamps::hits(data, out, i, r, holder, |kind, mv, point, ci| {
+            note(&mut found, kind, mv, point, String::new(), Some(ci));
+        });
         if let Some(h) = holder {
             found.extend(watch.look(data, &sim, &out.moves, i, h, r));
         }

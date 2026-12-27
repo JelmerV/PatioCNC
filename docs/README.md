@@ -25,7 +25,7 @@ See [contributor workflows and skills](../AGENTS.md). Start with the [product](p
 | [`arm64.md`](arm64.md) | Running on a 64-bit Raspberry Pi: what was tried, what is unknown, the options for shipping an ARM64 build | contributors, maintainers |
 | [`macos-notarization.md`](macos-notarization.md) | How the macOS dmg would be signed with a Developer ID and notarized, what that costs, and the ad-hoc fallback | maintainers |
 
-The [static website](../website/index.html) can be deployed manually by [Pages](../.github/workflows/pages.yml). See [publishing](engineering/website.md).
+[Publishing PatioCNC](engineering/releases.md) covers version tags, drafts, public previews and promotion. [Pages](../.github/workflows/pages.yml) deploys the [static website](../website/index.html) on release publication and promotion or by [manual dispatch](engineering/website.md).
 
 ## History
 

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<WixLocalization Culture="en-us" xmlns="http://schemas.microsoft.com/wix/2006/localization">
+  <String Id="WelcomeDlgTitle">{\WixUI_Font_Bigger}Welcome to [ProductName]</String>
+  <String Id="WelcomeDlgDescription">Design parts and preview CNC toolpaths in 3D. Setup installs PatioCNC for all users, adds a Start menu shortcut and registers .patio projects. Click Next to continue.</String>
+</WixLocalization>

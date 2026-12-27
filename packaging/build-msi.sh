@@ -26,7 +26,8 @@ cp packaging/windows/license.rtf "$STAGE/license.rtf"
 CANDLE=${CANDLE:-candle}
 LIGHT=${LIGHT:-light}
 OBJ=target/windows-msi
-"$CANDLE" -nologo -arch x64 -ext WixUIExtension \
+"$CANDLE" -nologo -arch x64 -ext WixUIExtension -ext WixUtilExtension \
+  -dArtworkDir="$(winpath "$PWD/packaging/windows")" \
   -dProductVersion="$VER" \
   -dSourceDir="$(winpath "$PWD/$STAGE")" \
   -dIconPath="$(winpath "$PWD/assets/patiocnc.ico")" \
@@ -36,7 +37,8 @@ OBJ=target/windows-msi
 
 OUT="PatioCNC-$VER-windows-x86_64.msi"
 rm -f "$OUT"
-"$LIGHT" -nologo -ext WixUIExtension -cultures:en-us \
+"$LIGHT" -nologo -ext WixUIExtension -ext WixUtilExtension -cultures:en-us \
+  -loc "$(winpath "$PWD/packaging/windows/en-us.wxl")" \
   -out "$(winpath "$PWD/$OUT")" \
   "$(winpath "$PWD/$OBJ/patiocnc.wixobj")"
 echo "Built $OUT"

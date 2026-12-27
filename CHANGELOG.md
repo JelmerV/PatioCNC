@@ -10,6 +10,8 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 **What no longer opens:** projects of 0.9.1 and earlier PatioCNC versions, and machines saved without a safe Z. A message names the file,
 which is not changed. PutiaCNC projects still open.
 
+<!-- release-details -->
+
 - **Groups can hold groups, on any layers.** *Group* (`Ctrl+G`) keeps the layers, operations and tabs of the shapes.
   Grouping can change the order in which shapes are cut; what is inside an outline is still cut first.
 - **Double-click a group to open it.** `Esc` goes one level up.
@@ -49,16 +51,21 @@ which is not changed. PutiaCNC projects still open.
 - **TX-35:** your own *Start code* and *End code*.
 - **Opening a project with tools you do not have** asks which of your own tools take their place, in all operations at once. What is in
   your tool rack is suggested first. Undo puts the project's tools back.
+- **One file per tool or operation** is not saved when a file would hit a clamp or leave the machine's travel where the whole job does not.
+- **The cutting length** of an operation's second and corner tools is checked too.
 - **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
 - **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
   and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.
 - **Changing the tool** of an operation resets its custom feeds, and a pass that is too deep for the new tool.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
 - **Hidden corner relief:** *T-bone, short wall* cuts the notch into the side of a tenon, so the joint hides it.
+- **Welcome to PatioCNC.** Explore an engraved sample in 3D, set up your machine, open a project or start with a blank drawing. Review the settings before applying them.
+- **The setup assistant** never replaces machines or tools you already have, and waits when you start PatioCNC by opening a project.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
 - **Fixed for GRBL:** the notes at the top of a program with a tool change could stop it with an error or a feed hold. Warnings there are now
   in capitals. In pause messages, tool names and comments, `!` is left out and `~` becomes `-`.
+- **Fixed for large transparent pictures:** no dark edge or groove any more around the picture when you trace it or make a relief of it.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
   project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
   stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.

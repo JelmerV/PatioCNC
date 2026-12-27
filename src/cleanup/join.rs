@@ -27,13 +27,18 @@ pub(super) fn ends(l: &LoopData) -> (P, P) {
 }
 
 /// Pieces joined so far, in order: shape index and whether it runs backwards. `points` counts the points a polyline of
-/// them has (shared ends once), as the old point join counted them: a chain closes only with three or more.
+/// them has (shared ends once), including the final point that closure removes.
 #[derive(Clone, Debug)]
 struct Chain {
     links: Vec<(usize, bool)>,
     head: P,
     tail: P,
     points: usize,
+}
+
+/// Closing drops the last endpoint. Three vertices must remain.
+pub(super) fn can_close(points: usize) -> bool {
+    points >= 4
 }
 
 impl Chain {
@@ -46,7 +51,7 @@ impl Chain {
     }
 
     fn comes_round(&self, tol: f64) -> bool {
-        self.points >= 3 && dist(self.head, self.tail) <= tol
+        can_close(self.points) && dist(self.head, self.tail) <= tol
     }
 }
 

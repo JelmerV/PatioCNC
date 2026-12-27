@@ -310,7 +310,15 @@ impl App {
     }
 
     pub(super) fn writing_files(&self) -> bool {
-        self.ui.file_work.writing() || self.tp.export.export_job.is_some()
+        // The drawing and sheet workers write before returning their dialog result.
+        // Keep the window alive until that result (including any error) is applied.
+        self.ui.file_work.writing()
+            || self.tp.export.export_job.is_some()
+            || self
+                .ui
+                .dlg
+                .as_ref()
+                .is_some_and(|d| matches!(d.kind, DlgKind::ExportDrawing | DlgKind::SetupSheet))
     }
 
     /// Quitting is asked for: whether it waits for a file that is being written. Asked a second time, it does not.

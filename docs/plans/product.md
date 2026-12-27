@@ -30,7 +30,7 @@ Sandboxed Rhai post handlers have shipped; no further Rhai work is scoped. Keep 
 Use [controller research](../controllers.md). The catalogue has 40 entries in libraries/machines.json at the migration baseline. Check vendor specifications, cite the source, verify usable travel and obtain maintainer review. Presets are starting points.
 
 - More G-code styles, in this order: Smoothieware and Duet / RepRapFirmware, then a generic Fanuc-style output (`G54`-`G59`, `G43`, `M6` with `T`, `%` markers; the Haas manuals are free). GRBL-compatible controllers (grblHAL, FluidNC, Carbide Motion, OpenBuilds Blackbox) probably already work: only machine presets. Every new style is marked "untested on a machine" until someone has tried it.
-- TwoTrees, OpenBuilds LEAD and Stepcraft. Find accessible maker pages to cite.
+- Stepcraft. Find accessible maker pages to cite (OpenBuilds LEAD 1010/1515 and TwoTrees TTC450 Pro/Ultra, TTC6050 and TTC-H40 are now in `libraries/machines.json`).
 - Makera Carvera. Support its Smoothieware-based firmware and M6 tool changes first.
 - Onefinity. Support its Redline controller first.
 - VEVOR Mach3 models, including the 6040 4-axis. Existing VEVOR entries cite the maker's pages.
@@ -45,7 +45,7 @@ Check GitHub redirects, latest-release API and AppImage zsync on a real release.
   `.github/workflows/release.yml` before adding the signing and notarization steps to the `macos-dmg` job).
 - Haiku port (idea, low priority): Rust has a Tier 3 `x86_64-unknown-haiku` target, but eframe/winit has no Haiku backend as far as I know, so the GUI would need an SDL-style windowing layer, and file dialogs and clipboard would need Haiku replacements. The core crate and `patio-gcode` might build as they are; untested.
 - Raspberry Pi / ARM64 Linux (Pi 4 and 5, 64-bit OS). The [ARM64 feasibility report](../arm64.md#what-was-tried) records a successful core type-check for `aarch64-unknown-linux-gnu`. The GUI check needs target OpenSSL headers, and linking needs a cross toolchain and sysroot. A native build and GUI smoke test on a Pi are still open.
-- Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. CI checks silent installation and removal. Try the interactive installer and first launch before publishing. See [Windows packaging](../windows.md).
+- Distribution — Windows MSI. The WiX v3 installer and `windows-msi` job are in place. CI checks silent installation and removal. Run the [interactive installer and first launch check](windows-onboarding.md#windows-check) before publishing. See [Windows packaging](../windows.md).
 - Distribution — Flatpak. Pin a release tag and submit to Flathub. CI builds the bundle with offline Cargo and smoke-tests the launch. See [Flatpak packaging](../flatpak.md).
 
 ## Flute polish

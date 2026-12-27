@@ -30,7 +30,7 @@ Sandboxed Rhai post handlers have shipped; no further Rhai work is scoped. Keep 
 Use [controller research](../controllers.md). The catalogue has 40 entries in libraries/machines.json at the migration baseline. Check vendor specifications, cite the source, verify usable travel and obtain maintainer review. Presets are starting points.
 
 - More G-code styles, in this order: Smoothieware and Duet / RepRapFirmware, then a generic Fanuc-style output (`G54`-`G59`, `G43`, `M6` with `T`, `%` markers; the Haas manuals are free). GRBL-compatible controllers (grblHAL, FluidNC, Carbide Motion, OpenBuilds Blackbox) probably already work: only machine presets. Every new style is marked "untested on a machine" until someone has tried it.
-- TwoTrees, OpenBuilds LEAD and Stepcraft. Find accessible maker pages to cite.
+- Stepcraft. Find accessible maker pages to cite (OpenBuilds LEAD 1010/1515 and TwoTrees TTC450 Pro/Ultra, TTC6050 and TTC-H40 are now in `libraries/machines.json`).
 - Makera Carvera. Support its Smoothieware-based firmware and M6 tool changes first.
 - Onefinity. Support its Redline controller first.
 - VEVOR Mach3 models, including the 6040 4-axis. Existing VEVOR entries cite the maker's pages.

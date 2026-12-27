@@ -110,6 +110,7 @@ impl App {
             Ok((p, notes)) => {
                 self.ui.file_work.forget_project();
                 self.doc.replace(p, path.to_string());
+                self.complete_welcome();
                 // what the start had to say stays
                 let said = self.take_message();
                 self.reset_after_load();

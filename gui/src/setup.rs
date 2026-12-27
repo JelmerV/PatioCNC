@@ -1,6 +1,5 @@
-//! The setup assistant: units, machine and starter tools in a few steps. It opens by itself the first time the app runs
-//! (no settings file yet) and from Help → Setup assistant. The first time it replaces the default machine and the tools of the
-//! current library; later it only adds a new machine and a new library, so nothing the user made is lost.
+//! First launch offers a sample, a project or setup. Only untouched defaults can be replaced.
+//! Help → Setup assistant always adds a machine and library.
 use crate::app::App;
 use crate::csd::ShowFollowing;
 use crate::widgets::Tip;
@@ -11,7 +10,9 @@ use patiocnc_core::post::Dialect;
 use patiocnc_core::setup::{self, MachineSetup, ToolChoice, PRESETS};
 
 mod spec_card;
+mod welcome;
 use spec_card::spec_card;
+use welcome::Entry;
 
 const STEPS: usize = 5;
 
@@ -40,7 +41,17 @@ pub fn only_defaults(libs: &crate::app::Libraries) -> bool {
         && matches!(&libs.tool_libs.libs[..], [l] if same_tools(&l.tools))
 }
 
+#[derive(Default, PartialEq, Clone, Copy)]
+enum AfterSetup {
+    #[default]
+    Workspace,
+    Tour,
+    Sample,
+}
+
 pub struct Wizard {
+    after: AfterSetup,
+    entry: Entry,
     /// To open once the recovery scan is done and has nothing to offer.
     pub pending_start: bool,
     pub open: bool,
@@ -63,6 +74,8 @@ impl Default for Wizard {
     fn default() -> Self {
         Wizard {
             pending_start: false,
+            after: AfterSetup::default(),
+            entry: Entry::default(),
             open: false,
             step: 0,
             first: false,
@@ -123,10 +136,31 @@ impl Wizard {
 
 impl App {
     /// Puts the choices to work.
-    pub fn finish_setup(&mut self) {
+    fn finish_setup(&mut self) -> bool {
         let w = std::mem::take(&mut self.ui.setup);
         self.apply_setup(w);
-        crate::prefs::modify(|s| s.setup_done = Some(true));
+        let machines = self
+            .try_save_machines()
+            .map_err(|e| tr_f("Could not save the machines: {e}", &[("e", &e)]));
+        let tools = self.try_save_tool_libs();
+        if let Err(e) = machines.and(tools) {
+            self.say_too(crate::app::Level::Error, &e);
+            return false;
+        }
+        self.remember_start()
+    }
+
+    fn remember_start(&mut self) -> bool {
+        let mut settings = crate::prefs::load();
+        settings.setup_done = Some(true);
+        if let Err(e) = crate::prefs::try_save(&settings) {
+            self.say_too(
+                crate::app::Level::Error,
+                &tr_f("Save failed: {e}", &[("e", &e)]),
+            );
+            return false;
+        }
+        true
     }
 
     pub(crate) fn apply_setup(&mut self, w: Wizard) {
@@ -167,12 +201,6 @@ impl App {
         if w.first && !was_dirty {
             self.doc.clear_dirty();
         }
-    }
-
-    /// Closing the assistant without finishing keeps everything as it was; the first run does not ask again.
-    pub fn skip_setup(&mut self) {
-        self.ui.setup.open = false;
-        crate::prefs::modify(|s| s.setup_done = Some(true));
     }
 }
 
@@ -463,7 +491,7 @@ fn tile_at(
 }
 
 /// The brand panel at the left: what the program is, and where the person is in the setup.
-fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
+fn brand(ui: &mut egui::Ui, h: f32, step: usize, welcome: bool) {
     let (rect, _) = ui.allocate_exact_size(egui::vec2(BRAND_W, h), egui::Sense::hover());
     let p = ui.painter_at(rect);
     let k = crate::theme::tokens(ui.ctx());
@@ -484,6 +512,16 @@ fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
         crate::theme::font(ui.ctx(), crate::theme::type_scale::BODY),
         white.gamma_multiply(0.85),
     );
+    if welcome {
+        welcome::picture(
+            ui,
+            egui::Rect::from_center_size(
+                rect.center() + egui::vec2(0.0, 68.0),
+                egui::vec2(BRAND_W - 32.0, 140.0),
+            ),
+        );
+        return;
+    }
     for (i, t) in [
         tr("Draw or import shapes"),
         tr("See the toolpath in 3D"),
@@ -516,7 +554,7 @@ fn brand(ui: &mut egui::Ui, h: f32, step: usize, first: bool) {
             white,
         );
     }
-    let _ = first;
+
     p.text(
         egui::pos2(rect.min.x + 28.0, rect.max.y - 30.0),
         egui::Align2::LEFT_TOP,
@@ -1063,22 +1101,7 @@ fn tools_step(ui: &mut egui::Ui, w: &mut Wizard) {
 }
 
 fn finish_step(ui: &mut egui::Ui, w: &Wizard) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(64.0, 64.0), egui::Sense::hover());
-    let green = crate::theme::status(ui.visuals().dark_mode).success;
-    ui.painter()
-        .circle_filled(rect.center(), 30.0, green.gamma_multiply(0.18));
-    ui.painter().circle_filled(rect.center(), 22.0, green);
-    polyline(
-        ui.painter(),
-        vec![
-            rect.center() + egui::vec2(-9.0, 1.0),
-            rect.center() + egui::vec2(-2.5, 8.0),
-            rect.center() + egui::vec2(10.0, -7.0),
-        ],
-        egui::Stroke::new(3.5_f32, crate::theme::ink_on(green)),
-    );
-    ui.add_space(8.0);
-    title(ui, tr("You're set up"));
+    title(ui, tr("Review your setup"));
     ui.add_space(4.0);
     sub(
         ui,
@@ -1192,14 +1215,20 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.ui.setup.open {
         return;
     }
-    let (mut next, mut back, mut done, mut skip, mut tour, mut sample) =
-        (false, false, false, false, false, false);
+    let (mut next, mut back, mut done, mut skip) = (false, false, false, false);
     dim(ctx);
-    let name = tr("Setup assistant");
+    let welcome = app.ui.setup.entry == Entry::Welcome;
+    let popup = crate::widgets::any_popup_open(ctx);
+    let name = if welcome {
+        tr("Welcome")
+    } else {
+        tr("Setup assistant")
+    };
     let scr = ctx.content_rect();
     let win_w = WIN_W.min(scr.width() - 40.0).max(640.0);
     // one size for every step, so the window does not jump about
-    let body_h = (scr.height() - 130.0).clamp(380.0, 580.0);
+    let body_h = (scr.height() - 130.0).clamp(200.0, if welcome { 494.0 } else { 580.0 });
+    let wide = win_w >= WIN_W && body_h >= 380.0;
     egui::Window::new(name).frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, name, scr.center())).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(win_w);
@@ -1207,34 +1236,48 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.add_space(6.0);
         ui.horizontal_top(|ui| {
             ui.spacing_mut().item_spacing.x = 20.0;
-            brand(ui, body_h, app.ui.setup.step, app.ui.setup.first);
+            if wide { brand(ui, body_h, app.ui.setup.step, welcome); }
             ui.vertical(|ui| {
-                let pane_w = win_w - BRAND_W - 20.0 - 4.0;
+                let pane_w = win_w - if wide { BRAND_W + 20.0 } else { 0.0 } - 4.0;
                 ui.set_width(pane_w);
                 ui.set_min_height(body_h);
+                if welcome {
+                    egui::ScrollArea::vertical().id_salt("welcome").max_height(body_h).show_following(ui, |ui| {
+                        ui.set_width(pane_w - 14.0);
+                        welcome::show(ui, app);
+                    });
+                    return;
+                }
                 dots(ui, app.ui.setup.step);
                 ui.add_space(8.0);
-                egui::ScrollArea::vertical().id_salt("setup_body").max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt(("setup_body",app.ui.setup.step)).max_height(body_h - 80.0).auto_shrink([false, false]).show_following(ui, |ui| {
                     ui.set_width(pane_w - 14.0);
                     match app.ui.setup.step {
                         0 => units_step(ui, &mut app.ui.setup),
                         1 => machine_step(ui, &mut app.ui.setup),
                         2 => details_step(ui, &mut app.ui.setup),
                         3 => tools_step(ui, &mut app.ui.setup),
-                        _ => finish_step(ui, &app.ui.setup),
+                        _ => {
+                            finish_step(ui, &app.ui.setup);
+                            ui.add_space(12.0);
+                            ui.horizontal_wrapped(|ui| {
+                                let after = &mut app.ui.setup.after;
+                                ui.radio_value(after, AfterSetup::Workspace, tr("Go to workspace"));
+                                ui.radio_value(after, AfterSetup::Tour, tr("Start with a quick tour")).on_hover_text(tr("Finish the setup, then a two-minute look at where things are"));
+                                ui.radio_value(after, AfterSetup::Sample, tr("Try a sample")).on_hover_text(tr("Apply setup and open a name plate. Find more under Generate → Sample projects."));
+                            });
+                        },
                     }
                     ui.add_space(6.0);
                 });
                 ui.add_space(8.0);
                 ui.horizontal(|ui| {
-                    if app.ui.setup.step + 1 < STEPS && ui.button(if app.ui.setup.first { tr("Skip setup") } else { tr("Cancel") }).clicked() { skip = true; }
+                    if ui.button(tr("Cancel")).clicked() { skip = true; }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         let last = app.ui.setup.step + 1 >= STEPS;
-                        let label = if last { tr("  Start  ") } else { tr("  Next \u{2192}  ") };
+                        let label = if last { tr("Apply setup") } else { tr("  Next \u{2192}  ") };
                         let go = crate::theme::components::primary(ui, label).min_size(egui::vec2(96.0, ui.spacing().interact_size.y));
                         if ui.add(go).clicked() { if last { done = true; } else { next = true; } }
-                        if last && ui.add(egui::Button::new(tr("Start with a quick tour")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).on_hover_text(tr("Finish the setup, then a two-minute look at where things are")).clicked() { done = true; tour = true; }
-                        if last && ui.add(egui::Button::new(tr("Try a sample")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).on_hover_text(tr("Finish the setup and open a small name plate made to fit your machine. Help \u{2192} Try a sample has more samples")).clicked() { done = true; sample = true; }
                         if app.ui.setup.step > 0 && ui.add(egui::Button::new(tr("\u{2190} Back")).min_size(egui::vec2(72.0, ui.spacing().interact_size.y))).clicked() { back = true; }
                     });
                 });
@@ -1249,17 +1292,22 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         app.ui.setup.step = app.ui.setup.step.saturating_sub(1);
     }
     if done {
-        app.finish_setup();
-        if tour {
+        let after = app.ui.setup.after;
+        if !app.finish_setup() {
+            return;
+        }
+        if after == AfterSetup::Tour {
             app.ui.tour.start();
         }
-        if sample {
+        if after == AfterSetup::Sample {
             app.request(crate::app::Action::Sample(
                 patiocnc_core::sample::Kind::NamePlate,
             ));
         }
-    } else if skip || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-        app.skip_setup();
+    } else if skip
+        || (!popup && app.ui.dlg.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)))
+    {
+        app.ui.setup.cancel();
     }
 }
 

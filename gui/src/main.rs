@@ -352,7 +352,7 @@ impl eframe::App for App {
             && !self.doc.dirty()
         {
             let untouched = setup::only_defaults(&self.libs);
-            self.ui.setup.start(untouched);
+            self.ui.setup.welcome(untouched);
         }
         self.ui_frame(ui);
         self.ui.usage_info = Some(self.usage_info(ctx));

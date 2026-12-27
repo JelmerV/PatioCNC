@@ -114,6 +114,7 @@ impl App {
                 self.tp.state.gen_pending = true;
                 self.canvas.fit_pending = true;
                 self.doc.mark_dirty();
+                self.complete_welcome();
             }
             Err(e) => {
                 self.new_project();

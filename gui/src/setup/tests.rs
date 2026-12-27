@@ -254,3 +254,29 @@ fn running_it_again_only_adds() {
     );
     assert!(a.doc.dirty());
 }
+
+#[test]
+fn failed_library_save_does_not_mark_setup_complete() {
+    let mut app = App::new(None);
+    let path = crate::toolmgr::config_dir()
+        .unwrap()
+        .join("tool-libraries.json");
+    std::fs::create_dir_all(path).unwrap();
+    app.ui.setup.start(true);
+    assert!(!app.finish_setup());
+    assert_ne!(crate::prefs::load().setup_done, Some(true));
+}
+
+#[test]
+fn applying_setup_persists_both_choices_and_completion() {
+    let mut app = App::new(None);
+    app.ui.setup = wiz(true, true);
+    assert!(app.finish_setup());
+    assert_eq!(crate::prefs::load().setup_done, Some(true));
+    let restarted = App::new(None);
+    assert_eq!(restarted.libs.machines.list[0].name, "Shop router");
+    assert_eq!(
+        app.libs.tool_libs.current().tools.len(),
+        restarted.libs.tool_libs.current().tools.len()
+    );
+}

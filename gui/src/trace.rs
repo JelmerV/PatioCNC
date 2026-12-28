@@ -247,7 +247,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             let (txt, tip) = if t.opts.mode == Mode::Outline { (tr_n(count as u64, "{n} outline", "{n} outlines"), tr("Holes included")) } else { (tr_n(count as u64, "{n} line", "{n} lines"), tr("Centre lines found")) };
             ui.weak(txt).tip(tip);
             if let Some(Ok(i)) = &t.result {
-                let points: usize = i.loops.iter().map(|l| l.pts.len() / 2).sum();
+                let points: usize = i.loops.iter().map(point_count).sum();
                 ui.weak(format!("{}  {points}", tr("Points")));
             }
         });
@@ -295,4 +295,38 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
         t.job = None;
     }
     None
+}
+
+/// The nodes of a shape as Edit points shows them. The points of a true curve are only what it is drawn with.
+fn point_count(l: &patiocnc_core::model::LoopData) -> usize {
+    match l.native() {
+        Some(n) => n.contour().node_count(),
+        None => l.pts.len() / 2,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_traced_circle_counts_as_two_points() {
+        let (w, h) = (120, 120);
+        let dark = |i: usize| (i % w) as f64 - 60.0;
+        let luma = (0..w * h).map(|i| {
+            let d = dark(i).hypot((i / w) as f64 - 60.0) - 40.0;
+            ((d + 0.5).clamp(0.0, 1.0) * 255.0) as u8
+        });
+        let pic = Bitmap {
+            w,
+            h,
+            luma: luma.collect(),
+        };
+        let opts = Opts {
+            smart_cleanup: true,
+            ..Opts::default()
+        };
+        let made = pic.trace(&opts).expect("a disc");
+        assert_eq!(made.loops.iter().map(point_count).sum::<usize>(), 2);
+    }
 }

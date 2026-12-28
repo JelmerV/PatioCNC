@@ -39,8 +39,8 @@ pub(super) const HOOKS: Hooks = Hooks {
 };
 
 fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
-    // Ctrl (the physical key) or Alt with a click cycles the shapes under the pointer
-    let cycle_pick = f.mods.alt || f.mods.ctrl;
+    // Ctrl or Alt with a click cycles the shapes under the pointer; on a Mac Cmd too, which the list of shortcuts names there
+    let cycle_pick = f.mods.alt || f.mods.ctrl || f.mods.command;
     match e {
         CanvasEvent::DragStart => press(app, f),
         // a drag follows the pointer while it moves and once more where the button comes up (which can be a new position)

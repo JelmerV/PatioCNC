@@ -64,6 +64,7 @@ which is not changed. PutiaCNC projects still open.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.
 - **Space + drag moves the view**, in the drawing and in 3D. On a Mac, two fingers move it and a pinch zooms, and a project opens from Finder.
+- **A path you are still drawing is kept** when you close the app or open another project: it becomes a shape, and you are asked to save.
 - **Fixed for GRBL:** the notes at the top of a program with a tool change could stop it with an error or a feed hold. Warnings there are now
   in capitals. In pause messages, tool names and comments, `!` is left out and `~` becomes `-`.
 - **Tracing noisy pictures:** *Blur*, *Smoothing* and *Simplify* clean up scans. *Smart cleanup* makes circles round and edges straight.

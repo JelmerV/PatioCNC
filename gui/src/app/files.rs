@@ -150,6 +150,8 @@ impl App {
 
     /// Run an action, asking first if there are unsaved changes.
     pub fn request(&mut self, a: Action) {
+        // a path or line that is still being drawn would go without a question
+        crate::canvas::finish_line(self);
         // opening, starting anew or quitting closes the group editor first, keeping its changes
         // a file that is still being written comes first
         let quit = matches!(a, Action::Quit);

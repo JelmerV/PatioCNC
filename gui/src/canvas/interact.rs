@@ -184,8 +184,8 @@ impl App {
             app.canvas.snap_hit.set(t.hit);
         }
 
-        // typed values: a click on the drawing drops them, a number typed over it opens the panel
-        if resp.clicked() || resp.drag_started() {
+        // typed values: a click or drag on the drawing drops them (not a pan), a number typed over it opens the panel
+        if resp.clicked() || resp.drag_started_by(egui::PointerButton::Primary) {
             app.canvas.dyn_in = None;
         }
         let typed_at = hover_target

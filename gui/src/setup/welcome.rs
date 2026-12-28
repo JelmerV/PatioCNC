@@ -151,17 +151,18 @@ mod tests {
     fn the_start_and_the_language_outlast_the_next_change_of_a_setting() {
         let mut app = App::new(None);
         app.ui.setup.welcome(true);
-        app.choose_language("nl");
+        // English, as the language is that of every test in the process
+        assert_eq!(app.ui.prefs.language, None);
+        app.choose_language("en");
         app.request(crate::app::Action::Sample(
             patiocnc_core::sample::Kind::NamePlate,
         ));
         app.canvas.snap.grid_on = !app.canvas.snap.grid_on;
         app.sync_prefs(&egui::Context::default());
-        i18n::set_language("en");
         let stored = crate::prefs::load();
         assert_eq!(stored.grid_on, Some(app.canvas.snap.grid_on));
         assert_eq!(stored.setup_done, Some(true));
-        assert_eq!(stored.language.as_deref(), Some("nl"));
+        assert_eq!(stored.language.as_deref(), Some("en"));
     }
 
     #[test]

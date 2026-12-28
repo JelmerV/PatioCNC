@@ -216,6 +216,29 @@ fn alt_clicks_go_through_parts_and_shapes_and_keep_going_when_the_pointer_shifts
 }
 
 #[test]
+fn alt_ctrl_and_cmd_clicks_step_and_a_plain_click_does_not() {
+    let mut r = Rig::new();
+    r.rect([60.0, 60.0], [100.0, 90.0]);
+    r.rect([60.5, 60.0], [100.0, 90.0]);
+    r.app.canvas.mode = Mode::Select;
+    let mut steps = |mods| {
+        r.app.doc.set_selection(Selection::new());
+        r.app.canvas.pick_cycle = None;
+        r.click_with(at(59.5, 75.0), mods);
+        let first = r.app.doc.selection().clone();
+        r.click_with(at(59.5, 75.0), mods);
+        assert_eq!((first.len(), r.app.doc.selection().len()), (1, 1));
+        r.app.doc.selection() != &first
+    };
+    // what egui reports for Cmd on a Mac
+    let cmd = Modifiers::MAC_CMD | Modifiers::COMMAND;
+    assert_eq!(
+        [Modifiers::NONE, Modifiers::ALT, Modifiers::CTRL, cmd].map(&mut steps),
+        [false, true, true, true]
+    );
+}
+
+#[test]
 fn a_clamp_in_an_outline_is_dragged() {
     let (mut r, outer, _, _) = nested();
     r.app.ui.step = Step::Operations;

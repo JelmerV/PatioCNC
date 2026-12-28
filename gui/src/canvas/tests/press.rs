@@ -22,6 +22,8 @@ fn shape() -> Contour {
         .expect("closes")
 }
 
+mod pan;
+
 struct Window {
     app: App,
     ctx: egui::Context,

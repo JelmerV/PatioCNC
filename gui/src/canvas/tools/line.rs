@@ -26,7 +26,7 @@ pub(super) const HOOKS: Hooks = Hooks {
 };
 
 /// Makes the shape of the points placed so far (closed or open) and empties the tool; nothing with fewer than two points.
-fn finish(app: &mut App, close: bool) {
+pub(super) fn finish(app: &mut App, close: bool) {
     let line = Drawing::Line {
         points: std::mem::take(&mut app.canvas.poly),
         closed: close,

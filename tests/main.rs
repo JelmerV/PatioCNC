@@ -93,6 +93,7 @@ mod mirror_copy;
 mod motion;
 mod native_walls;
 mod nest_on_sheets;
+mod nest_plugs;
 mod nest_real_parts;
 mod nest_sheet_rules;
 mod nest_sheets;

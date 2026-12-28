@@ -29,6 +29,8 @@ use std::sync::atomic::Ordering;
 
 /// Some groups moved whole though they hold several parts.
 pub const GROUPS_WHOLE: &str = "nest.groups_whole";
+/// Some groups moved whole, as something in them would not turn with its part.
+pub const BEARINGS_WHOLE: &str = "nest.bearings_whole";
 /// Some of the selection stays where it is, on a locked sheet or because an inlay's plug has its place on a sheet.
 pub const STAYS: &str = "nest.stays";
 /// Nothing of the selection can be nested.
@@ -182,8 +184,15 @@ fn groups_whole() -> ToolNote {
     )
 }
 
-/// `sel` without the plugs that have their place on a sheet, and the groups that hold one.
-pub(super) fn without_plugs(d: &ProjectData, sel: &Selection) -> Selection {
+fn bearings_whole() -> ToolNote {
+    ToolNote::info(
+        BEARINGS_WHOLE,
+        tr("Groups with a tile fill or a linked inlay are moved whole while parts may turn: set the turning to none to nest their parts one by one."),
+    )
+}
+
+/// `sel` without the plugs that have their place on a sheet and the groups that hold one; and these.
+pub(super) fn without_plugs(d: &ProjectData, sel: &Selection) -> (Selection, Selection) {
     let mut fixed = Selection::new();
     for o in (d.ops.iter()).filter(|o| plugs::of_plug(d, o).is_some()) {
         let of_plug = |g: &&crate::model::ShapeGroup| matches!(&g.linked, Some(Feature::InlayPlug { plug, .. }) if *plug == o.id);
@@ -203,7 +212,7 @@ pub(super) fn without_plugs(d: &ProjectData, sel: &Selection) -> Selection {
                 .map(|i| i.id),
         );
     }
-    sel.difference(&fixed).copied().collect()
+    sel.iter().partition(|id| !fixed.contains(id))
 }
 
 /// The shapes of each of `groups`.
@@ -212,14 +221,15 @@ fn held_by(d: &ProjectData, groups: &Selection) -> Vec<(ObjectId, Selection)> {
     groups.iter().map(|id| (*id, shapes(id))).collect()
 }
 
-/// The groups of `sel` that hold several parts and can be taken apart, and whether there is one that cannot.
+/// The groups of `sel` that hold several parts and can be taken apart, and why there are some that cannot. `turning`: the parts may turn.
 fn to_take_apart(
     d: &ProjectData,
     sel: &Selection,
+    turning: bool,
     thickness: impl Fn([f64; 4]) -> f64,
     stop: &StopFlag,
-) -> Option<(Selection, bool)> {
-    let mut refused = false;
+) -> Option<(Selection, Vec<ToolNote>)> {
+    let mut refused = vec![];
     let mut out = Selection::new();
     for i in d.instances.iter().filter(|i| sel.contains(&i.id)) {
         let shapes = unit_shapes(d, &[i.id]);
@@ -227,10 +237,19 @@ fn to_take_apart(
         if !whole::several(d, &shapes, t, stop)? {
             continue;
         }
-        if lift::lift(d, &Selection::from([i.id])).is_err() {
-            refused = true;
-        } else {
-            out.insert(i.id);
+        let note = match lift::lift(d, &Selection::from([i.id])) {
+            Err(_) => groups_whole(),
+            // turned as a whole all of it turns, but by itself such a result does not turn with what it is made from
+            Ok(l) if turning && shapes::linked::keeps_bearings(&l.data, &l.selection) => {
+                bearings_whole()
+            }
+            Ok(_) => {
+                out.insert(i.id);
+                continue;
+            }
+        };
+        if !refused.contains(&note) {
+            refused.push(note);
         }
     }
     Some((out, refused))
@@ -262,14 +281,13 @@ fn planned(
     stop: &StopFlag,
 ) -> Option<Nested> {
     let mut out = Nested::default();
-    let selected = sel.len();
-    let mut sel = without_plugs(d, sel);
-    let mut stays = sel.len() < selected;
+    let (mut sel, plugs) = without_plugs(d, sel);
     let mut held = vec![];
     let mut on: Cow<ProjectData> = Cow::Borrowed(d);
     if !over.keep_groups {
         let on_board = board_of(d, over);
-        let (apart, refused) = to_take_apart(d, &sel, |b| on_board(b).stock.t, stop)?;
+        let (apart, refused) =
+            to_take_apart(d, &sel, p.angles.len() > 1, |b| on_board(b).stock.t, stop)?;
         // that they can be is known by now
         if let Some(lifted) = (!apart.is_empty())
             .then(|| lift::lift(d, &apart).ok())
@@ -281,19 +299,19 @@ fn planned(
             held = held_by(d, &apart);
             out.apart = apart;
         }
-        if refused {
-            out.notes.push(groups_whole());
-        }
+        out.notes.extend(refused);
     }
     let d = on.as_ref();
     let all = sheets::all(d);
     let first = sheets::or_first(d, over.active);
     let lies_on = board_of(d, over);
     let whole::Parts {
-        mut units, shared, ..
-    } = whole::parts(d, &sel, |b| lies_on(b).stock.t, stop)?;
-    stays |= super::on_sheets::leave_locked(d, &mut units, &over.locked);
-    if stays {
+        mut units,
+        shared,
+        mut stays,
+    } = whole::parts(d, &sel, &plugs, |b| lies_on(b).stock.t, stop)?;
+    stays.extend(super::on_sheets::leave_locked(d, &mut units, &over.locked));
+    if !stays.is_empty() {
         out.notes.push(super::on_sheets::stays_note());
     }
     let Some(boxes) = boxes(d, &units) else {
@@ -318,6 +336,7 @@ fn planned(
         units: &units,
         drawn: &drawn,
         boxes: &boxes,
+        stays: &stays,
         stop,
     };
     // the sheets that get parts, with the parts on them; `new` of them are added
@@ -525,6 +544,8 @@ struct Shop<'a> {
     units: &'a [Vec<ObjectId>],
     drawn: &'a [Vec<LoopData>],
     boxes: &'a [[f64; 4]],
+    /// What of the selection stays. It is never nested over.
+    stays: &'a Selection,
     stop: &'a StopFlag,
 }
 
@@ -566,10 +587,8 @@ impl Shop<'_> {
             refused |= no;
             parts.insert(k, centred(part, boxes[n]));
         }
-        let others = match p.clear {
-            true => others(d, t, self.units, guests.as_ref(), self.stop),
-            false => vec![],
-        };
+        let only = (!p.clear).then_some(self.stays);
+        let others = others(d, t, self.units, only, guests.as_ref(), self.stop);
         if self.stop.load(Ordering::Relaxed) {
             return None;
         }

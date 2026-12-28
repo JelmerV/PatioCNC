@@ -333,14 +333,13 @@ fn refused(ctx: &ToolContext, p: &Params) -> Option<Planned> {
     no_turning(ctx, p).or_else(|| on_sheets::locked(ctx, p))
 }
 
-/// The parts of `sel` to put on sheet `on`: a plug that has its place on a sheet, and what lies on a locked one, are not among them.
+/// The parts of `sel` to put on sheet `on`: one with a plug that has its place on a sheet, or that lies on a locked one, is not among them.
 /// `None` once `stop` is set.
 fn parts_on(d: &ProjectData, sel: &Selection, on: &SheetView, stop: &StopFlag) -> Option<Parts> {
-    // (linked, it would else be one part with its pocket, which then stays behind when the plate around it goes)
-    let free = over::without_plugs(d, sel);
-    let mut parts = whole::parts(d, &free, |_| on.stock.t, stop)?;
-    parts.stays = on_sheets::leave_locked(d, &mut parts.units, &sheets::nest_locked(d))
-        || free.len() < sel.len();
+    let (free, plugs) = over::without_plugs(d, sel);
+    let mut parts = whole::parts(d, &free, &plugs, |_| on.stock.t, stop)?;
+    let locked = on_sheets::leave_locked(d, &mut parts.units, &sheets::nest_locked(d));
+    parts.stays.extend(locked);
     let units = &parts.units;
     parts
         .shared
@@ -405,11 +404,12 @@ fn centred(part: nest::Part, b: [f64; 4]) -> nest::Part {
 
 /// What is on the stock besides `units`, as it is cut: the other shapes, grouped as they move, and the copies of live arrays and
 /// the shapes of placed Parts among them. The copies of a nested shape are left out, as they go where it goes. `t`: the thickness of
-/// the sheet. Only some of them once `stop` is set.
+/// the sheet. `only`: just these, if given. Only some of them once `stop` is set.
 fn others(
     d: &ProjectData,
     t: f64,
     units: &[Vec<ObjectId>],
+    only: Option<&Selection>,
     guests: Option<&Guests>,
     stop: &StopFlag,
 ) -> Vec<(nest::Part, bool)> {
@@ -419,8 +419,11 @@ fn others(
         .iter()
         .map(|l| l.id)
         .chain(d.instances.iter().map(|i| i.id))
-        .filter(|id| !nested.contains(id))
+        .filter(|id| !nested.contains(id) && only.is_none_or(|these| these.contains(id)))
         .collect();
+    if rest.is_empty() {
+        return vec![];
+    }
     let unit_of: HashMap<ObjectId, usize> = super::align::units(d, &rest)
         .into_iter()
         .enumerate()
@@ -485,7 +488,7 @@ struct Room {
     refused: bool,
     boxes: Vec<[f64; 4]>,
     sheet: [f64; 4],
-    /// The clamps, and with [`Params::clear`] the shapes that are not nested.
+    /// The clamps, and the shapes that are not nested: without [`Params::clear`] only those of the selection.
     clamps: Vec<nest::Part>,
     others: Vec<nest::Part>,
 }
@@ -527,7 +530,9 @@ fn room(
     stop: &StopFlag,
 ) -> Result<Room, ToolNote> {
     let units = &parts.units;
-    let (shared, stays) = (parts.shared.len(), parts.stays);
+    let (shared, stays) = (parts.shared.len(), !parts.stays.is_empty());
+    // what is selected and stays is never nested over
+    let only = (!p.clear).then_some(&parts.stays);
     let Some(boxes) = boxes(d, units) else {
         return Err(if stays {
             // nothing else is done, so it is why
@@ -550,11 +555,7 @@ fn room(
         .take_while(|_| !stop.load(Ordering::Relaxed))
         .map(|(k, ls)| part_of_unit(d, t, ls, guests.as_ref(), Some(k)))
         .collect();
-    let others = if p.clear {
-        others(d, t, units, guests.as_ref(), stop)
-    } else {
-        vec![]
-    };
+    let others = others(d, t, units, only, guests.as_ref(), stop);
     let refused = parts.iter().chain(&others).any(|(_, refused)| *refused);
     Ok(Room {
         clamps: clamps(on),
@@ -793,7 +794,7 @@ fn placed(
     let boxes = &room.boxes;
     let holes_note = (room.refused).then(|| ToolNote::warning(HOLES_NOT_USED, holes_not_used()));
     if puts.is_empty() {
-        let why = if room.is_shared() {
+        let why = if p.clear && room.is_shared() {
             tr("None of the shapes fits beside what is on the stock already. Turn off “Keep clear of the other shapes” to ignore the shapes that are not selected, or try a smaller gap or margin.")
         } else {
             tr("None of the shapes fits on the stock. Try a smaller gap or margin, or allow turning.")

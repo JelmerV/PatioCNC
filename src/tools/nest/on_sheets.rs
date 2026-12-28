@@ -126,14 +126,14 @@ pub(super) fn locked(ctx: &ToolContext, p: &Params) -> Option<Planned> {
 }
 
 /// Takes what lies on the sheets `locked` out of `units`, and with a locked sheet what a live array repeats: its copies go where its
-/// shape goes, so to a locked sheet or away from it. Whether there was something.
+/// shape goes, so to a locked sheet or away from it. What was taken out.
 pub(super) fn leave_locked(
     d: &ProjectData,
     units: &mut Vec<Vec<ObjectId>>,
     locked: &[ObjectId],
-) -> bool {
+) -> Selection {
     if locked.is_empty() {
-        return false;
+        return Selection::new();
     }
     let places = Places::new(d);
     let all = sheets::all(d);
@@ -142,13 +142,17 @@ pub(super) fn leave_locked(
         on.and_then(|k| all.get(k))
             .is_some_and(|s| locked.contains(&s.id))
     };
-    let parts = units.len();
+    let mut out = Selection::new();
     units.retain(|u| {
         let drawn = super::unit_shapes(d, u);
-        !drawn.iter().any(on_locked)
-            && !super::copies_follow(d, std::slice::from_ref(u), std::slice::from_ref(&drawn))
+        let stays = drawn.iter().any(on_locked)
+            || super::copies_follow(d, std::slice::from_ref(u), std::slice::from_ref(&drawn));
+        if stays {
+            out.extend(u);
+        }
+        !stays
     });
-    units.len() < parts
+    out
 }
 
 pub(super) fn stays_note() -> ToolNote {
@@ -156,7 +160,7 @@ pub(super) fn stays_note() -> ToolNote {
 }
 
 pub(super) fn stays_text() -> &'static str {
-    tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet. When a sheet is locked, live arrays stay too.")
+    tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet, with what is cut around it or in it. When a sheet is locked, live arrays stay too.")
 }
 
 /// The shapes and groups that lie on sheet `id`, also what is hidden or locked: it belongs to a part as the rest does, and the tool says

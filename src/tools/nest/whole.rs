@@ -7,8 +7,10 @@ use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData};
 use crate::opkind::OpKind;
 use crate::selection::Selection;
+use crate::shapes::linked::Feature;
 use crate::tools::StopFlag;
 use crate::{nest, shapes};
+use std::collections::HashMap;
 use std::sync::atomic::Ordering;
 
 /// What a closed shape can be to the ones around it.
@@ -63,11 +65,12 @@ pub(super) struct Parts {
     pub units: Vec<Vec<ObjectId>>,
     /// The first id of each of the loose shapes and groups that are worked into several of them. Each goes with one at most.
     pub shared: Vec<ObjectId>,
-    /// Some of the selection is not among them, as it stays where it is.
-    pub stays: bool,
+    /// What of the selection is not among them, as it stays where it is.
+    pub stays: Selection,
 }
 
-/// The parts of `sel`.
+/// The parts of `sel`, but not those that hold something of `fixed`, which is selected too and stays where it is: what is cut around
+/// it or in it stays with it.
 ///
 /// What lies inside a closed outline goes with it, and what is worked into a part ([`Kind::Detail`]) or an open line goes first of all
 /// with a part whose edge it crosses. Some things stay parts of their own: what lies in a hole that is cut right out of the sheet, as
@@ -77,30 +80,86 @@ pub(super) struct Parts {
 pub(super) fn parts(
     d: &ProjectData,
     sel: &Selection,
+    fixed: &Selection,
     thickness: impl Fn([f64; 4]) -> f64,
     stop: &StopFlag,
 ) -> Option<Parts> {
-    let units = align::units(d, sel);
-    if units.len() < 2 {
+    let mut units = align::units(d, sel);
+    if units.len() < 2 && fixed.is_empty() {
         return Some(Parts {
             units,
             ..Parts::default()
         });
     }
-    let shapes: Vec<Vec<LoopData>> = units.iter().map(|u| unit_shapes(d, u)).collect();
-    let (to, shared) = together(d, &shapes, thickness, stop)?;
-    let shared = shared.iter().filter_map(|k| units[*k].first()).copied();
-    let shared = shared.collect();
+    let mut shapes: Vec<Vec<LoopData>> = units.iter().map(|u| unit_shapes(d, u)).collect();
+    // each shape by itself: a group may hold a plug and the pocket for it, which lie in different parts
+    for id in fixed {
+        for l in unit_shapes(d, &[*id]) {
+            units.push(vec![*id]);
+            shapes.push(vec![l]);
+        }
+    }
+    let (to, worked) = together(d, &shapes, thickness, stop)?;
+    let several = |of: &Vec<usize>| of.iter().any(|k| to[*k] != to[of[0]]);
+    let shared = (units.iter().zip(&worked))
+        .filter(|(_, of)| several(of))
+        .filter_map(|(ids, _)| ids.first().copied())
+        .collect();
+    let stays = staying(d, &units, fixed, &to, &worked);
     let mut out: Vec<Vec<ObjectId>> = vec![vec![]; units.len()];
+    let mut left = fixed.clone();
     for (unit, ids) in units.into_iter().enumerate() {
-        out[to[unit]].extend(ids);
+        match stays[to[unit]] {
+            true => left.extend(ids),
+            false => out[to[unit]].extend(ids),
+        }
     }
     out.retain(|ids| !ids.is_empty());
     Some(Parts {
         units: out,
         shared,
-        stays: false,
+        stays: left,
     })
+}
+
+/// Which parts stay (by the number that `to` has for each of `units`): those with something of `fixed`, and what cannot go without
+/// them, as one shape is worked into both or a linked result of the one is made from the other. A linked inlay's plug that is fixed is
+/// not made anew where its pocket goes.
+fn staying(
+    d: &ProjectData,
+    units: &[Vec<ObjectId>],
+    fixed: &Selection,
+    to: &[usize],
+    worked: &[Vec<usize>],
+) -> Vec<bool> {
+    let mut stays = vec![false; units.len()];
+    if fixed.is_empty() {
+        return stays;
+    }
+    for (unit, ids) in units.iter().enumerate() {
+        stays[to[unit]] |= ids.iter().any(|id| fixed.contains(id));
+    }
+    let of: HashMap<ObjectId, usize> = (units.iter().enumerate())
+        .flat_map(|(unit, ids)| ids.iter().map(move |id| (*id, to[unit])))
+        .collect();
+    let mut tied: Vec<(usize, usize)> = (worked.iter().enumerate())
+        .flat_map(|(unit, parts)| parts.iter().map(move |p| (to[unit], to[*p])))
+        .collect();
+    for l in &d.loops {
+        let group = (d.groups.iter()).find(|g| Some(g.id) == l.grp && g.linked.is_some());
+        let (Some(group), Some(&result)) = (group, of.get(&l.id)) else {
+            continue;
+        };
+        if fixed.contains(&l.id) && matches!(group.linked, Some(Feature::InlayPlug { .. })) {
+            continue;
+        }
+        let from = shapes::linked::sources_of(d, group.id);
+        tied.extend(from.iter().filter_map(|s| Some((result, *of.get(s)?))));
+    }
+    while let Some(&(a, b)) = tied.iter().find(|(a, b)| stays[*a] != stays[*b]) {
+        (stays[a], stays[b]) = (true, true);
+    }
+    stays
 }
 
 /// Whether the shapes `ls` of one group are several parts, not counting what is only worked into a part: a group of holes for one plate
@@ -134,14 +193,14 @@ pub(super) fn has_border(d: &ProjectData, ls: &[LoopData]) -> bool {
         .any(|k| every.clone().filter(|j| in_it(k, j)).count() > 1)
 }
 
-/// For each of `units` (their shapes) the number of the part it is of, which is that of the first unit in it; and those that are worked
-/// into several parts.
+/// For each of `units` (their shapes) the number of the part it is of, which is that of the first unit in it; and the units of the parts
+/// it is worked into.
 fn together(
     d: &ProjectData,
     units: &[Vec<LoopData>],
     thickness: impl Fn([f64; 4]) -> f64,
     stop: &StopFlag,
-) -> Option<(Vec<usize>, Vec<usize>)> {
+) -> Option<(Vec<usize>, Vec<Vec<usize>>)> {
     let stopped = || stop.load(Ordering::Relaxed);
     let mut all = Outlines::default();
     let mut drawn: Vec<Drawn> = vec![];
@@ -177,9 +236,7 @@ fn together(
         }
         worked.push(all.worked_into(unit, of, &on));
     }
-    let several = |of: &Vec<usize>| of.iter().any(|k| first[*k] != first[of[0]]);
-    let shared = (0..units.len()).filter(|k| several(&worked[*k])).collect();
-    Some((first, shared))
+    Some((first, worked))
 }
 
 /// How the outlines lie in each other.

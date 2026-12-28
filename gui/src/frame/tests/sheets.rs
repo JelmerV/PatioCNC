@@ -478,7 +478,9 @@ fn a_typed_centre_counts_from_the_sheet_it_was_typed_for() {
         }]);
         centre.push(rig.app.tools.array.cx);
     }
-    assert_eq!(centre[0], 33.);
+    // it is stored while the press still waits
+    assert_eq!(centre[1], 33.);
+    assert!(rig.app.active_sheet().is_none());
     rig.settle();
     assert!(!rig.app.active_sheet().is_none());
     assert_eq!(
@@ -525,3 +527,4 @@ fn large_text_stays_in_the_navigator() {
 }
 
 mod nesting;
+mod typed;

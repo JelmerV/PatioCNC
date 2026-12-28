@@ -2,10 +2,13 @@
 //!
 //! egui takes the keyboard from a field when the click elsewhere ends, and tells the field when it is drawn next. What is drawn before it
 //! can have changed by then what the field is about: another sheet is active, another shape is selected, the step before is undone, or the
-//! field is not drawn at all. So a press beside a field with a number being typed waits two frames. In the first the field lets go of the
-//! keyboard and stores its number, in the second the window is drawn with it, and the press is for what is under the pointer then.
-//! What follows the press keeps its order behind it.
-use eframe::egui::{self, Event, Id, LayerId, Rect};
+//! field is not drawn at all. So a press beside a field with a number being typed waits three frames. The first has what came before the
+//! press, such as the last digit, and the field lets go of the keyboard at its end. In the second the field stores its number, in the third
+//! the window is drawn with it, and then the press is for what is under the pointer.
+//!
+//! What follows the press keeps its order behind it, in a queue of frames that all input goes through. So a number that is typed while
+//! there is something in the queue is stored before the click that ends it as well.
+use eframe::egui::{self, Event, Id, LayerId, Rect, TouchPhase};
 use std::collections::VecDeque;
 
 /// The number field that has the keyboard.
@@ -19,12 +22,30 @@ struct Typing {
     rect: Rect,
 }
 
+/// Whether the pointer at most moved in this frame.
+fn quiet(events: &Vec<Event>) -> bool {
+    let moved = |e: &Event| {
+        matches!(
+            e,
+            Event::PointerMoved(_)
+                | Event::MouseMoved(_)
+                | Event::Touch {
+                    phase: TouchPhase::Move,
+                    ..
+                }
+        )
+    };
+    events.iter().all(moved)
+}
+
 #[derive(Default)]
 struct TypedFirst {
     typing: Option<Typing>,
-    /// A press and all that came after it, by the frames it came in: a drag stays one.
-    held: VecDeque<Vec<Event>>,
-    /// The first of them is for a frame after this one.
+    /// What came and is not given to the window yet, by the frames it came in.
+    queue: VecDeque<Vec<Event>>,
+    /// The first of the queue begins with a press that has waited.
+    waited: bool,
+    /// The window is given nothing up to this frame.
     until: u64,
     lets_go: Option<Id>,
 }
@@ -55,19 +76,20 @@ impl Typing {
 }
 
 impl TypedFirst {
-    /// What came in the first of the held frames. Frames in which the pointer only moved become one, so that nothing stays behind for long.
+    /// The next frame of the queue. Quiet ones are taken together, so that nothing stays behind for long. One of them stays between two
+    /// others: a drag begins in the frame after its press, and a clicked field does not take what comes in the one after its click.
     fn next(&mut self) -> Vec<Event> {
-        let moves = |f: &Vec<Event>| f.iter().all(|e| matches!(e, Event::PointerMoved(_)));
-        let mut events = self.held.pop_front().unwrap_or_default();
-        if moves(&events) {
-            while self.held.front().is_some_and(moves) {
-                events.extend(self.held.pop_front().unwrap_or_default());
-            }
-        }
-        if self.held.iter().all(Vec::is_empty) {
-            self.held.clear();
+        let mut events = self.queue.pop_front().unwrap_or_default();
+        while quiet(&events) && self.queue.front().is_some_and(quiet) {
+            events.extend(self.queue.pop_front().unwrap_or_default());
         }
         events
+    }
+
+    /// The number field that is being typed in when frame `now` begins.
+    fn typing_in(&self, ctx: &egui::Context, now: u64) -> Option<Typing> {
+        let has_keys = |t: &Typing| ctx.memory(|m| m.has_focus(t.id));
+        (self.typing).filter(|t| now.saturating_sub(t.frame) <= 1 && has_keys(t))
     }
 }
 
@@ -78,31 +100,30 @@ impl egui::Plugin for TypedFirst {
 
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         let now = ctx.cumulative_frame_nr();
-        if !self.held.is_empty() {
-            // empty frames too: a drag begins in the one after its press
-            self.held.push_back(std::mem::take(&mut input.events));
-            if now > self.until {
-                input.events = self.next();
-                // a frame can be drawn twice
-                self.until = now;
+        self.queue.push_back(std::mem::take(&mut input.events));
+        if now > self.until {
+            input.events = self.next();
+            // it waits once, also when the field takes the keyboard again
+            let waited = usize::from(std::mem::take(&mut self.waited));
+            if let Some(typing) = self.typing_in(ctx, now) {
+                let ends = |e: &Event| typing.ended_by(ctx, e);
+                if let Some(k) = input.events.iter().skip(waited).position(ends) {
+                    let rest = input.events.split_off(waited + k);
+                    self.queue.push_front(rest);
+                    self.waited = true;
+                    self.until = now + 2;
+                    self.lets_go = Some(typing.id);
+                }
             }
-            ctx.request_repaint();
-            return;
         }
-        let has_keys = |t: &Typing| ctx.memory(|m| m.has_focus(t.id));
-        let there = (self.typing).filter(|t| now.saturating_sub(t.frame) <= 1 && has_keys(t));
-        let Some(typing) = there else { return };
-        if let Some(k) = (input.events.iter()).position(|e| typing.ended_by(ctx, e)) {
-            self.held = [input.events.split_off(k)].into();
-            self.until = now + 1;
-            self.lets_go = Some(typing.id);
+        if !self.queue.is_empty() {
+            ctx.request_repaint();
         }
     }
 
-    fn on_begin_pass(&mut self, ui: &mut egui::Ui) {
+    fn on_end_pass(&mut self, ui: &mut egui::Ui) {
         if let Some(id) = self.lets_go.take() {
             ui.ctx().memory_mut(|m| m.surrender_focus(id));
-            ui.ctx().request_repaint();
         }
     }
 }

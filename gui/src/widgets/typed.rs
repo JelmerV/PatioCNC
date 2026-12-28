@@ -23,7 +23,7 @@ struct Typing {
 }
 
 /// Whether the pointer at most moved in this frame.
-fn quiet(events: &Vec<Event>) -> bool {
+fn quiet(events: &[Event]) -> bool {
     let moved = |e: &Event| {
         matches!(
             e,
@@ -80,7 +80,7 @@ impl TypedFirst {
     /// others: a drag begins in the frame after its press, and a clicked field does not take what comes in the one after its click.
     fn next(&mut self) -> Vec<Event> {
         let mut events = self.queue.pop_front().unwrap_or_default();
-        while quiet(&events) && self.queue.front().is_some_and(quiet) {
+        while quiet(&events) && self.queue.front().is_some_and(|f| quiet(f)) {
             events.extend(self.queue.pop_front().unwrap_or_default());
         }
         events

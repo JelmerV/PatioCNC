@@ -341,3 +341,34 @@ fn a_sheet_in_a_list_has_its_number_and_its_name() {
         ["Sheet 1".to_owned(), "2 Shelves".into()]
     );
 }
+
+/// The relief goes with its sheet: what is said of it follows from where it is carved before and after.
+#[test]
+fn what_removing_a_sheet_does_to_the_relief_is_told() {
+    let with = |x: f64| {
+        let mut d = blank();
+        second(&mut d);
+        d.relief = Some(crate::model::Relief {
+            name: "Hill".into(),
+            nx: 30,
+            ny: 20,
+            res: 1.0,
+            zmax: 5.0,
+            hm: "".into(),
+            x,
+            y: 0.0,
+            scale: 1.0,
+            edge: false,
+        });
+        doc(d)
+    };
+    let second = ObjectId::from_wire(500);
+    let told = |x: f64, id| {
+        let e = crate::commands::sheets::remove(&mut with(x), id).unwrap();
+        (e.value.relief_stopped, e.value.relief_shifted)
+    };
+    assert_eq!(told(10.0, second), (false, false), "stays where it is");
+    assert_eq!(told(260.0, second), (false, true), "now of the first");
+    assert_eq!(told(260.0, ObjectId::NONE), (false, false), "goes along");
+    assert_eq!(told(500.0, second), (false, true), "was on neither");
+}

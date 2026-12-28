@@ -60,6 +60,8 @@ pub enum SheetError {
     Last,
     /// The plug does not fit on the sheet with what is cut there.
     NoRoom,
+    /// A second sheet cannot lie under all that is beside the first ([`room_here`]).
+    NoPlace,
 }
 
 impl SheetError {
@@ -75,6 +77,7 @@ impl SheetError {
             Self::Missing => n_("That sheet is no longer in the project."),
             Self::Last => n_("The only sheet of a project cannot be removed."),
             Self::NoRoom => n_("There is no room for the plug on this sheet."),
+            Self::NoPlace => n_("No sheet fits under the parts beside this one."),
         })
     }
 }

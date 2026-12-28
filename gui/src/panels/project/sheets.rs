@@ -100,7 +100,9 @@ impl App {
         Arc::clone(
             memos
                 .sheet_rows_memo
-                .get(doc.edit_ver(), || Arc::new(rows(doc.data()))),
+                .get((doc.edit_ver(), patiocnc_core::i18n::language()), || {
+                    Arc::new(rows(doc.data()))
+                }),
         )
     }
 

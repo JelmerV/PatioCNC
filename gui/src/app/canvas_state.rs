@@ -330,7 +330,7 @@ pub struct CanvasState {
     /// nothing that is cut and is no part of the undo history. Read it with `App::active_sheet`.
     pub sheet: ObjectId,
     /// The selection and document version the active sheet was last looked up for ([`App::follow_selection`](crate::app::App)).
-    pub sheet_for: Option<(Selection, u64)>,
+    pub sheet_for: Option<super::sheets::Followed>,
     /// The drawing shows this sheet, as large as it goes, in the next frame.
     pub zoom_sheet: Option<ObjectId>,
     /// Where the menu of the active sheet is open, on the screen.

@@ -31,6 +31,18 @@ pub struct NewSheet {
     pub inlays: Selection,
 }
 
+impl NewSheet {
+    fn empty(id: ObjectId, effects: Effects) -> Self {
+        Self {
+            id,
+            effects,
+            copies: Selection::new(),
+            left_out: 0,
+            inlays: Selection::new(),
+        }
+    }
+}
+
 /// Turns a command that can be refused inside its step into one that is refused without a step: `f` leaves the project alone when it
 /// refuses.
 fn stepped<T>(
@@ -74,13 +86,7 @@ pub fn add(doc: &mut Document, like: ObjectId) -> Result<Outcome<NewSheet>, Edit
         let k = index(d, like)?;
         let at = room(d, k)?;
         let id = push(d, k, at, None)?;
-        Ok(NewSheet {
-            id,
-            effects: was.effects(&Standings::of(d), Some),
-            copies: Selection::new(),
-            left_out: 0,
-            inlays: Selection::new(),
-        })
+        Ok(NewSheet::empty(id, was.effects(&Standings::of(d), Some)))
     })
 }
 
@@ -88,15 +94,9 @@ pub fn add(doc: &mut Document, like: ObjectId) -> Result<Outcome<NewSheet>, Edit
 pub fn add_here(doc: &mut Document) -> Result<Outcome<NewSheet>, EditError> {
     stepped(doc, tr("Add sheet"), |d| {
         let was = Standings::of(d);
-        let at = crate::sheets::room_here(d).ok_or(SheetError::NoRoom)?;
+        let at = crate::sheets::room_here(d).ok_or(SheetError::NoPlace)?;
         let id = push(d, 0, at, None)?;
-        Ok(NewSheet {
-            id,
-            effects: was.effects(&Standings::of(d), Some),
-            copies: Selection::new(),
-            left_out: 0,
-            inlays: Selection::new(),
-        })
+        Ok(NewSheet::empty(id, was.effects(&Standings::of(d), Some)))
     })
 }
 
@@ -351,7 +351,7 @@ pub fn set_clamps(
 }
 
 /// Removes sheet `id`. What lies on it stays in the drawing and is no longer cut ([`Effects::stopped`]), unless one sheet is left: then
-/// everything is on that one. When the first is removed the next takes its place, and the drawing moves with it.
+/// everything is cut from that one, also what lay on this one or beside them ([`Effects::shifted`], [`Effects::started`]). When the first is removed the next takes its place, and the drawing moves with it.
 pub fn remove(doc: &mut Document, id: ObjectId) -> Result<Outcome<Effects>, EditError> {
     stepped(doc, tr("Remove sheet"), |d| {
         let was = Standings::of(d);

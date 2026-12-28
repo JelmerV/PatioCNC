@@ -145,7 +145,7 @@ pub struct DocMemos {
     /// Whether a second sheet fits under what lies beside the only one, keyed by `edit_ver`.
     pub sheet_here_memo: crate::memo::Memo<u64, bool>,
     /// The rows of the list of sheets, keyed by `edit_ver`.
-    pub sheet_rows_memo: crate::memo::Memo<u64, Arc<Vec<crate::panels::SheetRow>>>,
+    pub sheet_rows_memo: crate::memo::Memo<(u64, &'static str), Arc<Vec<crate::panels::SheetRow>>>,
     /// Which sheets every shape is cut from, keyed by `edit_ver`.
     pub boards_memo: crate::memo::Memo<u64, Arc<patiocnc_core::sheets::Boards>>,
     /// The sheets each operation cuts from, keyed by `edit_ver` and the active sheet.

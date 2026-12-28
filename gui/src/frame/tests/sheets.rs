@@ -222,6 +222,45 @@ fn the_size_in_the_inspector_is_that_of_the_active_sheet() {
     assert_eq!((d.stock.w, d.sheets[0].stock.w), (200., 320.));
 }
 
+/// Two fields after each other in a step that keeps the selection: both go to the picked sheet, not to that of the selected part.
+#[test]
+fn two_fields_after_each_other_are_of_the_picked_sheet() {
+    for step in [Step::Operations, Step::Export] {
+        let mut rig = rig(2, 1.);
+        let part = rig.app.doc.data().loops[0].id;
+        rig.app.doc.set_selection([part].into_iter().collect());
+        rig.settle();
+        rig.app.ui.step = step;
+        let ctx = rig.ctx.clone();
+        rig.app.open_job_setup(&ctx);
+        rig.settle();
+        let second = rig.app.doc.data().sheets[0].id;
+        rig.app.pick_sheet(second);
+        rig.settle();
+        let id = crate::fields::row::drawn_at(egui::Id::unique("w"));
+        let w = rig.ctx.data(|d| d.get_temp::<(Rect, Option<Rect>)>(id));
+        rig.click(w.expect("the width").0.center());
+        let key = |key, modifiers| egui::Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers,
+        };
+        for size in ["320", "240"] {
+            rig.frame(vec![key(egui::Key::A, egui::Modifiers::COMMAND)]);
+            rig.frame(vec![egui::Event::Text(size.into())]);
+            rig.frame(vec![key(egui::Key::Tab, egui::Modifiers::NONE)]);
+            rig.settle();
+        }
+        let d = rig.app.doc.data();
+        let size = |s: &patiocnc_core::model::Stock| (s.w, s.h);
+        assert_eq!(size(&d.stock), (200., 100.), "{step:?}");
+        assert_eq!(size(&d.sheets[0].stock), (320., 240.), "{step:?}");
+        assert_eq!(rig.app.active_sheet(), second);
+    }
+}
+
 /// At the largest text every name stays in the navigator.
 #[test]
 fn large_text_stays_in_the_navigator() {

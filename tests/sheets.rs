@@ -697,8 +697,27 @@ fn a_sheet_added_here_cuts_what_lay_beside_the_first() {
     // with two there is no such offer
     assert!(matches!(
         cmd::add_here(&mut doc),
-        Err(EditError::Sheets(SheetError::NoRoom))
+        Err(EditError::Sheets(SheetError::NoPlace))
     ));
+}
+
+/// What lies over the edge of the first sheet stays on it: the new sheet keeps clear of it, or there is no offer.
+#[test]
+fn a_sheet_added_here_takes_nothing_from_the_first() {
+    let mut d = blank();
+    (d.stock.w, d.stock.h) = (200.0, 100.0);
+    let over = rect(&mut d, 185.0, 10.0, 65.0, 30.0);
+    let beside = rect(&mut d, 300.0, 10.0, 40.0, 30.0);
+    let mut near = d.clone();
+    let mut two = doc(d);
+    let e = cmd::add_here(&mut two).unwrap().value.effects;
+    assert_eq!(e.shifted, sel(&[beside]), "not {over:?}");
+    assert_eq!(
+        cut(two.data()).iter().map(Vec::len).collect::<Vec<_>>(),
+        [1, 1]
+    );
+    rect(&mut near, 210.0, 60.0, 30.0, 30.0);
+    assert_eq!(patiocnc_core::sheets::room_here(&near), None);
 }
 
 #[test]

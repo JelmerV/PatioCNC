@@ -125,7 +125,8 @@ pub(crate) fn room_for(d: &ProjectData, w: f64, h: f64) -> Result<[f64; 2], Shee
 }
 
 /// Where a second sheet like the first would lie under everything with an operation that is wholly beside the first, in the middle of it
-/// when there is room. `None` with several sheets, when nothing lies beside the first, or when one sheet cannot hold it all.
+/// when there is room. It is clear of what lies over the edge of the first, which would else be cut from the new one. `None` with several
+/// sheets, when nothing lies beside the first, or when no such place holds it all.
 pub fn room_here(d: &ProjectData) -> Option<[f64; 2]> {
     if super::several(d) {
         return None;
@@ -133,10 +134,14 @@ pub fn room_here(d: &ProjectData) -> Option<[f64; 2]> {
     let first = [0.0, 0.0, d.stock.w, d.stock.h];
     let meets = |a: &Box4, b: &Box4| a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
     let cut = crate::expand::for_cutting(d);
-    let b = (cut.as_ref().loops.iter().filter(|l| !l.ops.is_empty()))
-        .filter_map(shapes::bbox)
-        .filter(|b| !meets(b, &first))
-        .reduce(join)?;
+    let relief = d.relief.as_ref().map(|r| {
+        let (w, h) = r.size();
+        [r.x, r.y, r.x + w, r.y + h]
+    });
+    let shapes = (cut.as_ref().loops.iter().filter(|l| !l.ops.is_empty())).filter_map(shapes::bbox);
+    let (on, beside): (Vec<Box4>, Vec<Box4>) =
+        (shapes.chain(relief)).partition(|b| meets(b, &first));
+    let b = beside.into_iter().reduce(join)?;
     let places = |axis: usize, size: f64| {
         let (lo, hi) = (b[axis], b[axis + 2]);
         let (least, most) = ((hi - size).ceil(), lo.floor());
@@ -147,7 +152,7 @@ pub fn room_here(d: &ProjectData) -> Option<[f64; 2]> {
     let at = (ys.iter()).flat_map(|y| xs.iter().map(move |x| [*x, *y]));
     at.into_iter().find(|[x, y]| {
         let new = [*x, *y, x + d.stock.w, y + d.stock.h];
-        !meets(&new, &first) && x.abs().max(y.abs()) <= MAX_MM
+        !meets(&new, &first) && !on.iter().any(|b| meets(&new, b)) && x.abs().max(y.abs()) <= MAX_MM
     })
 }
 

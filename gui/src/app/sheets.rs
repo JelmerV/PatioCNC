@@ -9,7 +9,16 @@ use patiocnc_core::i18n::{n_, tr, tr_n, tr_nf};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::sheets::{self, Effects, SheetView};
+use std::collections::BTreeSet;
 use std::sync::Arc;
+
+/// What [`App::follow_selection`] looked at last.
+pub struct Followed {
+    sel: Selection,
+    ver: u64,
+    /// The sheets it lay on.
+    on: BTreeSet<ObjectId>,
+}
 
 impl App {
     /// The active sheet.
@@ -38,20 +47,24 @@ impl App {
         }
     }
 
-    /// Makes the sheet that was selected on the active one, when the selection or the drawing changed since the last look. A sheet picked
-    /// after that stays active. Not while something is dragged: what is typed and shown would count from another corner on the way.
+    /// Makes the sheet that was selected on the active one, when another thing is selected or it went to another sheet since the last look.
+    /// A sheet picked after that stays active, whatever is changed about it. Not while something is dragged: what is typed and shown would
+    /// count from another corner on the way.
     pub fn follow_selection(&mut self) {
         if self.canvas.dragging() {
             return;
         }
         let (sel, ver) = (self.doc.selection(), self.doc.edit_ver());
-        let seen = |s: &(Selection, u64)| s.1 == ver && s.0 == *sel;
-        if self.canvas.sheet_for.as_ref().is_some_and(seen) {
+        let last = self.canvas.sheet_for.as_ref().filter(|s| s.sel == *sel);
+        if last.is_some_and(|s| s.ver == ver) {
             return;
         }
-        let on = sheets::of_selection(self.doc.data(), sel, self.active_sheet());
-        self.canvas.sheet_for = Some((sel.clone(), ver));
-        if let Some(id) = on {
+        let to = sheets::of_selection(self.doc.data(), sel, self.active_sheet());
+        let on = sheets::holding(self.doc.data(), sel).into_iter().collect();
+        let to = to.filter(|_| last.is_none_or(|s| s.on != on));
+        let sel = sel.clone();
+        self.canvas.sheet_for = Some(Followed { sel, ver, on });
+        if let Some(id) = to {
             self.set_active_sheet(id);
         }
     }
@@ -187,8 +200,15 @@ impl App {
                 "{n} objects of an inlay were not copied: a plug belongs to one pocket.",
             ));
         }
+        let undo = made.effects != Effects::default();
+        self.say_of_sheets(say, undo);
+    }
+
+    /// Says what a change to the sheets did, with an Undo button when it changed what is cut.
+    fn say_of_sheets(&mut self, say: Vec<String>, undo: bool) {
         if !say.is_empty() {
             self.say(Level::Warning, say.join(" "));
+            self.ui.undo_offer = undo.then(|| self.doc.edit_ver());
         }
     }
 
@@ -208,6 +228,7 @@ impl App {
         }
         // the sheet that stands in its place now, or the last
         let left = sheets::all(self.doc.data());
+        let several = left.len() > 1;
         if let Some(next) = left.get(k).or(left.last()).map(|s| s.id) {
             self.set_active_sheet(next);
         }
@@ -216,11 +237,14 @@ impl App {
         if n > 0 {
             say.push(tr_nf(n as u64, "{sheet} is removed. {n} object that lay on it stays in the drawing and is no longer cut.", "{sheet} is removed. {n} objects that lay on it stay in the drawing and are no longer cut.", &[("sheet", &name)]));
         }
-        say.extend(relief_note(&effects));
-        if !say.is_empty() {
-            self.say(Level::Warning, say.join(" "));
-            self.ui.undo_offer = Some(self.doc.edit_ver());
+        let n = effects.shifted.len() + effects.started.len();
+        if several {
+            say.extend(moved_note(&effects));
+        } else if n > 0 {
+            say.push(tr_nf(n as u64, "{sheet} is removed. With one sheet everything is cut, so {n} object beside it is cut too.", "{sheet} is removed. With one sheet everything is cut, so {n} objects beside it are cut too.", &[("sheet", &name)]));
         }
+        say.extend(relief_note(&effects));
+        self.say_of_sheets(say, true);
     }
 
     pub fn move_to_sheet(&mut self, id: ObjectId) {
@@ -245,7 +269,8 @@ impl App {
 
     pub fn zoom_to_sheet(&mut self, id: ObjectId) {
         self.set_active_sheet(id);
-        self.canvas.zoom_sheet = Some(id);
+        // Preview has no drawing: the zoom would come when Design is opened again
+        self.canvas.zoom_sheet = (self.ui.step != super::Step::Export).then_some(id);
         self.ctx.request_repaint();
     }
 
@@ -272,9 +297,19 @@ impl App {
     }
 }
 
+fn moved_note(e: &Effects) -> Option<String> {
+    let n = e.shifted.len() as u64;
+    let one = "{n} object is now cut from another sheet.";
+    (n > 0).then(|| tr_n(n, one, "{n} objects are now cut from another sheet."))
+}
+
 fn relief_note(e: &Effects) -> Option<String> {
-    let why = n_("The relief lies on no sheet, so it is not carved.");
-    (e.relief_stopped).then(|| tr(why).into())
+    let why = match (e.relief_stopped, e.relief_shifted) {
+        (true, _) => n_("The relief lies on no sheet, so it is not carved."),
+        (_, true) => n_("The relief is now carved from another place."),
+        _ => return None,
+    };
+    Some(tr(why).into())
 }
 
 #[cfg(test)]

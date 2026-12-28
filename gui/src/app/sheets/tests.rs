@@ -124,6 +124,59 @@ fn a_removed_sheet_offers_undo_until_something_else_is_done() {
     assert_eq!(a.ui.undo_offer, None);
 }
 
+/// With one sheet left everything is cut, also what lay on the sheet that went or on none: that is said, with an Undo.
+#[test]
+fn removing_one_of_two_sheets_says_what_is_cut_from_the_other() {
+    for first in [false, true] {
+        let (mut a, ctx) = app(0);
+        a.run_action(&ctx, A::DuplicateSheet);
+        if first {
+            a.pick_sheet(ObjectId::NONE);
+        }
+        a.run_action(&ctx, A::RemoveSheet);
+        assert_eq!(boards(&a), 1);
+        let said = a.ui.error.clone().expect("a message");
+        assert!(said.contains("everything is cut, so 1 object"), "{said}");
+        assert_eq!(a.ui.undo_offer, Some(a.doc.edit_ver()));
+    }
+    // a part that waited beside both
+    let (mut a, ctx) = app(1);
+    a.run_action(&ctx, A::AddSheet);
+    assert_eq!(a.waiting_parts().boxes.len(), 1);
+    a.run_action(&ctx, A::RemoveSheet);
+    let said = a.ui.error.clone().expect("a message");
+    assert!(said.contains("so 1 object"), "{said}");
+}
+
+/// The form of a picked sheet stays with it: an edit there does not bring back the sheet of what is still selected.
+#[test]
+fn a_picked_sheet_stays_active_while_it_is_edited() {
+    for step in [Step::Design, Step::Operations, Step::Export] {
+        let (mut a, ctx) = app(0);
+        a.run_action(&ctx, A::AddSheet);
+        let second = a.active_sheet();
+        let part = a.doc.data().loops[0].id;
+        a.ui.step = step;
+        a.doc.set_selection([part].into_iter().collect());
+        a.follow_selection();
+        assert_eq!(a.active_sheet(), ObjectId::NONE);
+        a.pick_sheet(second);
+        for w in [320.0, 330.0] {
+            a.edit(None, |d| d.sheets[0].stock.w = w);
+            a.follow_selection();
+            assert_eq!(a.active_sheet(), second, "{step:?}");
+        }
+        // it goes to where the selection goes
+        a.doc.set_selection([part].into_iter().collect());
+        a.run_action(&ctx, A::MoveToNextSheet);
+        a.follow_selection();
+        assert_eq!(a.active_sheet(), second);
+        a.run_action(&ctx, A::MoveToNextSheet);
+        a.follow_selection();
+        assert_eq!(a.active_sheet(), ObjectId::NONE);
+    }
+}
+
 /// The first sheet goes: the next takes its place, and the active one is the sheet that stands there now.
 #[test]
 fn removing_the_first_sheet_leaves_an_active_one() {

@@ -167,11 +167,14 @@ impl App {
         }
         // the active tool answers the frame's typed events and sets the pointer
         if let Some(mode) = interaction_mode {
+            if let Some(h) = &held {
+                if mode != Mode::Select {
+                    app.draw_on_sheet(&h.frame.tool_frame(), &h.events);
+                }
+                super::tools::dispatch(ctx, app, mode, &h.frame.tool_frame(), &h.events);
+            }
             if mode != Mode::Select {
                 app.draw_on_sheet(&frame.tool_frame(), &events);
-            }
-            if let Some(h) = &held {
-                super::tools::dispatch(ctx, app, mode, &h.frame.tool_frame(), &h.events);
             }
             super::tools::dispatch(ctx, app, mode, &frame.tool_frame(), &events);
         }

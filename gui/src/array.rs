@@ -44,9 +44,11 @@ pub struct ArrayTool {
     pub editing: Option<i64>,
     /// Number of shapes in the ring, the original included.
     pub count: f64,
+    /// The centre of the ring, in the drawing. The window counts it from the corner of the active sheet.
     pub cx: f64,
     pub cy: f64,
-    pub centre_set: bool,
+    /// The sheet, with its corner, whose middle the centre started from: another one starts from its own.
+    centre_on: Option<(ObjectId, [f64; 2])>,
     pub angle: f64,
     pub rotate: bool,
 }
@@ -78,7 +80,7 @@ impl Default for ArrayTool {
             count: 6.0,
             cx: 0.0,
             cy: 0.0,
-            centre_set: false,
+            centre_on: None,
             angle: 360.0,
             rotate: true,
         }
@@ -395,13 +397,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             app.tools.array.editing = None;
         }
     }
-    if !app.tools.array.centre_set {
-        let [x0, y0, x1, y1] = app.sheet().rect();
-        (
-            app.tools.array.cx,
-            app.tools.array.cy,
-            app.tools.array.centre_set,
-        ) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, true);
+    let [x0, y0, x1, y1] = app.sheet().rect();
+    let on = Some((app.active_sheet(), [x0, y0]));
+    if app.tools.array.centre_on != on {
+        let a = &mut app.tools.array;
+        (a.cx, a.cy, a.centre_on) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0, on);
     }
     {
         let a = &app.tools.array;
@@ -475,6 +475,12 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 ui.weak(unit);
             }
         };
+        // the centre counts from the corner of the active sheet
+        let from_corner = |ui: &mut egui::Ui, v: &mut f64, corner: f64| {
+            let mut at = *v - corner;
+            field(ui, &mut at, -100000.0, 100000.0, 2, "mm");
+            if at != *v - corner { *v = at + corner; }
+        };
         // the same label columns in both modes, so the dialog does not change width when you switch
         let l1 = [tr("Columns"), tr("Gap X"), tr("Pitch X"), tr("Row shift"), tr("Copies"), tr("Centre X")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         let l3 = [tr("Rows"), tr("Gap Y"), tr("Pitch Y"), tr("Angle"), tr("Centre Y")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
@@ -502,8 +508,8 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
                 crate::toolmgr::rlabel(ui, l1, tr("Copies")); field(ui, &mut a.count, 2.0, 200.0, 0, "");
                 crate::toolmgr::rlabel(ui, l3, tr("Angle")); field(ui, &mut a.angle, -360.0, 360.0, 1, "°");
                 ui.end_row();
-                crate::toolmgr::rlabel(ui, l1, tr("Centre X")); field(ui, &mut a.cx, -100000.0, 100000.0, 2, "mm");
-                crate::toolmgr::rlabel(ui, l3, tr("Centre Y")); field(ui, &mut a.cy, -100000.0, 100000.0, 2, "mm");
+                crate::toolmgr::rlabel(ui, l1, tr("Centre X")); from_corner(ui, &mut a.cx, x0);
+                crate::toolmgr::rlabel(ui, l3, tr("Centre Y")); from_corner(ui, &mut a.cy, y0);
                 ui.end_row();
             }
         });
@@ -675,7 +681,6 @@ mod tests {
         a.tools.array.angle = 360.0;
         a.tools.array.cx = 5.0;
         a.tools.array.cy = -20.0;
-        a.tools.array.centre_set = true;
         assert!(a.array_selection().is_none());
         assert_eq!(a.doc.data().loops.len(), 4);
         // turned copies are polygons, not rectangles
@@ -686,6 +691,39 @@ mod tests {
             ((b[0] + b[2]) / 2.0 - 5.0).abs() < 1e-2
                 && ((b[1] + b[3]) / 2.0 - (-42.0)).abs() < 1e-2,
             "{b:?}"
+        );
+    }
+
+    /// The ring starts round the middle of the active sheet, also when another one became active after the window was used, and the
+    /// fields count from that sheet's corner.
+    #[test]
+    fn the_centre_of_a_circle_is_of_the_active_sheet() {
+        let mut a = app_with_rect();
+        a.edit(None, |d| (d.stock.w, d.stock.h) = (200.0, 100.0));
+        a.tools.array.open = true;
+        a.tools.array.circular = true;
+        let ctx = egui::Context::default();
+        let show = |a: &mut App| {
+            let mut said = String::new();
+            for _ in 0..3 {
+                let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
+                    dialog(ui.ctx(), a);
+                });
+                said = format!("{:?}", out.shapes);
+            }
+            (said, [a.tools.array.cx, a.tools.array.cy])
+        };
+        assert_eq!(show(&mut a).1, [100.0, 50.0]);
+        a.tools.array.cx = 30.0;
+        assert_eq!(show(&mut a).1, [30.0, 50.0], "what was typed stays");
+        a.add_sheet();
+        let [x, y, ..] = a.sheet().rect();
+        assert!(x >= 200.0);
+        let (said, at) = show(&mut a);
+        assert_eq!(at, [x + 100.0, y + 50.0]);
+        assert!(
+            said.contains("\"100\"") && said.contains("\"50\""),
+            "{said}"
         );
     }
 

@@ -331,6 +331,8 @@ pub struct CanvasState {
     pub sheet: ObjectId,
     /// The selection and document version the active sheet was last looked up for ([`App::follow_selection`](crate::app::App)).
     pub sheet_for: Option<super::sheets::Followed>,
+    /// A sheet that was clicked while a number was typed, for the next frame ([`App::click_sheet`]).
+    pub sheet_next: Option<patiocnc_core::ids::ObjectId>,
     /// The drawing shows this sheet, as large as it goes, in the next frame.
     pub zoom_sheet: Option<ObjectId>,
     /// Where the menu of the active sheet is open, on the screen.
@@ -420,6 +422,7 @@ impl Default for CanvasState {
             measure: Vec::new(),
             sheet: ObjectId::NONE,
             sheet_for: None,
+            sheet_next: None,
             zoom_sheet: None,
             sheet_menu: None,
             tab_edit: None,

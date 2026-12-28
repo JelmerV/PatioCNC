@@ -47,6 +47,23 @@ impl App {
         }
     }
 
+    /// [`App::pick_sheet`] by a click in the window. A number that is being typed is for the sheet that was active: its field takes it in
+    /// this frame, and the sheet is picked at the start of the next.
+    pub fn click_sheet(&mut self, ctx: &egui::Context, id: ObjectId) {
+        if crate::widgets::numeric_editing(ctx) {
+            self.canvas.sheet_next = Some(id);
+            ctx.request_repaint();
+        } else {
+            self.pick_sheet(id);
+        }
+    }
+
+    pub(crate) fn pick_waiting_sheet(&mut self) {
+        if let Some(id) = self.canvas.sheet_next.take() {
+            self.pick_sheet(id);
+        }
+    }
+
     /// Makes the sheet that was selected on the active one, when another thing is selected or it went to another sheet since the last look.
     /// A sheet picked after that stays active, whatever is changed about it. Not while something is dragged: what is typed and shown would
     /// count from another corner on the way.
@@ -237,7 +254,7 @@ impl App {
         if n > 0 {
             say.push(tr_nf(n as u64, "{sheet} is removed. {n} object that lay on it stays in the drawing and is no longer cut.", "{sheet} is removed. {n} objects that lay on it stay in the drawing and are no longer cut.", &[("sheet", &name)]));
         }
-        let n = effects.shifted.len() + effects.started.len();
+        let n = effects.shifted.union(&effects.started).count();
         if several {
             say.extend(moved_note(&effects));
         } else if n > 0 {

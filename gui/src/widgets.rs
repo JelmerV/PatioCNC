@@ -810,7 +810,9 @@ fn num_impl(
             ));
         }
         let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if out.lost_focus() || esc {
+        // the keyboard went elsewhere while the field was not on screen: what was typed may be for another thing than it shows now
+        let gone = !first && !out.has_focus() && !out.lost_focus();
+        if out.lost_focus() || esc || gone {
             if esc {
                 if let Some(original) = ui.data(|d| d.get_temp::<f64>(id.with("original_value"))) {
                     if *v != original {
@@ -824,7 +826,7 @@ fn num_impl(
             let untouched = ui
                 .data(|d| d.get_temp::<String>(id.with("orig")))
                 .is_some_and(|o| o == text);
-            if !esc && !untouched {
+            if !esc && !gone && !untouched {
                 if let Some(x) = match unit_mm {
                     Some(k) => parse_length(&text, k),
                     None => parse_number(&text),
@@ -1023,12 +1025,14 @@ pub fn elide_text(ui: &Ui, s: &str, max_w: f32) -> String {
                 .x
         })
     };
-    if w(s) <= max_w {
+    // no letter is narrower than half a point: a name of a whole page is not laid out letter by letter
+    let most = ((max_w.max(0.0) * 2.0) as usize).saturating_add(1);
+    if s.chars().nth(most).is_none() && w(s) <= max_w {
         return s.to_string();
     }
     #[cfg(test)]
     tiplog::elided(ui.ctx(), s);
-    let mut t: Vec<char> = s.chars().collect();
+    let mut t: Vec<char> = s.chars().take(most).collect();
     while !t.is_empty() {
         t.pop();
         let c: String = t.iter().collect::<String>().trim_end().to_string() + "…";

@@ -129,8 +129,8 @@ pub struct Chrome {
     pub empty_ops: Vec<OperationId>,
     /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
     pub esc_request: bool,
-    /// *Save* asked for from a field, for the next frame, and the text field that gets the keyboard back then
-    /// (`App::save_from_field`).
+    /// An action asked for from a field, for the next frame, and the text field that gets the keyboard back then
+    /// (`App::save_from_field`, `App::waits_for_number`).
     pub after_field: Option<(super::actions::ActionId, Option<egui::Id>)>,
     pub last_title: String,
     /// The OpenGL renderer and version, read once from the first frame (for Help > About > Copy system info).

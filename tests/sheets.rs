@@ -718,6 +718,19 @@ fn a_sheet_added_here_takes_nothing_from_the_first() {
     );
     rect(&mut near, 210.0, 60.0, 30.0, 30.0);
     assert_eq!(patiocnc_core::sheets::room_here(&near), None);
+
+    // a line over the edge: along the edge of the new sheet it would be on that one
+    for (y, offered) in [(50.0, false), (49.0, true)] {
+        let mut d = blank();
+        (d.stock.w, d.stock.h) = (200.0, 100.0);
+        let part = rect(&mut d, 210.0, 50.0, 190.0, 40.0);
+        let line = [[190.0, y], [260.0, y]];
+        d.loops
+            .push(shapes::new_poly(&line, false, Some(op())).unwrap());
+        patiocnc_core::ids::normalize(&mut d);
+        let shifted = cmd::add_here(&mut doc(d)).map(|o| o.value.effects.shifted);
+        assert_eq!(shifted.ok(), offered.then(|| sel(&[part])), "{y}");
+    }
 }
 
 #[test]

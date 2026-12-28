@@ -261,6 +261,146 @@ fn two_fields_after_each_other_are_of_the_picked_sheet() {
     }
 }
 
+fn press(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers,
+    }
+}
+
+impl Rig {
+    /// Types `text` over the number of row `key`, and stays in the field.
+    fn type_over(&mut self, key: impl std::hash::Hash + std::fmt::Debug, text: &str) {
+        let id = crate::fields::row::drawn_at(egui::Id::unique(key));
+        let at = self.ctx.data(|d| d.get_temp::<(Rect, Option<Rect>)>(id));
+        self.click(at.expect("the row").0.center());
+        self.frame(vec![press(egui::Key::A, egui::Modifiers::COMMAND)]);
+        self.frame(vec![egui::Event::Text(text.into())]);
+    }
+
+    /// A click whose press and release come in one frame, as after a slow one.
+    fn quick_click(&mut self, pos: egui::Pos2) {
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        self.frame(vec![egui::Event::PointerMoved(pos)]);
+        self.frame(vec![button(true), button(false)]);
+        self.settle();
+    }
+}
+
+/// A number typed and not entered is for the sheet the form showed, wherever the click that ends the typing goes.
+#[test]
+fn a_typed_number_is_of_the_sheet_it_was_typed_for() {
+    type Click = fn(&mut Rig, egui::Pos2);
+    for click in [Rig::click as Click, Rig::quick_click] {
+        for (row, size) in [
+            ("w", [220., 100., 12.]),
+            ("h", [200., 220., 12.]),
+            ("t", [200., 100., 220.]),
+        ] {
+            for button in ["Sheet 2", "+ Sheet"] {
+                let mut rig = rig(2, 1.);
+                rig.app.edit(None, |d| {
+                    d.stock.t = 12.;
+                    d.sheets[0].stock.t = 12.;
+                });
+                rig.app.pick_sheet(Default::default());
+                rig.settle();
+                rig.type_over(row, "220");
+                let to = rig.in_navigator(button).unwrap();
+                click(&mut rig, to);
+                let d = rig.app.doc.data();
+                let sizes: Vec<_> = (sheets::all(d).iter())
+                    .map(|s| [s.stock.w, s.stock.h, s.stock.t])
+                    .collect();
+                assert_eq!(sizes[0], size, "{row}, {button}");
+                assert_eq!(sizes[1], [200., 100., 12.], "{row}, {button}");
+                match button {
+                    "Sheet 2" => assert_eq!(sizes.len(), 2),
+                    // the new one is like the sheet with the number in it
+                    _ => assert_eq!(sizes[2], size, "{row}"),
+                }
+                assert!(!rig.app.active_sheet().is_none(), "{row}, {button}");
+            }
+        }
+        // the place of a clamp, when the other sheet has its own
+        let mut rig = rig(2, 1.);
+        let clamp = patiocnc_core::model::Clamp {
+            x: 5.,
+            y: 5.,
+            w: 20.,
+            h: 10.,
+            height: 20.,
+        };
+        rig.app.edit(None, |d| {
+            d.clamps = vec![clamp.clone()];
+            d.sheets[0].clamps = Some(vec![clamp.clone()]);
+        });
+        rig.settle();
+        crate::panels::show_clamp(&rig.ctx, 0);
+        rig.settle();
+        rig.settle();
+        rig.type_over(("clamp", 0), "77");
+        let to = rig.in_navigator("Sheet 2").unwrap();
+        click(&mut rig, to);
+        let d = rig.app.doc.data();
+        let other = d.sheets[0].clamps.as_ref().unwrap();
+        assert_eq!((d.clamps[0].x, other[0].x), (77., 5.));
+    }
+}
+
+/// The buttons over the form: a copy has the number too, and that of a sheet that goes is not given to the one in its place.
+#[test]
+fn a_typed_number_is_taken_before_the_sheet_is_copied_or_removed() {
+    for (action, widths) in [
+        (A::DuplicateSheet, vec![220., 200., 220.]),
+        (A::RemoveSheet, vec![200.]),
+    ] {
+        let mut rig = rig(2, 1.);
+        rig.type_over("w", "220");
+        let ctx = rig.ctx.clone();
+        rig.app.run_action(&ctx, action);
+        rig.settle();
+        let all = sheets::all(rig.app.doc.data());
+        let found: Vec<_> = all.iter().map(|s| s.stock.w).collect();
+        assert_eq!(found, widths, "{action:?}");
+        assert!(rig.app.ui.after_field.is_none());
+    }
+}
+
+/// A place that takes the part to another sheet is typed to the end from the zero it was begun at: Y after X counts from the same corner.
+#[test]
+fn x_and_y_are_typed_from_one_zero() {
+    let mut rig = rig(2, 1.);
+    rig.app.edit(None, |d| {
+        d.sheets[0].stock.h = 300.;
+        d.stock.zr = "c".into();
+        d.sheets[0].stock.zr = d.stock.zr.clone();
+    });
+    let part = rig.app.doc.data().loops[0].id;
+    rig.app.doc.set_selection([part].into_iter().collect());
+    rig.settle();
+    let (first, second) = (rig.app.active_sheet(), rig.app.doc.data().sheets[0].id);
+    let place = |rig: &Rig| patiocnc_core::shapes::bbox(&rig.app.doc.data().loops[0]).unwrap();
+    let y = place(&rig)[1];
+    rig.type_over("shape_x", "200");
+    rig.frame(vec![press(egui::Key::Tab, egui::Modifiers::NONE)]);
+    rig.settle();
+    assert!(place(&rig)[0] > 250., "{:?}", place(&rig));
+    assert_eq!(rig.app.active_sheet(), first, "while Y is typed");
+    rig.escape();
+    assert_eq!(place(&rig)[1], y, "Esc changes nothing");
+    rig.settle();
+    assert_eq!(rig.app.active_sheet(), second);
+}
+
 /// At the largest text every name stays in the navigator.
 #[test]
 fn large_text_stays_in_the_navigator() {

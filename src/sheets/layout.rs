@@ -139,8 +139,10 @@ pub fn room_here(d: &ProjectData) -> Option<[f64; 2]> {
         [r.x, r.y, r.x + w, r.y + h]
     });
     let shapes = (cut.as_ref().loops.iter().filter(|l| !l.ops.is_empty())).filter_map(shapes::bbox);
+    // as they are told apart once there are two sheets: a line along an edge is on that sheet
+    let holds = Places::one([0.0; 2], &d.stock);
     let (on, beside): (Vec<Box4>, Vec<Box4>) =
-        (shapes.chain(relief)).partition(|b| meets(b, &first));
+        (shapes.chain(relief)).partition(|b| holds.touched(*b) > 0);
     let b = beside.into_iter().reduce(join)?;
     let places = |axis: usize, size: f64| {
         let (lo, hi) = (b[axis], b[axis + 2]);
@@ -152,7 +154,10 @@ pub fn room_here(d: &ProjectData) -> Option<[f64; 2]> {
     let at = (ys.iter()).flat_map(|y| xs.iter().map(move |x| [*x, *y]));
     at.into_iter().find(|[x, y]| {
         let new = [*x, *y, x + d.stock.w, y + d.stock.h];
-        !meets(&new, &first) && !on.iter().any(|b| meets(&new, b)) && x.abs().max(y.abs()) <= MAX_MM
+        let holds = Places::one([*x, *y], &d.stock);
+        !meets(&new, &first)
+            && !on.iter().any(|b| holds.touched(*b) > 0)
+            && x.abs().max(y.abs()) <= MAX_MM
     })
 }
 
@@ -162,15 +167,12 @@ pub(crate) fn meets_another<'a>(
     id: ObjectId,
     shapes: impl Iterator<Item = &'a LoopData>,
 ) -> bool {
-    let others: Vec<Box4> = (all(d).iter())
+    let others: Vec<Places> = (all(d).iter())
         .filter(|s| s.id != id)
-        .map(|s| s.rect())
+        .map(|s| Places::one([s.x, s.y], s.stock))
         .collect();
     !others.is_empty()
-        && shapes.filter_map(shapes::bbox).any(|b| {
-            let meets = |r: &Box4| b[0] < r[2] && b[2] > r[0] && b[1] < r[3] && b[3] > r[1];
-            others.iter().any(meets)
-        })
+        && (shapes.filter_map(shapes::bbox)).any(|b| others.iter().any(|s| s.touched(b) > 0))
 }
 
 /// The lower-left corner of free room beside all sheets and everything drawn, level with the first sheet: right of the lot.
@@ -187,13 +189,12 @@ pub(crate) fn free(d: &ProjectData, op: OperationId, at: [f64; 2], stock: &Stock
     let cut = crate::expand::for_cutting(d);
     let own = d.ops.iter().find(|o| o.id == op);
     let drawn = (d.loops.iter()).filter(|l| !own.is_some_and(|o| d.op_cuts(o, l)));
-    let shapes = (cut.as_ref().loops.iter().filter(|l| !l.uses_operation(op)))
+    let mut things = (cut.as_ref().loops.iter().filter(|l| !l.uses_operation(op)))
         .chain(drawn)
-        .filter_map(shapes::bbox);
-    !((all(d).iter().map(|s| s.rect()))
-        .chain(shapes)
-        .chain(relief_box(d))
-        .any(meets))
+        .filter_map(shapes::bbox)
+        .chain(relief_box(d));
+    let holds = Places::one(at, stock);
+    !all(d).iter().map(|s| s.rect()).any(meets) && !things.any(|b| holds.touched(b) > 0)
 }
 
 /// The things of the drawing, in groups that move together.

@@ -237,6 +237,11 @@ impl Places {
         Self(all(d).iter().map(half).collect())
     }
 
+    /// Only a sheet of `stock` with its corner at `at`, there or not, to ask what [`Places::touched`] it.
+    pub(crate) fn one(at: [f64; 2], stock: &Stock) -> Self {
+        Self(vec![rect_um(at[0], at[1], stock).map(|v| 2 * v)])
+    }
+
     /// The sheet a thing with this bounding box (mm) is on, as a place in [`all`]: with one sheet always that one, with several the one
     /// that covers most of the box, the first of equals. `None`: it touches no sheet and is not cut.
     pub fn of(&self, bbox: [f64; 4]) -> Option<usize> {

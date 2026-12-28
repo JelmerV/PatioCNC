@@ -531,8 +531,8 @@ fn a_finding_of_a_sheet_says_which() {
     assert!((tag[0].0.center().y - title.center().y).abs() < 2.);
 }
 
-/// A clamp of a sheet with clamps of its own has its number whatever happens to the clamps the other sheets share, and is not looked for
-/// among those in the job setup.
+/// A clamp of a sheet with clamps of its own has its number whatever happens to the clamps the other sheets share. The job setup shows it
+/// among the clamps of its sheet, also after a number was typed there for another.
 #[test]
 fn a_clamp_of_a_sheet_of_its_own_is_not_one_of_the_job() {
     let mut rig = Rig::new(WINDOW, 1.);
@@ -548,7 +548,7 @@ fn a_clamp_of_a_sheet_of_its_own_is_not_one_of_the_job() {
         ..found(Kind::Clamp, DEEP)
     };
     let numbered = "Tool hits clamp 1";
-    for (sheet, leads, stays) in [(0, true, false), (1, false, true)] {
+    for (sheet, stays) in [(0, false), (1, true)] {
         rig.app.ui.win.checks = false;
         rig.plant(vec![hit(sheet)]);
         rig.open();
@@ -560,7 +560,9 @@ fn a_clamp_of_a_sheet_of_its_own_is_not_one_of_the_job() {
         rig.settle();
         let field = rig.control(("clamp", 0usize)).expand(2.);
         let at = rig.focus().is_some_and(|(_, at)| field.contains_rect(at));
-        assert_eq!(at, leads, "sheet {sheet}");
+        assert!(at, "sheet {sheet}");
+        let on = patiocnc_core::sheets::index_of(rig.app.doc.data(), rig.app.active_sheet());
+        assert_eq!(on, Some(sheet));
         rig.edit_not_made(|d| d.clamps.clear());
         assert_eq!(!rig.texts(numbered).is_empty(), stays, "sheet {sheet}");
         let ctx = rig.ctx.clone();

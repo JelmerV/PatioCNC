@@ -28,10 +28,10 @@ mod zero;
 pub(crate) use boards::mixed_note;
 pub use boards::{list as thickness_list, under, under_relief, Boards, Cuts, Under};
 pub use effects::{waiting, Effects};
-pub(crate) use jobs::{beside_text, say_beside};
 pub use jobs::{
-    generate, generate_cached, generate_job, generate_sheet, jobs, prepare, Job, SheetOutput,
+    bare, generate, generate_cached, generate_job, generate_sheet, jobs, prepare, Job, SheetOutput,
 };
+pub(crate) use jobs::{beside_text, say_beside};
 pub use layout::room_here;
 pub(crate) use layout::{beside_all, meets_another, set_first_stock};
 pub use names::{file_suffix, label, listed, numbered};

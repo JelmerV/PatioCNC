@@ -71,10 +71,8 @@ pub struct Scenes {
     pub step: Option<String>,
     /// `PATIOCNC_OPS_SPLIT`: the 3D preview beside the drawing in `Operations` (in `Operations`, unless `PATIOCNC_STEP` says otherwise).
     pub ops_split: bool,
-    /// `PATIOCNC_PART=n`: sheet shown in the 3D view (0 = the first with a program, 1+ = the others).
-    pub part: Option<usize>,
-    /// `PATIOCNC_GCODE_PART=n`: sheet shown in the G-code tab.
-    pub gcode_part: Option<usize>,
+    /// `PATIOCNC_SHEET=n`: the n-th sheet is the active one.
+    pub sheet: Option<usize>,
     /// `PATIOCNC_PLAY=f`: initial 3D playback position (`0..=1`, or `-n` for the n-th pause).
     pub play: Option<f64>,
     /// `PATIOCNC_GCODE_LINE=n`: 1-based line in the G-code tab to jump to once generated.
@@ -318,8 +316,7 @@ impl Scenes {
             show_confirm: flag("PATIOCNC_SHOW_CONFIRM"),
             step: var("PATIOCNC_STEP"),
             ops_split: flag("PATIOCNC_OPS_SPLIT"),
-            part: parse("PATIOCNC_PART"),
-            gcode_part: parse("PATIOCNC_GCODE_PART"),
+            sheet: parse("PATIOCNC_SHEET"),
             play: parse("PATIOCNC_PLAY"),
             gcode_line: parse("PATIOCNC_GCODE_LINE"),
             speed: parse("PATIOCNC_SPEED"),
@@ -449,18 +446,11 @@ impl App {
             a.ui.pending = Some(Action::Quit);
         }
         s.apply_step(&mut a.ui);
-        if let Some(n) = s.part {
-            a.ui.v3.part = n;
-        }
-        if let Some(n) = s.gcode_part {
-            a.tp.state.gcode_part = n;
-        }
         if let Some(f) = s.play {
             a.ui.v3.init_frac = Some(f);
         }
         if let Some(n) = s.gcode_line {
             a.ui.v3.goto_line = Some(n.saturating_sub(1));
-            a.ui.v3.part = a.tp.state.gcode_part;
         }
         if let Some(i) = s.speed {
             a.ui.v3.speed_idx = i.min(crate::view3d::SPEEDS.len() - 1);
@@ -985,6 +975,7 @@ impl App {
                 "diamond" => Kind::DiamondSign,
                 "oval" => Kind::Oval,
                 "column" => Kind::FlutedColumn,
+                "sheets" => Kind::TwoSheets,
                 _ => Kind::NamePlate,
             });
             s.apply_step(&mut a.ui);
@@ -994,6 +985,13 @@ impl App {
                         o.p.air = true;
                     }
                 });
+            }
+        }
+        if let Some(n) = s.sheet {
+            let sheets = patiocnc_core::sheets::all(a.doc.data());
+            let id = n.checked_sub(1).and_then(|k| sheets.get(k)).map(|s| s.id);
+            if let Some(id) = id {
+                a.set_active_sheet(id);
             }
         }
         if let Some(kind) = &s.show_rest {

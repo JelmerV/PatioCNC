@@ -96,6 +96,7 @@ SampleShapedRelief
 SampleDiamondSign
 SampleOval
 SampleFlutedColumn
+SampleTwoSheets
 AddPocket
 AddProfile
 Generate

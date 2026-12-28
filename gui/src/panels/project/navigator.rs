@@ -107,7 +107,8 @@ impl App {
 
     fn job_card(&mut self, ui: &mut Ui, compact: bool) {
         let d = self.doc.data();
-        let st = &d.stock;
+        // of the one sheet: of several the list under the card has them
+        let st = self.sheet().stock;
         let name = match &d.machine {
             Some(_) if patiocnc_core::machines::old_machine_note(d).is_some() => {
                 tr("Choose a machine")

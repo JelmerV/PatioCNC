@@ -227,6 +227,13 @@ pub struct Timing {
     pub waits: f64,
 }
 
+impl Timing {
+    /// The whole program, minutes.
+    pub fn total(&self) -> f64 {
+        self.ops.iter().map(OpTime::total).sum::<f64>() + self.waits
+    }
+}
+
 // ---------- number formatting identical to JavaScript's +n.toFixed(d) and String(n) ----------
 pub fn to_fixed(v: f64, dec: usize) -> f64 {
     if !v.is_finite() {

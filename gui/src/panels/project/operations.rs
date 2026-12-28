@@ -61,6 +61,26 @@ fn state_badge(state: OpState) -> badge::Badge {
 }
 
 impl App {
+    /// How long operation `i` takes. With several sheets also on the active one, when it is not cut from that one alone.
+    fn operation_time(&mut self, i: usize) -> Option<String> {
+        let of = |t: Option<patiocnc_core::toolpath::Timing>| Some(t?.ops.get(i)?.total());
+        let all = of(crate::timeui::total_timing(&mut self.tp, &self.doc))?;
+        let all_text = crate::app::fmt_time(all);
+        if !patiocnc_core::sheets::several(self.doc.data()) {
+            return Some(all_text);
+        }
+        let (n, sheet) = (self.doc.data().ops.len(), self.active_sheet());
+        let here = of(self.tp.sheet_timing(n, sheet)).unwrap_or(0.0);
+        if here == all {
+            return Some(all_text);
+        }
+        let here = crate::app::fmt_time(here);
+        Some(tr_f(
+            "this sheet {here}, all sheets {all}",
+            &[("here", &here), ("all", &all_text)],
+        ))
+    }
+
     /// Reserve one line outside the scrollable form. The estimate belongs to the
     /// generated toolpath, never to an edit still waiting to be generated.
     pub(super) fn pinned_result(&mut self, ui: &mut Ui) {
@@ -74,14 +94,9 @@ impl App {
             return;
         };
         let b = state_badge(state);
-        let time = if self.gen_stale()
-            || matches!(state, OpState::Updating | OpState::NothingToCut { .. })
-        {
-            None
-        } else {
-            crate::timeui::total_timing(&mut self.tp, &self.doc)
-                .and_then(|timing| timing.ops.get(i).map(|op| crate::app::fmt_time(op.total())))
-        };
+        let known =
+            !self.gen_stale() && !matches!(state, OpState::Updating | OpState::NothingToCut { .. });
+        let time = known.then(|| self.operation_time(i)).flatten();
         let h = ui.spacing().interact_size.y.max(
             ui.text_style_height(&egui::TextStyle::Button) + 2. * ui.spacing().button_padding.y,
         );

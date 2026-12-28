@@ -203,6 +203,7 @@ fn a_cancelled_split_export_leaves_nothing_behind() {
             &d,
             Units::Metric,
             Split::PerOperation,
+            None,
             cache,
             cancel,
             &mut |_, _| {},

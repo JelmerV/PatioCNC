@@ -150,15 +150,13 @@ pub struct ToolpathState {
     pub output: Option<Arc<Output>>,
     /// The first sheet with a program: the one of `output`.
     pub first: Option<SheetPart>,
-    /// The other sheets with a program, in order. Part `n` of the views is `others[n - 1]`, and part 0 is `output`.
+    /// The other sheets with a program, in order. Part `n` of the findings is `others[n - 1]`, and part 0 is `output`.
     pub others: Vec<SheetPart>,
     pub out_ver: u64,
     /// The "What this will do" lines of the Job summary, with what they were made for.
     pub summary: Option<(SummaryKey, Vec<patiocnc_core::summary::Row>)>,
     /// The G-code line last scrolled to, so the list scrolls only when the preview moves to another line.
     pub gcode_seen: Option<usize>,
-    /// Which G-code the G-code tab shows: 0 the first sheet's, 1.. the others'.
-    pub gcode_part: usize,
     pub gen_pending: bool,
     /// Per-operation toolpath cache shared across worker runs.
     pub gen_cache: patiocnc_core::toolpath::Cache,
@@ -204,27 +202,22 @@ impl ToolpathState {
             .collect()
     }
 
-    /// Part `n` of the views: the sheets with a program, in order.
+    #[cfg(test)]
+    pub fn parts(&self) -> usize {
+        self.first.iter().chain(&self.others).count()
+    }
+
+    /// The program of a sheet. `None` when nothing is cut from it.
+    pub fn of_sheet(&self, id: ObjectId) -> Option<&SheetPart> {
+        (self.first.iter().chain(&self.others)).find(|p| p.id == id)
+    }
+
+    /// Part `n` of the findings: the sheets with a program, in order.
     pub fn part(&self, n: usize) -> Option<&SheetPart> {
         match n.checked_sub(1) {
             Some(i) => self.others.get(i),
             None => self.first.as_ref(),
         }
-    }
-
-    /// How many parts there are to choose from.
-    pub fn parts(&self) -> usize {
-        usize::from(self.output.is_some()) + self.others.len()
-    }
-
-    /// What the sheets of the parts are called, in order ("Sheet 1", "Plug").
-    pub fn part_names(&self) -> Vec<String> {
-        let Some(d) = &self.out_from else {
-            return vec![];
-        };
-        (self.first.iter().chain(&self.others))
-            .map(|p| patiocnc_core::sheets::label(d, p.index))
-            .collect()
     }
 }
 
@@ -301,7 +294,7 @@ pub struct Toolpaths {
     pub jobs: ToolpathJobs,
     pub stale_memo: StaleMemo,
     pub tool_numbers: Memo<u64, std::collections::HashMap<String, u16>>,
-    pub timing_memo: Memo<(u64, usize), Option<Timing>>,
+    pub timing_memo: Memo<(u64, usize), Option<Timings>>,
     pub export: ExportJobs,
 }
 
@@ -334,40 +327,24 @@ impl Toolpaths {
         self.state.out_from.as_ref().map_or(&now.ops, |d| &d.ops)
     }
 
-    /// The program the Job summary and the G-code tab show: that of the sheet picked there.
-    pub fn shown_program(&self) -> Option<&Arc<Output>> {
-        Some(&self.shown_part()?.output)
-    }
-
-    fn shown_part(&self) -> Option<&SheetPart> {
-        let st = &self.state;
-        st.part(st.gcode_part).or(st.first.as_ref())
-    }
-
-    fn summary_key(&self) -> SummaryKey {
-        SummaryKey {
-            out_ver: self.state.out_ver,
-            sheet: self.shown_part().map_or(ObjectId::NONE, |p| p.id),
-            language: patiocnc_core::i18n::language(),
-        }
-    }
-
-    /// The "What this will do" lines on hand for the sheet shown. [`Toolpaths::read_summary`] says whether they are of its program as
-    /// it is now.
-    pub fn summary_lines(&self) -> Option<&[patiocnc_core::summary::Row]> {
+    /// The "What this will do" lines on hand for a sheet. [`Toolpaths::read_summary`] says whether they are of its program as it is now.
+    pub fn summary_lines(&self, sheet: ObjectId) -> Option<&[patiocnc_core::summary::Row]> {
         let (key, rows) = self.state.summary.as_ref()?;
-        let shown = self.shown_part()?;
-        (key.sheet == shown.id).then_some(rows.as_slice())
+        (key.sheet == sheet).then_some(rows.as_slice())
     }
 
-    /// Whether the "What this will do" lines on hand are those of the program shown, in the language of now. If not, they
+    /// Whether the "What this will do" lines on hand are those of the program of `sheet`, in the language of now. If not, they
     /// are read from it on a worker thread (it reads every line: seconds for a big program, which froze the window) and this
     /// says false until they are in.
-    pub fn read_summary(&mut self, ctx: &egui::Context) -> bool {
-        let Some(part) = self.shown_part().cloned() else {
+    pub fn read_summary(&mut self, ctx: &egui::Context, sheet: ObjectId) -> bool {
+        let Some(part) = self.state.of_sheet(sheet).cloned() else {
             return false;
         };
-        let key = self.summary_key();
+        let key = SummaryKey {
+            out_ver: self.state.out_ver,
+            sheet,
+            language: patiocnc_core::i18n::language(),
+        };
         if self.state.summary.as_ref().is_some_and(|s| s.0 == key) {
             return true;
         }
@@ -480,7 +457,6 @@ impl Toolpaths {
         (self.state.gen_units, self.state.out_units) = (None, None);
         self.state.summary = None;
         self.jobs.summary_job = None;
-        self.state.gcode_part = 0;
         self.state.gcode_seen = None;
         self.clear_checks();
     }
@@ -493,26 +469,44 @@ impl Toolpaths {
 
     /// Estimated time of every sheet's program together, per operation (memoized by `(out_ver, op_count)`).
     pub fn total_timing(&mut self, op_count: usize) -> Option<Timing> {
-        self.state.output.as_ref()?;
+        self.timings(op_count).map(|t| t.all.clone())
+    }
+
+    /// Estimated time of the program of one sheet, per operation. `None` when nothing is cut from it.
+    pub fn sheet_timing(&mut self, op_count: usize, sheet: ObjectId) -> Option<Timing> {
+        let own = self.timings(op_count)?.own.iter();
+        own.clone().find(|t| t.0 == sheet).map(|t| t.1.clone())
+    }
+
+    fn timings(&mut self, op_count: usize) -> Option<&Timings> {
+        let st = &self.state;
+        st.output.as_ref()?;
         self.timing_memo
-            .get((self.state.out_ver, op_count), || {
-                let out = self.state.output.as_ref()?;
-                let mut t = out.timing(op_count);
-                for pp in &self.state.others {
-                    let p = pp.output.timing(op_count);
-                    if p.ops.len() > t.ops.len() {
-                        t.ops.resize(p.ops.len(), OpTime::default());
+            .get((st.out_ver, op_count), || {
+                let parts = st.first.iter().chain(&st.others);
+                let own: Vec<_> = parts.map(|p| (p.id, p.output.timing(op_count))).collect();
+                let mut all = own.first()?.1.clone();
+                for (_, p) in own.iter().skip(1) {
+                    if p.ops.len() > all.ops.len() {
+                        all.ops.resize(p.ops.len(), OpTime::default());
                     }
-                    for (a, b) in t.ops.iter_mut().zip(&p.ops) {
+                    for (a, b) in all.ops.iter_mut().zip(&p.ops) {
                         a.cut += b.cut;
                         a.travel += b.travel;
                     }
-                    t.waits += p.waits;
+                    all.waits += p.waits;
                 }
-                Some(t)
+                Some(Timings { all, own })
             })
-            .clone()
+            .as_ref()
     }
+}
+
+/// The estimated times of the programs on hand, per operation: they all keep the project's operation numbers.
+pub struct Timings {
+    all: Timing,
+    /// Of each sheet that is cut.
+    own: Vec<(ObjectId, Timing)>,
 }
 
 #[cfg(test)]

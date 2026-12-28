@@ -23,6 +23,7 @@ pub use chrome::Chrome;
 mod edit;
 pub mod file_work;
 mod files;
+pub use files::NONE_TICKED;
 mod generate;
 mod groups;
 mod import;
@@ -280,8 +281,10 @@ pub struct SheetPart {
 /// while the file dialog is open never alter what gets written.
 #[derive(Clone)]
 pub struct ExportSnapshot {
-    /// Every sheet's program, in sheet order; there is always one.
+    /// The programs to write, in sheet order; there is always one.
     pub parts: Vec<SheetPart>,
+    /// What the sheets are called that are cut and were left out in the export window.
+    pub left_out: Vec<String>,
     pub data: std::sync::Arc<patiocnc_core::model::ProjectData>,
     pub units: Units,
     pub split: patiocnc_core::split::Split,
@@ -291,6 +294,8 @@ pub struct ExportSnapshot {
 /// Outcome of a completed background G-code export job.
 pub struct ExportDone {
     pub names: Vec<String>,
+    /// As in [`ExportSnapshot`].
+    pub left_out: Vec<String>,
     pub split: bool,
     /// The generator's warnings about the files of a split that the program on screen does not have, each with the name of its file.
     pub warnings: Vec<String>,

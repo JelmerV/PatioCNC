@@ -150,11 +150,11 @@ fn an_operation_of_another_sheet_shows_that_sheet() {
     assert_eq!(list.app.tp.state.others.len(), 1);
     let plug = ids.len() - 1;
     list.click(plug, Modifiers::NONE);
-    let parts = |list: &List| (list.app.ui.v3.part, list.app.tp.state.gcode_part);
-    assert_eq!(parts(&list), (1, 1), "the Job summary shows that sheet too");
+    let own = list.app.tp.state.others[0].id;
+    assert_eq!(list.app.active_sheet(), own);
     list.is_at(ids[plug]);
     list.click(1, Modifiers::NONE);
-    assert_eq!(parts(&list), (0, 0));
+    assert!(list.app.active_sheet().is_none());
     list.is_at(ids[1]);
     assert_eq!(list.app.ui.step, Step::Export);
 }
@@ -537,6 +537,38 @@ fn a_backdrop_alone_is_nothing_to_select() {
     list.app.edit(None, |d| d.loops = shapes);
     let texts = list.shown();
     assert!(texts.iter().any(|t| t == select) && !texts.iter().any(|t| t == draw));
+}
+
+/// The list is about the active sheet: what cuts nothing there says so, the times are of that sheet, and so is the total under it. An
+/// edit leaves the drawing with the paths of every sheet until the new ones are there.
+#[test]
+fn the_rows_are_about_the_active_sheet() {
+    use patiocnc_core::sample::{fill_kind, Kind};
+    let mut file = patiocnc_core::shapes::blank_project();
+    fill_kind(&mut file.data, false, Kind::TwoSheets).unwrap();
+    let mut list = List::new();
+    list.app.doc.replace(file, String::new());
+    list.app.regenerate();
+    let badge = tr("Not on this sheet");
+    let lid = list.app.doc.data().sheets[0].id;
+    for step in [Step::Operations, Step::Export] {
+        list.app.ui.step = step;
+        for (sheet, absent) in [(patiocnc_core::ids::ObjectId::NONE, 1), (lid, 0)] {
+            list.app.set_active_sheet(sheet);
+            list.settle();
+            let texts = list.shown();
+            let found = texts.iter().filter(|t| *t == badge).count();
+            assert_eq!(found, absent, "{step:?} {sheet:?}: {texts:?}");
+            let own = list.app.tp.sheet_timing(2, sheet).unwrap().total();
+            let all = list.app.tp.total_timing(2).unwrap().total();
+            assert!(own < all);
+            let foot = format!("this sheet: {}", crate::app::fmt_time(own));
+            assert!(texts.iter().any(|t| t.contains(&foot)), "{foot}: {texts:?}");
+        }
+    }
+    assert_eq!(list.app.part_places().len(), 2);
+    list.edit_not_made(|d| d.ops[0].p.tabs = false);
+    assert_eq!(list.app.part_places().len(), 2);
 }
 
 /// The line under the list counts one of a thing as one, and its words are whole in every language: the time goes under them where they

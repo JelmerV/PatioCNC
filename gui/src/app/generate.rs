@@ -193,8 +193,9 @@ impl App {
     /// Blocks until the lines of *What this will do* are read (tests only).
     #[cfg(test)]
     pub fn finish_summary(&mut self) {
-        while self.tp.state.output.is_some() {
-            if (self.tp).read_summary(&self.ctx) {
+        let sheet = self.active_sheet();
+        while self.tp.state.of_sheet(sheet).is_some() {
+            if (self.tp).read_summary(&self.ctx, sheet) {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -281,7 +282,6 @@ impl App {
             self.tp.state.first.take(),
             self.tp.state.out_from.take(),
         );
-        let were: Vec<_> = old.2.iter().chain(&old.1).map(|p| p.id).collect();
         if old.0.is_some() {
             // a line picked was of the program before
             self.ui.v3.goto_line = None;
@@ -326,25 +326,6 @@ impl App {
                 self.tp.state.out_from = None;
                 self.tp.state.gen_error = Some(e);
             }
-        }
-        // the sheets are picked by their place in the list: the pick stays with the sheet, or goes to the first one when it is gone
-        let st = &self.tp.state;
-        let are: Vec<_> = st.first.iter().chain(&st.others).map(|p| p.id).collect();
-        let place = |part: usize| Some(are.iter().position(|id| Some(id) == were.get(part)));
-        let now = |part: usize| match place(part).filter(|_| part < were.len()) {
-            Some(at) => at.unwrap_or(0),
-            None => part,
-        };
-        self.tp.state.gcode_part = now(self.tp.state.gcode_part);
-        let v3 = &mut self.ui.v3;
-        // the 3D view aims at a part once, when it shows another one than it was built for: what stands there of a sheet that is gone is
-        // of no part of this program, so the camera goes to the one that takes its place
-        let built = were.get(v3.built_part);
-        let gone =
-            built.is_some_and(|id| !are.contains(id) && (v3.built_part > 0 || !are.is_empty()));
-        (v3.part, v3.built_part) = (now(v3.part), now(v3.built_part));
-        if gone {
-            v3.built_part = usize::MAX;
         }
         self.tp.state.gen_ms = ms;
         self.record_generation(ms, false);
@@ -420,7 +401,7 @@ impl App {
                 // Scene hook (`PATIOCNC_CHECK_SHOW`): press "Show in 3D" on this warning.
                 if let Some(i) = self.scenes.check_show {
                     if i < self.tp.state.checks.len() {
-                        crate::checkui::show_in_3d(&self.tp, &mut self.ui, i);
+                        self.show_finding(i);
                     }
                 }
                 false

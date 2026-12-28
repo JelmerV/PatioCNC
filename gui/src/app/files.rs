@@ -4,7 +4,7 @@ use super::*;
 use crate::checkui::gate::Question;
 use crate::prefs::StartDir;
 use patiocnc_core::drawing_export::{self, Format};
-use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::toolpath::GenError;
 use std::path::Path;
 
@@ -619,6 +619,14 @@ impl App {
 
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
         let mut snap = self.capture_output_snapshot()?;
+        let skip = &self.ui.export_skip;
+        let skipped = snap.parts.extract_if(.., |p| skip.contains(&p.id));
+        snap.left_out = skipped
+            .map(|p| patiocnc_core::sheets::numbered(&snap.data, p.index))
+            .collect();
+        if snap.parts.is_empty() {
+            return None;
+        }
         if self.ui.export_split != patiocnc_core::split::Split::One && self.can_split() {
             snap.split = self.ui.export_split;
         }
@@ -659,6 +667,7 @@ impl App {
         };
         Some(ExportSnapshot {
             parts: parts.collect(),
+            left_out: vec![],
             data,
             units,
             split: patiocnc_core::split::Split::One,
@@ -722,10 +731,12 @@ impl App {
         // what only the files of a split warn of is said once they are written
         let mut warnings = vec![];
         let out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
+            let only: Vec<usize> = snap.parts.iter().map(|p| p.index).collect();
             let files = patiocnc_core::split::generate_files_with(
                 &snap.data,
                 snap.units,
                 snap.split,
+                Some(&only),
                 cache,
                 cancel,
                 &mut |done, total| {
@@ -749,7 +760,7 @@ impl App {
                     return Err(GenError::Cancelled);
                 }
                 let destination = Self::split_path(path, &file.suffix);
-                // every sheet that is cut has its program in the snapshot
+                // every sheet that is exported has its program in the snapshot
                 let Some((part, whole)) = of.get(&file.sheet) else {
                     return Err(super::generate::generator_lost().into());
                 };
@@ -794,6 +805,7 @@ impl App {
             .collect();
         Ok(ExportDone {
             names,
+            left_out: snap.left_out.clone(),
             split,
             warnings,
             bytes,
@@ -858,20 +870,25 @@ impl App {
                     true => Level::Info,
                     false => Level::Warning,
                 };
-                for warning in &done.warnings {
-                    said = format!("{said} {warning}");
+                for more in left_out(&done).iter().chain(&done.warnings) {
+                    said = format!("{said} {more}");
                 }
                 self.say(level, said);
             }
-            Ok(done) if done.names.len() > 1 => {
+            Ok(done) if done.names.len() > 1 || !done.left_out.is_empty() => {
                 self.ui.error = None;
-                self.say(
-                    Level::Info,
-                    tr_f(
+                let names = done.names.join(", ");
+                let mut said = match done.names.len() {
+                    1 => tr_f("Saved {names}.", &[("names", &names)]),
+                    n => tr_f(
                         "Saved {n} files: {names}. Each sheet has its own work zero.",
-                        &[("n", &done.names.len()), ("names", &done.names.join(", "))],
+                        &[("n", &n), ("names", &names)],
                     ),
-                );
+                };
+                if let Some(more) = left_out(&done) {
+                    said = format!("{said} {more}");
+                }
+                self.say(Level::Info, said);
             }
             Ok(_) => self.ui.error = None,
         }
@@ -896,6 +913,9 @@ impl App {
             self.ui.win.export_warn = true;
             return;
         }
+        if !self.ui.win.export {
+            self.ui.export_skip.clear();
+        }
         self.ui.win.export = true;
         if !self.can_split() {
             self.ui.export_split = patiocnc_core::split::Split::One;
@@ -910,7 +930,8 @@ impl App {
             Question::Ask => self.ui.win.export_warn = true,
             Question::Clear => match self.capture_export_snapshot() {
                 None => {
-                    let why = self.export_blocked();
+                    let none = (self.none_ticked()).then(|| tr(NONE_TICKED).to_owned());
+                    let why = none.or_else(|| self.export_blocked());
                     self.say(Level::Warning, why.unwrap_or_else(|| no_program().into()));
                 }
                 _ if self.ui.dlg.is_some() => self.say(
@@ -920,6 +941,13 @@ impl App {
                 _ => self.choose_export_file(),
             },
         }
+    }
+
+    /// Whether no sheet that is cut is ticked in the export window.
+    pub fn none_ticked(&self) -> bool {
+        let st = &self.tp.state;
+        let mut parts = st.first.iter().chain(&st.others);
+        st.first.is_some() && parts.all(|p| self.ui.export_skip.contains(&p.id))
     }
 
     /// The question was answered with "Export anyway": to the export window, or on to the file where that window asked.
@@ -1133,6 +1161,14 @@ impl App {
             }
         }
     }
+}
+
+pub const NONE_TICKED: &str = n_("Tick a sheet to export");
+
+/// What an export says about the sheets it left out.
+fn left_out(done: &super::ExportDone) -> Option<String> {
+    let sheets = done.left_out.join(", ");
+    (!sheets.is_empty()).then(|| tr_f("Not exported: {sheets}.", &[("sheets", &sheets)]))
 }
 
 fn no_program() -> &'static str {

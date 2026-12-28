@@ -466,6 +466,7 @@ fn sample_projects_json_round_trip_and_share_relief_hm() {
         Kind::ShapedRelief,
         Kind::Oval,
         Kind::FlutedColumn,
+        Kind::TwoSheets,
     ] {
         let mut pf = crate::shapes::blank_project();
         pf.data = project(300.0, 200.0, 60.0, false);
@@ -690,6 +691,7 @@ fn the_notes_put_z0_where_the_program_has_it() {
         Kind::Oval,
         Kind::DiamondSign,
         Kind::FlutedColumn,
+        Kind::TwoSheets,
     ] {
         let mut d = project(400.0, 400.0, 80.0, false);
         fill_kind(&mut d, false, kind).unwrap();
@@ -708,5 +710,40 @@ fn the_notes_put_z0_where_the_program_has_it() {
             "{kind:?}"
         );
         assert!(d.notes.contains("thickness"), "{kind:?}");
+    }
+}
+
+/// The box and its lid fit every machine, each on a sheet of its own thickness, one operation cuts through both, and both programs are
+/// clean.
+#[test]
+fn the_box_on_two_sheets_fits_every_machine() {
+    for (x, y, z, inch) in [
+        (180.0, 100.0, 45.0, false),
+        (300.0, 200.0, 60.0, false),
+        (800.0, 1200.0, 150.0, false),
+        (300.0, 200.0, 60.0, true),
+        (400.0, 400.0, 80.0, true),
+    ] {
+        let mut d = project(x, y, z, inch);
+        fill_kind(&mut d, inch, Kind::TwoSheets).unwrap_or_else(|e| panic!("{x}x{y}: {e}"));
+        crate::sheets::check(&d.stock, &d.sheets).unwrap();
+        let sheets = crate::sheets::all(&d);
+        assert_eq!(sheets.len(), 2);
+        assert!(sheets[1].stock.t < sheets[0].stock.t);
+        assert!(sheets.iter().all(|s| s.stock.w <= x && s.stock.h <= y));
+        assert!(crate::sheets::waiting(&d).is_empty());
+        let cuts = crate::sheets::Cuts::new(&d);
+        assert_eq!((cuts.sheets(0), cuts.sheets(1)), (&[1][..], &[0, 1][..]));
+        let units = if inch { Units::Imperial } else { Units::Metric };
+        let made = crate::sheets::generate(&d, units).unwrap_or_else(|e| panic!("{x}x{y}: {e}"));
+        assert_eq!(made.len(), 2);
+        for (job, on) in crate::sheets::jobs(&d).iter().zip(&made) {
+            let found = crate::checks::run(&job.data, &on.out);
+            assert!(
+                found.is_empty(),
+                "{x}x{y} sheet {}: {found:?}",
+                job.index + 1
+            );
+        }
     }
 }

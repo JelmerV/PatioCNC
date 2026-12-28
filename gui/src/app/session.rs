@@ -141,7 +141,6 @@ impl App {
         self.canvas.sheet_for = None;
         self.canvas.sheet_menu = None;
         (self.ui.v3.goto_op, self.ui.v3.goto_line) = (None, None);
-        self.ui.v3.part = 0;
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.canvas.pen.clear();

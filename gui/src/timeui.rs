@@ -33,7 +33,7 @@ pub fn window(
         if crate::csd::dialog_header(ui, tr("Estimated time"), true) { close = true; }
         crate::csd::scroll(ui, 96.0, |ui| {
             ui.add_space(8.0);
-            let sum: f64 = t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits;
+            let sum = t.total();
             let widest = t.ops.iter().map(|o| o.total()).fold(t.waits, f64::max).max(1e-9);
             let (name_w, bar_w, time_w, pct_w) = (190.0_f32, 130.0_f32, 118.0_f32, 40.0_f32);
             let weak = ui.visuals().weak_text_color();

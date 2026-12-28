@@ -186,6 +186,11 @@ impl Cuts {
         self.0.get(k).map_or(&[0], |on| &on[..])
     }
 
+    /// Whether operation `k` cuts from sheet `index`.
+    pub fn on(&self, k: usize, index: usize) -> bool {
+        self.sheets(k).contains(&index)
+    }
+
     /// How thick they are, mm, each thickness once, in the order of the sheets: never none.
     pub fn thicknesses(&self, d: &ProjectData, k: usize) -> Vec<f64> {
         let sheets = all(d);

@@ -125,6 +125,7 @@ pub enum ActionId {
     SampleDiamondSign,
     SampleOval,
     SampleFlutedColumn,
+    SampleTwoSheets,
     // Operations
     AddPocket,
     AddProfile,
@@ -461,6 +462,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SampleDiamondSign, n_("Diamond inlay sign"), Generate, Any, keys: [], palette: Some("sample project example showcase diamond engraving pocket plug"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::DiamondSign)), tip: n_("A framed sign with a V-engraved diamond pattern and a contrasting PatioCNC logo inlay")),
     act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
     act!(SampleFlutedColumn, n_("Fluted column"), Generate, Any, keys: [], palette: Some("sample project example flute groove pattern"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::FlutedColumn)), tip: n_("The face of a column with carved flutes that run out at the capital and a woven band at each end, made to fit your machine; the Notes tab explains it")),
+    act!(SampleTwoSheets, n_("Box on two sheets"), Generate, Any, keys: [], palette: Some("sample project example boards lid"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::TwoSheets)), tip: n_("A finger-joint box and its lid from two boards of different thickness: two sheets in one project, each with its own program; the Notes tab explains it")),
     // Operations
     act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Pocket)),
     act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Outside)),

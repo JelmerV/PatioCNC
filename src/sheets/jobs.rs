@@ -24,6 +24,24 @@ pub struct Job<'a> {
     pub beside: usize,
 }
 
+/// A sheet that nothing is cut from: the project with that one board, its clamps, and no shapes. `None` when it has no such sheet.
+pub fn bare(d: &ProjectData, id: ObjectId) -> Option<ProjectData> {
+    let sheets = all(d);
+    let sheet = sheets.iter().find(|s| s.id == id)?;
+    Some(ProjectData {
+        stock: sheet.stock.clone(),
+        clamps: sheet.clamps.to_vec(),
+        loops: vec![],
+        parts: vec![],
+        instances: vec![],
+        groups: vec![],
+        sheets: vec![],
+        relief: None,
+        backdrop: None,
+        ..d.clone()
+    })
+}
+
 pub(super) fn reads_relief(kind: OpKind) -> bool {
     matches!(kind, OpKind::Relief | OpKind::Photo)
 }

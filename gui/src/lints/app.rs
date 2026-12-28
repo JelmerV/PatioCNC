@@ -27,6 +27,7 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "usage_perf.rs",
     "walkthrough.rs",
     "walkthrough/panel_intents.rs",
+    "walkthrough/sheets.rs",
 ];
 
 pub(super) const CORE_TEST_ONLY: &[&str] = &[];
@@ -737,6 +738,7 @@ fn every_part_constructor_sets_the_fields_it_names() {
         "recent_files", // which recent projects are gone, looked up when the File menu opens
         "v3",           // the 3D view state, default until the tab is shown
         "export_split", // the split choice, set from preferences
+        "export_skip",  // every sheet is ticked
         "commands",     // the command palette, closed
         "setup",        // the setup wizard, not started
         "tour",         // the first-run tour, not started
@@ -773,7 +775,6 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "out_ver",
                 "summary",
                 "gcode_seen",
-                "gcode_part",
                 "gen_pending",
                 "gen_cache",
                 "gen_error",

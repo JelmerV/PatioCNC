@@ -82,34 +82,6 @@ pub(crate) fn z_zero_label(ui: &Ui, st: &patiocnc_core::model::Stock) -> String 
     }
 }
 
-/// Which sheet's program a view shows, by the names of the sheets: two side by side, or a list when there are more or they do not fit
-/// in `room`.
-pub(crate) fn part_pick(ui: &mut Ui, id: &str, names: &[String], room: f32, part: &mut usize) {
-    let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
-    if let [a, b] = names {
-        if tw(ui, a) + tw(ui, b) + 2.0 * pad <= room {
-            let tip = |n: &String| tr_f("Shows what is cut from {sheet}", &[("sheet", n)]);
-            let tips = [tip(a), tip(b)];
-            let tips = [tips[0].as_str(), tips[1].as_str()];
-            let (picked, _) = crate::zoomcard::seg2(ui, [a, b], tips, (*part).min(1));
-            *part = picked.unwrap_or(*part);
-            return;
-        }
-    }
-    let shown = names.get(*part).map_or("", String::as_str);
-    egui::ComboBox::from_id_salt(id.to_owned())
-        .selected_text(crate::widgets::combo_elide(
-            ui,
-            shown,
-            (room - 40.0).clamp(40.0, 220.0),
-        ))
-        .show_ui(ui, |ui| {
-            for (i, n) in names.iter().enumerate() {
-                ui.selectable_value(part, i, n.as_str());
-            }
-        });
-}
-
 pub fn label_of(opts: &[(&str, &str)], v: &str) -> String {
     opts.iter()
         .find(|(k, _)| *k == v)
@@ -130,12 +102,36 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
         can_split: crate::exportui::can_split(ui.ctx(), app),
         sheet_pending: app.setup_sheet_pending(),
         no_sheet: (actions::action(ActionId::SetupSheet).why)(app),
+        sheet: app.active_sheet(),
+        sheets: sheet_lines(&app.doc, &mut app.tp),
     };
     match summary::show(ui, &mut app.doc, &mut app.tp, &mut app.ui, &facts) {
         Some(summary::Ask::Edited) => app.after_doc_edit(),
         Some(summary::Ask::SetupSheet) => app.run_action(ui.ctx(), ActionId::SetupSheet),
         None => {}
     }
+}
+
+/// The sheets with the time of each, when there are several.
+fn sheet_lines(
+    doc: &crate::app::Document,
+    tp: &mut crate::app::Toolpaths,
+) -> Vec<summary::SheetLine> {
+    let d = doc.data();
+    if !patiocnc_core::sheets::several(d) {
+        return vec![];
+    }
+    let n = d.ops.len();
+    let sheets = patiocnc_core::sheets::all(d).into_iter().enumerate();
+    let sheets: Vec<_> = sheets
+        .map(|(k, s)| (s.id, patiocnc_core::sheets::numbered(d, k)))
+        .collect();
+    let mut lines = Vec::with_capacity(sheets.len());
+    for (id, name) in sheets {
+        let time = tp.sheet_timing(n, id).map(|t| t.total());
+        lines.push(summary::SheetLine { id, name, time });
+    }
+    lines
 }
 
 /// The Notes tab: the project's own notes (always editable, saved with the project). What the toolpath generator

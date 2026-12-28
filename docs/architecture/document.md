@@ -132,8 +132,7 @@
 
 ## Sheets
 
-A project can have several sheets of material ([plan](../plans/sheets.md)), side by side in the one drawing. In the app
-only an inlay's plug makes a second one so far. The generator itself takes one sheet: it refuses such a project as a whole
+A project can have several sheets of material ([plan](../plans/sheets.md)), side by side in the one drawing. The generator itself takes one sheet: it refuses such a project as a whole
 (`pipeline::resolve_job`), so programs come from `sheets::generate_cached`.
 
 - Sheet 1 is `ProjectData::stock` with `clamps`, its corner at (0, 0); its id is `ObjectId::NONE`. The others are `ProjectData::sheets`. Read them through `sheets::all`.

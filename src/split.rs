@@ -250,6 +250,7 @@ pub fn generate_files(
         data,
         units,
         mode,
+        None,
         &Cache::new(),
         &Cancel::never(),
         &mut |_, _| {},
@@ -259,18 +260,21 @@ pub fn generate_files(
 
 /// [`generate_files`] reusing `cache` (the one the toolpath on screen was made with: each file's operations are the same
 /// operations, so their prepared shapes are found there instead of worked out again), stopping when `cancel` is set, and
-/// calling `progress(done, total)` before each file and once all are made.
+/// calling `progress(done, total)` before each file and once all are made. `only`: the sheets to make files of, by their place in
+/// `sheets::all`; `None` is all of them.
 pub fn generate_files_with(
     data: &ProjectData,
     units: Units,
     mode: Split,
+    only: Option<&[usize]>,
     cache: &Cache,
     cancel: &Cancel,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Vec<SplitFile>, GenError> {
     crate::shapes::linked::check_cutting(data)
         .map_err(|e| GenError::failed(crate::toolpath::NoteCode::LinkedShape, e))?;
-    let sheets = sheets(data, mode);
+    let mut sheets = sheets(data, mode);
+    sheets.retain(|s| only.is_none_or(|only| only.contains(&s.job.index)));
     let total = sheets.iter().map(|s| s.groups.len()).sum();
     let mut files: Vec<SplitFile> = vec![];
     for s in &sheets {
@@ -448,6 +452,7 @@ mod tests {
             &d,
             Units::Metric,
             Split::PerOperation,
+            None,
             &cache,
             &Cancel::never(),
             &mut |i, n| seen.push((i, n)),
@@ -461,6 +466,7 @@ mod tests {
             &d,
             Units::Metric,
             Split::PerOperation,
+            None,
             &cache,
             &Cancel::never(),
             &mut |_, _| {},
@@ -482,6 +488,7 @@ mod tests {
             &d,
             Units::Metric,
             Split::PerOperation,
+            None,
             &cache,
             &cancel,
             &mut |_, _| {},

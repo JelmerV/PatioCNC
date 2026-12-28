@@ -336,6 +336,7 @@ mod matrix {
             Kind::Oval => "sample-oval",
             Kind::DiamondSign => "sample-diamond-inlay-sign",
             Kind::FlutedColumn => "sample-fluted-column",
+            Kind::TwoSheets => "sample-two-sheets",
         }
     }
 
@@ -652,6 +653,11 @@ mod matrix {
     #[test]
     fn golden_sample_fluted_column() {
         check_sample(Kind::FlutedColumn);
+    }
+
+    #[test]
+    fn golden_sample_two_sheets() {
+        check_sample(Kind::TwoSheets);
     }
 
     /// Every `*.project.json` under examples/, by its file name without `.project.json`.
@@ -2327,6 +2333,7 @@ mod matrix {
                 Kind::Oval,
                 Kind::DiamondSign,
                 Kind::FlutedColumn,
+                Kind::TwoSheets,
             ]
             .map(|k| sample_slug(k).to_string()),
         );

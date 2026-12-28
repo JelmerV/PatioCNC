@@ -15,7 +15,8 @@ The three steps, menus, panels, layers and clamps, preferences, messages and upd
   list (`gui/src/app/actions.rs`). In saved layouts, settings and scripts the third step is still called `export`.
 - Operations in `Preview`: the same list as in `Operations`, to look at. A click (or Enter) on a row takes the replay to where that
   operation starts, on the sheet it cuts from; while the toolpath is being worked out it goes there when it is ready.
-  The outlined row is the one being replayed. A click also shows that sheet's program in the Job summary. The eye hides the
+  The outlined row is the one being replayed. A click makes that sheet the active one, as a click in the list of sheets does: the 3D view, the replay
+  and the Job summary show the active sheet. The eye hides the
   operation in the view only. The row's right-click menu has Solo and *Edit in Operations*, and so has the … button above the list,
   for the outlined operation. Rows cannot be dragged or deleted here, and what is selected in `Operations` stays selected.
 - Job summary, the inspector of `Preview`: *Summary* has the counts of the Checks, *What this will do*, *Output* (work coordinates and

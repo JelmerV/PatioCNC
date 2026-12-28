@@ -155,21 +155,21 @@ fn the_list_names_the_files_and_adds_the_times_up() {
     let mut a = app("hardware_m0_aircut.project.json");
     let one = file_list(&a.doc, &mut a.tp, Split::One, "job");
     assert_eq!(one.len(), 1);
-    assert_eq!(one[0].0, "job.nc");
+    assert_eq!(one[0].name, "job.nc");
     let per = file_list(&a.doc, &mut a.tp, Split::PerOperation, "job");
     assert_eq!(per.len(), 3, "{per:?}");
     assert!(
-        per[0].0.starts_with("job-1-") && per[0].0.ends_with(".nc"),
+        per[0].name.starts_with("job-1-") && per[0].name.ends_with(".nc"),
         "{per:?}"
     );
-    let one: Vec<(String, f64)> = one.into_iter().map(|f| (f.0, f.1.unwrap())).collect();
-    let sum: f64 = per.iter().map(|f| f.1.unwrap()).sum();
+    let one: Vec<(String, f64)> = one.into_iter().map(|f| (f.name, f.time.unwrap())).collect();
+    let sum: f64 = per.iter().map(|f| f.time.unwrap()).sum();
     assert!(
         (sum - one[0].1).abs() < 0.05 * one[0].1.max(1.0),
         "{sum} vs {}",
         one[0].1
     );
-    assert!(per.iter().all(|f| f.1 > Some(0.0)));
+    assert!(per.iter().all(|f| f.time > Some(0.0)));
 }
 
 fn stale(a: &mut App, change: impl FnOnce(&mut patiocnc_core::ProjectData)) {
@@ -196,11 +196,11 @@ fn an_older_program_gives_no_times_and_no_file_names() {
     });
     a.regenerate();
     let list = |a: &mut App| file_list(&a.doc, &mut a.tp, Split::One, "job");
-    let plug = |l: &[(String, Option<f64>)]| l[1..].iter().map(|f| f.0.clone()).collect::<Vec<_>>();
+    let plug = |l: &[File]| l[1..].iter().map(|f| f.name.clone()).collect::<Vec<_>>();
     let made = list(&mut a);
     let names = ["job-sheet-2-plug.nc", "job-sheet-3-plug-2.nc"];
     assert_eq!(plug(&made), names);
-    assert!(made.iter().all(|f| f.1 > Some(0.)));
+    assert!(made.iter().all(|f| f.time > Some(0.)));
     stale(&mut a, |d| {
         let first = d.ops[0].id;
         patiocnc_core::shapes::remove_operation(d, first);
@@ -208,10 +208,10 @@ fn an_older_program_gives_no_times_and_no_file_names() {
     });
     let old = list(&mut a);
     assert_eq!(plug(&old), ["job-sheet-2-dark.nc", "job-sheet-3-plug-2.nc"]);
-    assert!(old.iter().all(|f| f.1.is_none()), "{old:?}");
+    assert!(old.iter().all(|f| f.time.is_none()), "{old:?}");
     assert!(current_times(&a.doc, &mut a.tp).is_none());
     a.regenerate();
-    assert!(list(&mut a).iter().all(|f| f.1 > Some(0.)));
+    assert!(list(&mut a).iter().all(|f| f.time > Some(0.)));
     assert!(current_times(&a.doc, &mut a.tp).is_some());
 }
 
@@ -283,7 +283,7 @@ fn the_names_in_the_list_are_the_names_that_are_written() {
             })
             .collect();
         assert_eq!(
-            listed.iter().map(|f| f.0.clone()).collect::<Vec<_>>(),
+            listed.iter().map(|f| f.name.clone()).collect::<Vec<_>>(),
             written
         );
     }
@@ -313,13 +313,13 @@ fn every_sheet_is_split_and_the_times_add_up() {
     assert!(a.can_split());
     let whole = file_list(&a.doc, &mut a.tp, Split::One, "job");
     let per = file_list(&a.doc, &mut a.tp, Split::PerOperation, "job");
-    let names: Vec<&str> = per.iter().map(|f| f.0.as_str()).collect();
+    let names: Vec<&str> = per.iter().map(|f| f.name.as_str()).collect();
     assert_eq!(per.len(), 7, "{names:?}");
     assert_eq!(names[3], "job-sheet-2-copy-1-outside.nc");
     assert_eq!(names[6], "job-sheet-3-1-outside.nc");
-    let sum = |v: &[(String, Option<f64>)]| v.iter().map(|f| f.1.unwrap()).sum::<f64>();
+    let sum = |v: &[File]| v.iter().map(|f| f.time.unwrap()).sum::<f64>();
     for (files, of) in [(0..3, 0), (3..6, 1), (6..7, 2)] {
-        let (got, want) = (sum(&per[files]), whole[of].1.unwrap());
+        let (got, want) = (sum(&per[files]), whole[of].time.unwrap());
         assert!((got - want).abs() < 0.05 * want.max(1.0), "{got} vs {want}");
     }
 }
@@ -523,7 +523,7 @@ fn a_pen_project_lists_and_writes_its_files_without_a_spindle() {
     assert!(a.can_split());
     let per = file_list(&a.doc, &mut a.tp, Split::PerOperation, "plot");
     assert_eq!(
-        per.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(),
+        per.iter().map(|f| f.name.as_str()).collect::<Vec<_>>(),
         ["plot-1-draw.nc", "plot-2-draw.nc"]
     );
     assert_eq!(
@@ -646,8 +646,8 @@ fn a_plug_on_its_own_sheet_is_counted_once() {
     let whole = t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits;
     for mode in [Split::One, Split::PerOperation, Split::PerTool] {
         let files = file_list(&a.doc, &mut a.tp, mode, "job");
-        assert!(files.last().unwrap().0.contains("plug"), "{files:?}");
-        let sum: f64 = files.iter().map(|f| f.1.unwrap()).sum();
+        assert!(files.last().unwrap().name.contains("plug"), "{files:?}");
+        let sum: f64 = files.iter().map(|f| f.time.unwrap()).sum();
         assert!(sum <= whole + 1e-9, "{mode:?}: {sum} of {whole}, {files:?}");
         assert!(sum > 0.95 * whole, "{mode:?}: {sum} of {whole}, {files:?}");
         if mode == Split::One {
@@ -796,4 +796,165 @@ fn what_the_whole_job_runs_into_does_not_stop_a_split() {
         assert_eq!(done.map(|d| d.names.len()).unwrap(), 2, "{mode:?}");
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+/// The project of the test three times on sheets of its own (the second is named), and a sheet that nothing is cut from.
+fn sheets() -> App {
+    use patiocnc_core::{commands::sheets as cmd, ids::ObjectId};
+    let mut a = app("hardware_m0_aircut.project.json");
+    let second = cmd::duplicate(&mut a.doc, ObjectId::NONE).unwrap().value.id;
+    cmd::rename(&mut a.doc, second, "Copy").unwrap();
+    cmd::duplicate(&mut a.doc, ObjectId::NONE).unwrap();
+    cmd::add(&mut a.doc, ObjectId::NONE).unwrap();
+    a.after_doc_edit();
+    a.regenerate();
+    a.finish_checks();
+    assert_eq!(a.tp.state.parts(), 3, "{:?}", a.tp.state.gen_error);
+    a
+}
+
+/// What an export to an empty folder writes, by name.
+fn written(a: &mut App, dir: &str) -> std::collections::BTreeMap<String, String> {
+    let dir = std::env::temp_dir().join(format!("patio-{dir}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    a.export_to(dir.join("job.nc"));
+    while a.poll_export() {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let files = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap());
+    let out = files
+        .map(|e| {
+            let name = e.file_name().to_string_lossy().into_owned();
+            (name, std::fs::read_to_string(e.path()).unwrap())
+        })
+        .collect();
+    std::fs::remove_dir_all(&dir).unwrap();
+    out
+}
+
+/// The files of the ticked sheets, the same as in an export of all sheets, and no other. The message names what was left out.
+#[test]
+fn only_the_ticked_sheets_are_written() {
+    let mut a = sheets();
+    let ids: Vec<_> = patiocnc_core::sheets::all(a.doc.data())
+        .iter()
+        .map(|s| s.id)
+        .collect();
+    let names = |a: &App, k: usize| patiocnc_core::sheets::numbered(a.doc.data(), k);
+    for mode in [Split::One, Split::PerTool, Split::PerOperation] {
+        a.ui.export_split = mode;
+        a.ui.export_skip.clear();
+        let all = written(&mut a, "ticked-all");
+        let listed = file_list(&a.doc, &mut a.tp, mode, "job");
+        assert_eq!(all.len(), listed.len(), "{mode:?}");
+        let said = a.ui.error.clone().unwrap_or_default();
+        assert!(!said.contains("Not exported"), "{said}");
+        for skip in [vec![0], vec![1], vec![0, 2], vec![1, 2]] {
+            a.ui.export_skip = skip.iter().map(|k| ids[*k]).collect();
+            let some = written(&mut a, "ticked-some");
+            let want: std::collections::BTreeMap<_, _> = (listed.iter())
+                .filter(|f| !skip.contains(&f.sheet))
+                .map(|f| (f.name.clone(), all[&f.name].clone()))
+                .collect();
+            assert!(!want.is_empty() && some == want, "{mode:?} {skip:?}");
+            let left: Vec<_> = skip.iter().map(|k| names(&a, *k)).collect();
+            let said = a.ui.error.clone().expect("a message");
+            let tail = format!("Not exported: {}.", left.join(", "));
+            assert!(said.contains(&tail), "{said}");
+        }
+    }
+}
+
+/// Without a tick there is nothing to export, and the ticks are back when the window opens again.
+#[test]
+fn an_export_of_no_sheet_says_to_tick_one() {
+    let mut a = sheets();
+    let open = |a: &mut App| {
+        a.export_gcode_dialog();
+        if a.ui.win.export_warn {
+            a.go_on_exporting();
+        }
+        assert!(a.ui.win.export);
+    };
+    open(&mut a);
+    assert!(!a.none_ticked() && a.capture_export_snapshot().is_some());
+    let ids = [&a.tp.state.first.as_ref().unwrap().id]
+        .into_iter()
+        .chain(a.tp.state.others.iter().map(|p| &p.id));
+    a.ui.export_skip = ids.copied().collect();
+    assert!(a.none_ticked() && a.capture_export_snapshot().is_none());
+    a.ui.export_ack = Some(a.checks_key());
+    a.export_from_window();
+    let said = a.ui.error.clone().expect("a message");
+    assert!(said.contains(tr(crate::app::NONE_TICKED)), "{said}");
+    assert!(a.ui.dlg.is_none() && a.tp.export.export_snap.is_none());
+    a.ui.win.export = false;
+    open(&mut a);
+    assert!(a.ui.export_skip.is_empty());
+}
+
+/// The texts of the export window, drawn a few times.
+fn drawn(a: &mut App) -> Vec<String> {
+    fn walk(s: &egui::Shape, out: &mut Vec<String>) {
+        match s {
+            egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
+            egui::Shape::Vec(v) => v.iter().for_each(|x| walk(x, out)),
+            _ => {}
+        }
+    }
+    let ctx = egui::Context::default();
+    let mut texts = vec![];
+    for _ in 0..4 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1354.0, 1600.0),
+            )),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| window(ui.ctx(), a));
+        texts.clear();
+        out.shapes.iter().for_each(|c| walk(&c.shape, &mut texts));
+    }
+    texts
+}
+
+/// Each sheet has a tick over its files; one that is not ticked is no longer in the count and the total. With one sheet the window
+/// has nothing about sheets.
+#[test]
+fn the_window_lists_the_files_under_their_sheets() {
+    let mut a = sheets();
+    a.ui.win.export = true;
+    let has = |said: &[String], t: &str| said.iter().any(|s| s == t);
+    let stem = a.file_stem("output");
+    let files = file_list(&a.doc, &mut a.tp, Split::One, &stem);
+    let said = drawn(&mut a);
+    assert!(
+        has(&said, "3 files") && has(&said, tr("nothing is cut")),
+        "{said:?}"
+    );
+    assert!(files.iter().all(|f| has(&said, &f.name)), "{said:?}");
+    let time = |f: &[File]| fmt_time(f.iter().map(|f| f.time.unwrap()).sum());
+    assert!(has(&said, &time(&files)), "{said:?}");
+    a.ui.export_skip = [a.tp.state.others[0].id].into_iter().collect();
+    let said = drawn(&mut a);
+    assert!(has(&said, "2 files") && has(&said, tr("not exported")));
+    assert!(!has(&said, &files[1].name), "{said:?}");
+    assert!(has(
+        &said,
+        &fmt_time(files[0].time.unwrap() + files[2].time.unwrap())
+    ));
+
+    let mut one = app("hardware_m0_aircut.project.json");
+    one.finish_checks();
+    one.ui.win.export = true;
+    let said = drawn(&mut one);
+    assert!(has(&said, tr("File")), "{said:?}");
+    assert!(
+        !said
+            .iter()
+            .any(|s| s.contains("Sheet") || s.contains("sheet")),
+        "{said:?}"
+    );
 }

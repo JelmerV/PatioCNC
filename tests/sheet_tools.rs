@@ -705,7 +705,7 @@ fn the_form_knows_the_thickness_and_material_of_every_sheet_an_operation_cuts() 
 
 /// Production code asks `sheets` which stock counts. What still reads `data.stock` itself, and why it may.
 #[rustfmt::skip]
-const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
+const READS_THE_FIRST_STOCK: [(&str, &[&str]); 7] = [
     ("`sheets` itself, and what changes the first sheet or checks and saves a project's own stock", &[
         "src/commands/panel.rs", "src/commands/sheets.rs", "src/document/edit/validate.rs", "src/persistence/compat/blanks.rs",
         "src/persistence/mod.rs", "src/sheets/boards.rs", "src/sheets/jobs.rs", "src/sheets/layout.rs", "src/sheets/mod.rs",
@@ -717,8 +717,8 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
         "src/replay.rs", "src/setupsheet.rs", "src/sim.rs", "src/split.rs", "src/stale.rs", "src/summary.rs",
         "src/toolpath/input.rs", "src/toolpath/left_out.rs", "src/toolpath/pipeline.rs", "src/toolpath/sanity.rs",
     ]),
-    ("a sample or a generated project with one sheet", &[
-        "src/sample.rs", "src/sample/diamond_sign.rs", "src/sample/fluted_column.rs",
+    ("a sample or a generated project: the sheet it starts from", &[
+        "src/sample.rs", "src/sample/diamond_sign.rs", "src/sample/fluted_column.rs", "src/sample/two_sheets.rs",
     ]),
     ("one sheet is all there is, the thickness a set was made for goes first, or a relief that lies beside the sheets", &[
         "src/generators.rs", "src/generators/testgen.rs", "gui/src/reliefgen.rs",
@@ -727,9 +727,6 @@ const READS_THE_FIRST_STOCK: [(&str, &[&str]); 8] = [
         "src/inspect.rs", "src/shapes/linked/scope.rs",
     ]),
     ("a group that a damaged file does not place stands in the middle of the first sheet and is not cut", &["src/nesting.rs"]),
-    ("the job card, which says the size only while there is one sheet, and the window of an export (MS6)", &[
-        "gui/src/exportui.rs", "gui/src/panels/project/navigator.rs",
-    ]),
     ("test support: projects made for a test, a measurement or a picture", &[
         "gui/src/audit.rs", "gui/src/fitjoints.rs", "gui/src/fuzz.rs", "gui/src/perf.rs", "gui/src/perf/groups.rs",
         "gui/src/scenes.rs",

@@ -252,7 +252,7 @@ impl App {
             self.ui.win.checks = false;
         }
         match act {
-            Some(Act::Show(i)) => super::show_in_3d(&self.tp, &mut self.ui, i),
+            Some(Act::Show(i)) => self.show_finding(i),
             Some(Act::Operation(row)) => self.go_to_finding(ctx, &drawn, row),
             Some(Act::Setup(row)) => {
                 let found = self.pick(&drawn, row);

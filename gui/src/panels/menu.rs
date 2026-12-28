@@ -260,6 +260,7 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                     A::SampleShapedRelief,
                     A::SampleOval,
                     A::SampleFlutedColumn,
+                    A::SampleTwoSheets,
                 ] {
                     app.menu_item(ui, id);
                 }

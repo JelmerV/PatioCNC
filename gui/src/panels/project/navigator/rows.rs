@@ -7,7 +7,7 @@ use crate::panels::{clean, operation_name, opstate};
 use crate::theme::{self, button, space};
 use egui::{pos2, vec2, Align2, Rect, TextStyle};
 use patiocnc_core::commands::{panel::Intent, project};
-use patiocnc_core::i18n::tr_n;
+use patiocnc_core::i18n::{tr_f, tr_n};
 use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opstate::OpState;
 use std::collections::BTreeSet;
@@ -29,6 +29,14 @@ fn row_depth(
     } else {
         p.effective_depth(stock_t)
     })
+}
+
+/// Where an operation cuts, seen from the active sheet.
+#[derive(Clone, Copy)]
+struct Here<'a> {
+    cuts: &'a patiocnc_core::sheets::Cuts,
+    /// On the active sheet.
+    cut: bool,
 }
 
 enum Gesture {
@@ -77,7 +85,7 @@ fn linked_ops(
     set
 }
 
-/// The line under the list: how many operations and cutters, and the time of them all, which goes on a line of its own where the panel
+/// The line under the list: how many operations and cutters, and the time they take, which goes on a line of its own where the panel
 /// is too narrow for the words of the language.
 pub(super) fn totals(
     ui: &Ui,
@@ -131,10 +139,14 @@ impl App {
         }
         let states = self.op_states();
         let cuts = self.cuts();
-        let timing = if self.gen_stale() || self.job_failed() {
-            None
+        let sheet = self.active_sheet();
+        let several = patiocnc_core::sheets::several(self.doc.data());
+        let (timing, own) = if self.gen_stale() || self.job_failed() {
+            (None, None)
         } else {
-            crate::timeui::total_timing(&mut self.tp, &self.doc)
+            let all = crate::timeui::total_timing(&mut self.tp, &self.doc);
+            let n = self.doc.data().ops.len();
+            (all, self.tp.sheet_timing(n, sheet).filter(|_| several))
         };
         let preview = self.ui.step == Step::Export;
         let at = self.replayed().filter(|_| preview);
@@ -147,10 +159,22 @@ impl App {
             id
         });
         let mut pending = None;
-        let total = timing
-            .as_ref()
-            .map(|t| fmt_time(t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits));
-        let totals = totals(ui, d, total.as_deref().unwrap_or("…"));
+        // with several sheets the list is about the active one, and the status bar has the time of all
+        let total = match timing.as_ref().map(|t| fmt_time(t.total())) {
+            Some(_) if several => {
+                let here = fmt_time(own.as_ref().map_or(0.0, |t| t.total()));
+                tr_f("this sheet: {time}", &[("time", &here)])
+            }
+            Some(all) => all,
+            None => "…".to_owned(),
+        };
+        let totals = totals(ui, d, &total);
+        let on = patiocnc_core::sheets::index_of(d, sheet).unwrap_or(0);
+        let shown = if several {
+            own.as_ref()
+        } else {
+            timing.as_ref()
+        };
         let footer = totals.size().y + ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical()
             .id_salt("navigator_operations")
@@ -160,10 +184,11 @@ impl App {
                 ui.spacing_mut().item_spacing.y = space::XXS;
                 let mut rows = Vec::with_capacity(d.ops.len());
                 for (i, op) in d.ops.iter().enumerate() {
-                    let time = timing
-                        .as_ref()
-                        .and_then(|t| t.ops.get(i))
-                        .map(|t| t.total());
+                    let time = (shown.and_then(|t| t.ops.get(i))).map(|t| t.total());
+                    let here = Here {
+                        cuts: &cuts,
+                        cut: cuts.on(i, on),
+                    };
                     let (rect, gesture) = ui
                         .push_id(op.id, |ui| {
                             let marked = if preview {
@@ -171,7 +196,7 @@ impl App {
                             } else {
                                 linked.contains(&op.id)
                             };
-                            self.operation_row(ui, i, states[i], time, marked, &cuts)
+                            self.operation_row(ui, i, states[i], time, marked, here)
                         })
                         .inner;
                     rows.push((op.id, rect));
@@ -356,7 +381,7 @@ impl App {
         state: OpState,
         minutes: Option<f64>,
         marked: bool,
-        cuts: &patiocnc_core::sheets::Cuts,
+        here: Here<'_>,
     ) -> (Rect, Option<Gesture>) {
         let d = self.doc.data();
         let o = &d.ops[i];
@@ -447,9 +472,13 @@ impl App {
         let body = TextStyle::Body.resolve(ui.style());
         let small = TextStyle::Small.resolve(ui.style());
         let time = minutes.map(fmt_time);
-        let time = time.as_deref().unwrap_or("…");
+        let time = match (&time, here.cut) {
+            (Some(t), true) => t.as_str(),
+            (None, true) => "…",
+            (_, false) => "",
+        };
         let title = format!("{}. {}", i + 1, operation_name(o));
-        let ink = if hidden && self.ui.shows_3d() {
+        let ink = if !here.cut || hidden && self.ui.shows_3d() {
             ui.visuals().weak_text_color()
         } else {
             k.text_primary
@@ -467,13 +496,23 @@ impl App {
         let name = crate::panels::elide(ui, &title, (time_x - x - space::XS).max(0.));
         p.text(pos2(x, y1), Align2::LEFT_CENTER, name, body, ink);
         let mut badge = opstate::of_state(state);
+        let away = tr("Not on this sheet");
+        // what is wrong with it is said first
+        let away_said = !here.cut && matches!(state, OpState::UpToDate | OpState::Updating);
+        if away_said {
+            badge = opstate::Badge {
+                sign: opstate::Sign::Nothing,
+                word: away.to_owned(),
+                tip: badge.tip,
+            };
+        }
         let tip = badge.tip.clone();
         let tool = d.tools.iter().find(|t| t.id == o.p.tool);
         let short = tool
             .map(|t| format!("Ø{}", patiocnc_core::toollib::fmt_dia(t.dia, &t.sys, true)))
             .unwrap_or_else(|| tr("no tool").into());
         let mut depths: Vec<String> = Vec::new();
-        for t in cuts.thicknesses(d, i) {
+        for t in here.cuts.thicknesses(d, i) {
             let text = match row_depth(d, &o.p, tool, t) {
                 Some(depth) => fmt_len(ui, depth),
                 None => format!("{} {}", tr("Width"), fmt_len(ui, o.p.depth)),
@@ -493,8 +532,14 @@ impl App {
             badge.word = state.label().to_owned();
         }
         let abbreviation = |s: &str, w: f32| crate::panels::elide(ui, s, w.max(0.));
-        if measure(&badge) > room * 0.55 {
-            badge.word = abbreviation(&badge.word, room * 0.55 - button::SMALL);
+        // that it is not cut here says more than its tool: only the depth keeps its place
+        let depth_g = p.layout_no_wrap(depth.clone(), small.clone(), sub);
+        let most = match away_said {
+            true => (room - depth_g.size().x - 2. * space::XS).max(room * 0.55),
+            false => room * 0.55,
+        };
+        if measure(&badge) > most {
+            badge.word = abbreviation(&badge.word, most - button::SMALL);
         }
         let width = measure(&badge);
         let bx = end - width;
@@ -502,7 +547,6 @@ impl App {
         // Never clip digits off a depth. If the combination is too wide, shorten
         // the cutter and keep the unabridged specification in the tooltip.
         let g = if g.size().x > available {
-            let depth_g = p.layout_no_wrap(depth.clone(), small.clone(), sub);
             let short = abbreviation(&short, available - depth_g.size().x - space::M);
             if depth_g.size().x + space::M + small.size < available {
                 p.layout_no_wrap(format!("{short}  {depth}"), small.clone(), sub)
@@ -530,6 +574,7 @@ impl App {
         let tool = tool
             .map(|t| clean(&t.name))
             .unwrap_or_else(|| tr("no tool").into());
+        let time = if here.cut { time } else { away };
         let details = format!(
             "{title} · {}\n{tool} · {depth} · {time}\n{tip}",
             o.p.kind.label()

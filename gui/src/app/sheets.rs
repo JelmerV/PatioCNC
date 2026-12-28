@@ -224,6 +224,8 @@ impl App {
         if id.is_none() {
             // the next sheet is the first now: the program of the one that went is not its
             self.tp.clear_on_load();
+            // and the 3D view shows another board under the same id
+            self.ui.v3.built = None;
         }
         // the sheet that stands in its place now, or the last
         let left = sheets::all(self.doc.data());

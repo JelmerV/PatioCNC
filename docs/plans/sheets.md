@@ -1,8 +1,8 @@
 # Several sheets in one project
 
-**MS1 to MS5 and NS1 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
-tools and generated sets read the sheet they lie on. In Design sheets are added, arranged, named and removed, and parts move between them. The core can nest over several sheets (`tools::nest::over`), which no window offers before NS2.
-MS6 is next; the table in `tests/sheet_tools.rs` names what still reads the first sheet. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
+**MS1 to MS6 and NS1 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
+tools and generated sets read the sheet they lie on. In Design sheets are added, arranged, named and removed, and parts move between them; the active sheet decides what the 3D view, the replay, the G-code and the summary show, and an export writes the ticked sheets. The core can nest over several sheets (`tools::nest::over`), which no window offers before NS2.
+NS2 is next; the table in `tests/sheet_tools.rs` names what still reads the first sheet. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
 The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
 
@@ -140,8 +140,10 @@ for byte. Curve shapes are stored as floating point numbers and may differ in th
 - `toolpath/`, `post/` and `patio-verify` do not change. Each program gets the same independent read-back.
 - The relief goes to the sheet that covers most of the model.
 - "Nothing to cut" for an operation is reported once, when it cuts on no sheet. An empty sheet has no program.
-- The cache is keyed by content, so moving a sheet in the drawing prepares nothing again and an edit prepares only the sheet it touches. The
-  active sheet is generated first. Export waits until every ticked sheet is up to date.
+- The cache is keyed by content, so moving a sheet in the drawing prepares nothing again and an edit prepares only the sheet it touches. All
+  sheets are generated together and shown when all are ready, so nothing shows an old program beside a new one: an edit on one of 20 sheets took 60 ms
+  (name plates) to 270 ms (finger-joint boxes) in a test build, December 2026. Generating the active sheet first was planned and is not needed at that
+  speed. Export waits until every sheet is up to date.
 
 ### 4. Plugs
 

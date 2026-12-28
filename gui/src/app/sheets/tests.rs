@@ -122,6 +122,7 @@ fn a_removed_sheet_offers_undo_until_something_else_is_done() {
     };
     assert!(!shown(&mut a), "it would undo something else");
     assert_eq!(a.ui.undo_offer, None);
+    assert!(a.ui.error.is_none(), "nor is it so any more");
 }
 
 /// With one sheet left everything is cut, also what lay on the sheet that went or on none: that is said, with an Undo.

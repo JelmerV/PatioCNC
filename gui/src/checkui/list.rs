@@ -261,7 +261,7 @@ impl App {
                     .and_then(|f| f.clamps.iter().copied().min());
                 // the form is about the sheet the finding is about
                 if let Some(id) = found.and_then(|f| self.sheet_of(&drawn, row, &f)) {
-                    self.click_sheet(ctx, id);
+                    self.pick_sheet(id);
                 }
                 self.open_job_setup(ctx);
                 if let Some(i) = clamp {

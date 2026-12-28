@@ -206,7 +206,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = crate::theme::space::S;
         ui.separator();
         if let Some(id) = picked {
-            self.click_sheet(ui.ctx(), id);
+            self.pick_sheet(id);
         }
     }
 }

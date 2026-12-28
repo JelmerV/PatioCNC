@@ -47,23 +47,6 @@ impl App {
         }
     }
 
-    /// [`App::pick_sheet`] by a click in the window. A number that is being typed is for the sheet that was active: its field takes it in
-    /// this frame, and the sheet is picked at the start of the next.
-    pub fn click_sheet(&mut self, ctx: &egui::Context, id: ObjectId) {
-        if crate::widgets::numeric_editing(ctx) {
-            self.canvas.sheet_next = Some(id);
-            ctx.request_repaint();
-        } else {
-            self.pick_sheet(id);
-        }
-    }
-
-    pub(crate) fn pick_waiting_sheet(&mut self) {
-        if let Some(id) = self.canvas.sheet_next.take() {
-            self.pick_sheet(id);
-        }
-    }
-
     /// Makes the sheet that was selected on the active one, when another thing is selected or it went to another sheet since the last look.
     /// A sheet picked after that stays active, whatever is changed about it. Not while something is dragged: what is typed and shown would
     /// count from another corner on the way.
@@ -217,15 +200,14 @@ impl App {
                 "{n} objects of an inlay were not copied: a plug belongs to one pocket.",
             ));
         }
-        let undo = made.effects != Effects::default();
-        self.say_of_sheets(say, undo);
+        self.say_of_sheets(say);
     }
 
-    /// Says what a change to the sheets did, with an Undo button when it changed what is cut.
-    fn say_of_sheets(&mut self, say: Vec<String>, undo: bool) {
+    /// Says what a change to the sheets did, with an Undo button.
+    fn say_of_sheets(&mut self, say: Vec<String>) {
         if !say.is_empty() {
             self.say(Level::Warning, say.join(" "));
-            self.ui.undo_offer = undo.then(|| self.doc.edit_ver());
+            self.ui.undo_offer = Some(self.doc.edit_ver());
         }
     }
 
@@ -261,7 +243,7 @@ impl App {
             say.push(tr_nf(n as u64, "{sheet} is removed. With one sheet everything is cut, so {n} object beside it is cut too.", "{sheet} is removed. With one sheet everything is cut, so {n} objects beside it are cut too.", &[("sheet", &name)]));
         }
         say.extend(relief_note(&effects));
-        self.say_of_sheets(say, true);
+        self.say_of_sheets(say);
     }
 
     pub fn move_to_sheet(&mut self, id: ObjectId) {
@@ -297,13 +279,19 @@ impl App {
         crate::panels::name_sheet(ctx);
     }
 
-    /// The Undo button of a message about a change that nothing has followed since.
+    /// The Undo button of a message about a change of the sheets. The message goes with the next change.
     pub(crate) fn undo_button(&mut self, ui: &mut egui::Ui) {
         let Some(version) = self.ui.undo_offer else {
             return;
         };
-        if self.ui.error.is_none() || version != self.doc.edit_ver() {
+        if self.ui.error.is_none() {
             self.ui.undo_offer = None;
+            return;
+        }
+        // after an undo, or another edit, what the message says about what is cut may no longer be so
+        if version != self.doc.edit_ver() {
+            self.ui.undo_offer = None;
+            self.ui.error = None;
             return;
         }
         let button = egui::Button::new(tr("Undo"));

@@ -549,7 +549,7 @@ impl App {
     /// the usage recorder keeps which, and whether the action could run.
     pub fn run_action_from(&mut self, ctx: &egui::Context, id: ActionId, surface: Surface) {
         let a = action(id);
-        if self.waits_for_drag(a) || self.waits_for_number(ctx, id) {
+        if self.waits_for_drag(a) {
             return;
         }
         let why = (a.why)(self);
@@ -562,24 +562,6 @@ impl App {
             self.ui.step = step;
         }
         (a.run)(self, ctx);
-    }
-
-    /// A number that is being typed when a sheet is added, copied or removed is for the sheet as it was, and a copy has it too: its field
-    /// takes it first, and the action runs after that.
-    fn waits_for_number(&mut self, ctx: &egui::Context, id: ActionId) -> bool {
-        let of_sheet = matches!(
-            id,
-            ActionId::AddSheet | ActionId::DuplicateSheet | ActionId::RemoveSheet
-        );
-        let waits = of_sheet && crate::widgets::numeric_editing(ctx);
-        if waits {
-            if let Some(field) = ctx.memory(|m| m.focused()) {
-                ctx.memory_mut(|m| m.surrender_focus(field));
-            }
-            self.ui.after_field = Some((id, None));
-            ctx.request_repaint();
-        }
-        waits
     }
 
     /// *Save* and *Save as* also work while a number or text field has the keyboard. The field takes what was typed first: it lets go in

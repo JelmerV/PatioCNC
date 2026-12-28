@@ -1,5 +1,6 @@
 //! Small shared widgets.
 pub mod number;
+mod typed;
 use eframe::egui::{
     self,
     text::{CCursor, CCursorRange},
@@ -771,6 +772,7 @@ fn num_impl(
             .data(|d| d.get_temp::<bool>(id.with("first")))
             .unwrap_or(true);
         let te_id = id.with("te");
+        typed::typing(ui, te_id, rect);
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(text_rect)

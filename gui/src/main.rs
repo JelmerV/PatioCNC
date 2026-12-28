@@ -381,7 +381,6 @@ impl App {
         let ctx = &root.ctx().clone();
         usage::input(ctx);
         self.drawing_pressed(ctx);
-        self.pick_waiting_sheet();
         if !widgets::numeric_editing(ctx) {
             self.follow_selection();
         } else if ctx.memory(|m| m.focused().is_none()) {

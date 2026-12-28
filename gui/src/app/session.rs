@@ -139,7 +139,6 @@ impl App {
         self.canvas.solo_op = None;
         self.canvas.sheet = patiocnc_core::ids::ObjectId::NONE;
         self.canvas.sheet_for = None;
-        self.canvas.sheet_next = None;
         self.canvas.sheet_menu = None;
         (self.ui.v3.goto_op, self.ui.v3.goto_line) = (None, None);
         self.ui.v3.part = 0;

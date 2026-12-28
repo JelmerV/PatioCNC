@@ -271,7 +271,15 @@ fn press(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
     }
 }
 
+type Click = fn(&mut Rig, egui::Pos2);
+
 impl Rig {
+    /// The widths of the sheets.
+    fn widths(&self) -> Vec<f64> {
+        let all = sheets::all(self.app.doc.data());
+        all.iter().map(|s| s.stock.w).collect()
+    }
+
     /// Types `text` over the number of row `key`, and stays in the field.
     fn type_over(&mut self, key: impl std::hash::Hash + std::fmt::Debug, text: &str) {
         let id = crate::fields::row::drawn_at(egui::Id::unique(key));
@@ -298,7 +306,6 @@ impl Rig {
 /// A number typed and not entered is for the sheet the form showed, wherever the click that ends the typing goes.
 #[test]
 fn a_typed_number_is_of_the_sheet_it_was_typed_for() {
-    type Click = fn(&mut Rig, egui::Pos2);
     for click in [Rig::click as Click, Rig::quick_click] {
         for (row, size) in [
             ("w", [220., 100., 12.]),
@@ -359,20 +366,125 @@ fn a_typed_number_is_of_the_sheet_it_was_typed_for() {
 /// The buttons over the form: a copy has the number too, and that of a sheet that goes is not given to the one in its place.
 #[test]
 fn a_typed_number_is_taken_before_the_sheet_is_copied_or_removed() {
-    for (action, widths) in [
-        (A::DuplicateSheet, vec![220., 200., 220.]),
-        (A::RemoveSheet, vec![200.]),
-    ] {
+    // the last two icons of the heading
+    for (x, widths) in [(1304., vec![220., 200., 220.]), (1332., vec![200.])] {
         let mut rig = rig(2, 1.);
         rig.type_over("w", "220");
-        let ctx = rig.ctx.clone();
-        rig.app.run_action(&ctx, action);
-        rig.settle();
-        let all = sheets::all(rig.app.doc.data());
-        let found: Vec<_> = all.iter().map(|s| s.stock.w).collect();
-        assert_eq!(found, widths, "{action:?}");
-        assert!(rig.app.ui.after_field.is_none());
+        let y = rig
+            .labels
+            .iter()
+            .find(|l| l.0 == "Sheet 1" && l.1.x > 1000.);
+        let y = y.expect("the heading").1.y;
+        rig.click(egui::pos2(x, y));
+        assert_eq!(rig.widths(), widths);
     }
+}
+
+/// Undo and Redo change the sheets under the form. The number is a step of its own by then.
+#[test]
+fn a_typed_number_is_taken_before_an_undo_or_a_redo() {
+    for click in [Rig::click as Click, Rig::quick_click] {
+        let undo = |rig: &mut Rig, side: f32| {
+            let r = rig.header().undo.unwrap();
+            click(rig, r.center() + egui::vec2(side * r.width() / 4., 0.));
+        };
+        let ctx_of = |rig: &Rig| rig.ctx.clone();
+        let mut rig = rig(1, 1.);
+        rig.app.run_action(&ctx_of(&rig), A::AddSheet);
+        rig.settle();
+        rig.type_over("w", "220");
+        undo(&mut rig, -1.);
+        assert_eq!(
+            rig.widths(),
+            [200., 200.],
+            "it is the number that is undone"
+        );
+        undo(&mut rig, 1.);
+        assert_eq!(rig.widths(), [200., 220.]);
+        // the first is removed, and with the number in the other it is not put back
+        rig.app.pick_sheet(Default::default());
+        rig.app.run_action(&ctx_of(&rig), A::RemoveSheet);
+        rig.settle();
+        rig.type_over("w", "230");
+        undo(&mut rig, -1.);
+        assert_eq!(rig.widths(), [220.]);
+        undo(&mut rig, -1.);
+        assert_eq!(rig.widths(), [200., 220.]);
+        // there is nothing to redo after a number
+        rig.type_over("w", "240");
+        undo(&mut rig, 1.);
+        assert_eq!(rig.widths(), [240., 220.]);
+    }
+}
+
+/// What the click selects or opens is not what the number was typed for.
+#[test]
+fn a_typed_number_is_taken_before_another_thing_or_step_is_shown() {
+    let place = |rig: &Rig, k: usize| {
+        let l = &rig.app.doc.data().loops[k];
+        patiocnc_core::shapes::bbox(l).unwrap()[0]
+    };
+    for click in [Rig::click as Click, Rig::quick_click] {
+        let mut rig = rig(2, 1.);
+        rig.app.pick_sheet(Default::default());
+        rig.settle();
+        rig.type_over("w", "220");
+        let to = rig.in_navigator("Part 1").unwrap();
+        click(&mut rig, to);
+        assert_eq!(rig.widths(), [220., 200.]);
+        let second = rig.app.doc.data().loops[1].id;
+        assert!(
+            rig.app.doc.selection().contains(&second),
+            "and it is selected"
+        );
+        rig.type_over("shape_x", "47");
+        let to = rig.in_navigator("Part 3").unwrap();
+        click(&mut rig, to);
+        assert_eq!([place(&rig, 1), place(&rig, 3)], [47., 100.]);
+        rig.app.pick_sheet(Default::default());
+        rig.settle();
+        rig.type_over("w", "230");
+        let tab = |l: &&(String, egui::Pos2)| l.0 == "Operations" && l.1.y < crate::csd::HEADER_H;
+        let to = rig.labels.iter().find(tab).expect("the step").1;
+        click(&mut rig, to);
+        assert_eq!(rig.app.ui.step, Step::Operations);
+        assert_eq!(rig.widths(), [230., 200.]);
+    }
+}
+
+/// The centre of a circular array counts from the corner of the active sheet, in a window that is drawn after the drawing.
+#[test]
+fn a_typed_centre_counts_from_the_sheet_it_was_typed_for() {
+    let mut rig = rig(2, 1.);
+    let part = rig.app.doc.data().loops[0].id;
+    rig.app.doc.set_selection([part].into_iter().collect());
+    rig.app.tools.array.circular = true;
+    rig.app.open_tool_window(crate::app::ToolWin::Array);
+    rig.settle();
+    let x = rig.label("Centre X").unwrap() + egui::vec2(90., 0.);
+    rig.click(x);
+    rig.frame(vec![press(egui::Key::A, egui::Modifiers::COMMAND)]);
+    rig.frame(vec![egui::Event::Text("33".into())]);
+    // on the label of the second sheet, beside the window
+    let size = |l: &&(String, egui::Pos2)| l.0 == "12 mm Light wood" && l.1.x > 700.;
+    let at = rig.labels.iter().find(size).expect("the label").1;
+    let mut centre = vec![];
+    for pressed in [true, false] {
+        rig.frame(vec![egui::Event::PointerButton {
+            pos: at,
+            button: egui::PointerButton::Secondary,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        }]);
+        centre.push(rig.app.tools.array.cx);
+    }
+    assert_eq!(centre[0], 33.);
+    rig.settle();
+    assert!(!rig.app.active_sheet().is_none());
+    assert_eq!(
+        rig.app.tools.array.cx, 350.,
+        "the middle of the other sheet"
+    );
 }
 
 /// A place that takes the part to another sheet is typed to the end from the zero it was begun at: Y after X counts from the same corner.

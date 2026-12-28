@@ -618,7 +618,7 @@ pub struct Stock {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
     /// With several sheets: Nest puts nothing on this one and leaves what lies on it. No part of a cache key either.
-    #[serde(default, skip_serializing_if = "is_false")]
+    #[serde(default, rename = "nestLock", skip_serializing_if = "is_false")]
     pub nest_lock: bool,
 }
 

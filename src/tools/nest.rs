@@ -333,10 +333,14 @@ fn refused(ctx: &ToolContext, p: &Params) -> Option<Planned> {
     no_turning(ctx, p).or_else(|| on_sheets::locked(ctx, p))
 }
 
-/// The parts of `sel` to put on sheet `on`: what lies on a locked sheet is not among them. `None` once `stop` is set.
+/// The parts of `sel` to put on sheet `on`: a plug that has its place on a sheet, and what lies on a locked one, are not among them.
+/// `None` once `stop` is set.
 fn parts_on(d: &ProjectData, sel: &Selection, on: &SheetView, stop: &StopFlag) -> Option<Parts> {
-    let mut parts = whole::parts(d, sel, |_| on.stock.t, stop)?;
-    parts.stays = on_sheets::leave_locked(d, &mut parts.units, &sheets::nest_locked(d));
+    // (linked, it would else be one part with its pocket, which then stays behind when the plate around it goes)
+    let free = over::without_plugs(d, sel);
+    let mut parts = whole::parts(d, &free, |_| on.stock.t, stop)?;
+    parts.stays = on_sheets::leave_locked(d, &mut parts.units, &sheets::nest_locked(d))
+        || free.len() < sel.len();
     let units = &parts.units;
     parts
         .shared
@@ -526,7 +530,8 @@ fn room(
     let (shared, stays) = (parts.shared.len(), parts.stays);
     let Some(boxes) = boxes(d, units) else {
         return Err(if stays {
-            on_sheets::stays_note()
+            // nothing else is done, so it is why
+            ToolNote::warning(STAYS, on_sheets::stays_text())
         } else {
             nothing()
         });

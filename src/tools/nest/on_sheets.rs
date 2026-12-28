@@ -152,10 +152,11 @@ pub(super) fn leave_locked(
 }
 
 pub(super) fn stays_note() -> ToolNote {
-    ToolNote::info(
-        STAYS,
-        tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet. When a sheet is locked, live arrays stay too."),
-    )
+    ToolNote::info(STAYS, stays_text())
+}
+
+pub(super) fn stays_text() -> &'static str {
+    tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet. When a sheet is locked, live arrays stay too.")
 }
 
 /// The shapes and groups that lie on sheet `id`, also what is hidden or locked: it belongs to a part as the rest does, and the tool says

@@ -86,8 +86,16 @@ pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec
     d.sid = d.sid.max(sub.sid);
     for s in all(sub) {
         let Some(k) = index_of(d, s.id) else { continue };
-        if all(d).get(k).is_some_and(|now| now.stock != s.stock) {
-            let done = layout::restock(d, k, s.stock.clone());
+        let Some(now) = all(d).get(k).map(|now| now.stock.clone()) else {
+            continue;
+        };
+        // the lock is not the editor's to change: it can have fewer sheets there, and then has none
+        let stock = Stock {
+            nest_lock: now.nest_lock,
+            ..s.stock.clone()
+        };
+        if now != stock {
+            let done = layout::restock(d, k, stock);
             notes.extend(done.unwrap_or_else(|e| Some(e.to_string())));
         }
     }

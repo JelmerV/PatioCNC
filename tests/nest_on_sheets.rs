@@ -46,9 +46,17 @@ fn spread(d: &ProjectData) -> (Vec<usize>, usize) {
 
 /// Runs the tool on everything with sheet `active`: the plan and the drawing after it, which is one step and the one that was previewed.
 fn run(d: &ProjectData, how: &'static str, active: ObjectId) -> (ToolPlan, Document) {
+    run_with(d, &fill(how), active)
+}
+
+fn run_with(
+    d: &ProjectData,
+    values: &[(&'static str, FieldValue)],
+    active: ObjectId,
+) -> (ToolPlan, Document) {
     let mut doc = document(d.clone());
     doc.set_selection(everything(d));
-    let made = tool_plan(&doc, &NEST, &fill(how), active);
+    let made = tool_plan(&doc, &NEST, values, active);
     let (shown, _) = made.preview(doc.data());
     commit(&mut doc, &made).unwrap();
     assert_eq!(*doc.data(), shown);
@@ -181,6 +189,95 @@ fn a_plug_and_its_sheet_know_no_lock() {
     assert!(!d.sheets[0].stock.nest_lock && d.stock.nest_lock);
     shapes::put_plug_on_sheet(&mut d, inlay, plug, &PlugPlace::BesidePocket).unwrap();
     assert!(d.sheets.is_empty() && !d.stock.nest_lock);
+}
+
+/// A plate with an inlay's pocket in it, others beside it, and the plug on a sheet of its own: whichever sheet is filled, the pocket
+/// stays in its plate and the plug stays on its place, linked or not, locked or not. So it is in an opened group, which holds it all.
+#[test]
+fn a_plate_keeps_its_pocket_and_the_plug_its_place() {
+    use patiocnc_core::{commands, parts, shapes, sheets::PlugPlace};
+    let mut moved = 0;
+    for seed in 0..60 {
+        let mut r = Rng(seed);
+        let mut d = project(&[board(300.0, 200.0, 18.0)], 18.0);
+        let (x, y) = (r.below(180) as f64, r.below(110) as f64);
+        let plate = add(&mut d, rect(x, y, 100.0, 80.0), 2);
+        let spot = rect(x + 10.0 + r.below(50) as f64, y + 10.0, 30.0, 30.0);
+        let pocket = add(&mut d, spot, 0);
+        for k in 0..r.below(3) {
+            add(&mut d, rect(900.0, 150.0 * k as f64, 60.0, 50.0), 2);
+        }
+        let mut d = if seed % 2 == 0 {
+            let mut doc = document(d);
+            commands::linked::add_inlay(&mut doc, &[pocket].into(), None).unwrap();
+            doc.data().clone()
+        } else {
+            let sel = [pocket].into();
+            let made = shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Inlay);
+            assert!(made.is_none());
+            let (cut, plug) = (d.ops[d.ops.len() - 2].id, d.ops[d.ops.len() - 1].id);
+            shapes::put_plug_on_sheet(&mut d, cut, plug, &PlugPlace::OwnBoard).unwrap();
+            d
+        };
+        let own = d.sheets[0].id;
+        d.sheets[0].stock.nest_lock = seed % 3 == 0;
+        if seed % 5 == 4 {
+            let all = everything(&d);
+            let inst = parts::make_part(&mut d, &all, "All").unwrap();
+            d = parts::edit_session(&d, inst).unwrap();
+        }
+        let on = |ps: &Vec<[f64; 2]>, d: &ProjectData| sheets::Places::new(d).of(bbox(ps));
+        let was = placed(&d);
+        let plugs: Vec<_> = (was.iter())
+            .filter(|(_, ps)| on(ps, &d) == Some(1))
+            .map(|(id, _)| *id)
+            .collect();
+        assert!(!plugs.is_empty(), "{seed}");
+        let from = |d: &ProjectData| {
+            let (a, b) = (bbox(&placed(d)[&plate]), bbox(&placed(d)[&pocket]));
+            [b[0] - a[0], b[1] - a[1]]
+        };
+        for how in [THIS, ALL, MORE] {
+            for active in [FIRST, own] {
+                let still = (nest::STEP, FieldValue::Choice(nest::STEP_NONE));
+                let (made, doc) = run_with(&d, &[fill(how)[0].clone(), still], active);
+                let (a, b) = (from(&d), from(doc.data()));
+                let near = |p: [f64; 2], q: [f64; 2]| (0..2).all(|i| (p[i] - q[i]).abs() < 1e-6);
+                assert!(near(a, b), "{seed} {how} {a:?} {b:?}");
+                let now = placed(doc.data());
+                for id in &plugs {
+                    let (p, q) = (bbox(&was[id]), bbox(&now[id]));
+                    assert!(near([p[0], p[1]], [q[0], q[1]]), "{seed} {how}: the plug");
+                }
+                assert!(made.edits.is_empty() || made.note_ids().contains(&STAYS));
+                moved += usize::from(was[&plate] != now[&plate]);
+            }
+        }
+    }
+    assert!(moved > 100, "{moved}");
+}
+
+/// Closing a group does not take the lock of a sheet, though the group had only that sheet left while it was open.
+#[test]
+fn closing_a_group_keeps_the_locks() {
+    use patiocnc_core::{parts, shapes, sheets::PlugPlace};
+    let (mut d, ids) = plates(1, 1);
+    let sel = [ids[0]].into();
+    d.ops.truncate(2);
+    assert!(shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
+    let (inlay, plug) = (d.ops[d.ops.len() - 2].id, d.ops[d.ops.len() - 1].id);
+    shapes::put_plug_on_sheet(&mut d, inlay, plug, &PlugPlace::OwnBoard).unwrap();
+    d.stock.nest_lock = true;
+    let all = everything(&d);
+    let inst = parts::make_part(&mut d, &all, "Inlay").unwrap();
+    // cut from the plug's sheet too, so that sheet stays
+    let at = sheets::all(&d)[1].rect();
+    add(&mut d, rect(at[0] + 200.0, at[1] + 120.0, 40.0, 40.0), 2);
+    let mut sub = parts::edit_session(&d, inst).unwrap();
+    shapes::put_plug_on_sheet(&mut sub, inlay, plug, &PlugPlace::BesidePocket).unwrap();
+    assert!(sub.sheets.is_empty() && !sub.stock.nest_lock);
+    assert!(parts::commit_session(&mut d, inst, &sub));
+    assert_eq!((d.sheets.len(), d.stock.nest_lock), (1, true));
 }
 
 /// The window's plan is made on a worker, and is the one Apply would make itself.

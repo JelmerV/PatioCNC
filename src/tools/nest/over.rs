@@ -183,7 +183,7 @@ fn groups_whole() -> ToolNote {
 }
 
 /// `sel` without the plugs that have their place on a sheet, and the groups that hold one.
-fn without_plugs(d: &ProjectData, sel: &Selection) -> Selection {
+pub(super) fn without_plugs(d: &ProjectData, sel: &Selection) -> Selection {
     let mut fixed = Selection::new();
     for o in (d.ops.iter()).filter(|o| plugs::of_plug(d, o).is_some()) {
         let of_plug = |g: &&crate::model::ShapeGroup| matches!(&g.linked, Some(Feature::InlayPlug { plug, .. }) if *plug == o.id);

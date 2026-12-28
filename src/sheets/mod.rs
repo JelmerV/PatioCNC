@@ -169,6 +169,11 @@ pub fn index_of(d: &ProjectData, id: ObjectId) -> Option<usize> {
     d.sheets.iter().position(|s| s.id == id).map(|i| i + 1)
 }
 
+/// The lock for nesting is about one of several sheets: the last one has none, as nothing would show it.
+pub(crate) fn unlock_alone(d: &mut ProjectData) {
+    d.stock.nest_lock &= several(d);
+}
+
 /// The sheets that Nest leaves alone, by id (`ObjectId::NONE`: the first). One sheet alone is never locked.
 pub fn nest_locked(d: &ProjectData) -> Vec<ObjectId> {
     let locked = |s: &&SheetView| several(d) && s.stock.nest_lock;

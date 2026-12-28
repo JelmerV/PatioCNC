@@ -39,6 +39,7 @@ pub fn plug_stock(pocket: &Stock) -> Stock {
         mat: mat.into(),
         cut: String::new(),
         name: tr("Plug").into(),
+        nest_lock: false,
         ..pocket.clone()
     }
 }
@@ -179,6 +180,7 @@ pub(crate) fn release(d: &mut ProjectData, id: Option<ObjectId>, plug: Option<Op
         || layout::relief_box(d).is_some_and(on);
     if !used {
         d.sheets.remove(k - 1);
+        super::unlock_alone(d);
     }
 }
 

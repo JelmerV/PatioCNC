@@ -207,7 +207,7 @@ impl App {
         if let Some(plan) = found {
             host.plan = Some(plan);
             // drawn again from the new plan
-            self.canvas.ghost.clear_if(t.descriptor().id.0);
+            self.canvas.ghost.again_if(t.descriptor().id.0);
         }
     }
 

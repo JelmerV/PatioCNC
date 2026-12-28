@@ -150,3 +150,25 @@ fn this_sheet_is_nested_alone() {
     assert!(rig.app.apply_shape_tool(nest::ID));
     assert_eq!(rig.app.doc.data().sheets.len(), 1);
 }
+
+/// Looking at a detail while a value is tuned: the view goes out once, when a new sheet comes, and stays where it is put.
+#[test]
+fn tuning_a_value_leaves_the_view_alone() {
+    let mut rig = open(1, 90., 1.);
+    let more = text(&rig, "Add sheets for them").unwrap();
+    rig.click(more);
+    found(&mut rig);
+    assert_eq!(rig.app.canvas.ghost.sheets.len(), 1);
+    rig.app.canvas.scale *= 6.;
+    rig.app.canvas.view_touched = true;
+    rig.settle();
+    let view = |rig: &Rig| (rig.app.canvas.scale, rig.app.canvas.offset);
+    let was = view(&rig);
+    for gap in [6.1, 6.2] {
+        let gap = FieldValue::Length(gap);
+        assert!((rig.app.tools.host).set(nest::ID, "gap", gap, &Default::default()));
+        found(&mut rig);
+        assert_eq!(rig.app.canvas.ghost.sheets.len(), 1);
+        assert_eq!(view(&rig), was);
+    }
+}

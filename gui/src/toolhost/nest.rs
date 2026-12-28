@@ -83,7 +83,7 @@ impl App {
             let add = ui.button(tr("Add sheets for them"));
             if add
                 .tip(tr(
-                    "New sheets like this one take the parts that did not fit",
+                    "Nests all of it again, on every sheet and as many new ones as the parts need",
                 ))
                 .clicked()
             {

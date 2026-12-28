@@ -378,8 +378,7 @@ pub fn remove(doc: &mut Document, id: ObjectId) -> Result<Outcome<Effects>, Edit
         let k = index(d, id)?;
         let next = d.sheets.first().map(|s| s.id);
         layout::remove(d, k)?;
-        // a lock is about one of several sheets
-        d.stock.nest_lock &= !d.sheets.is_empty();
+        crate::sheets::unlock_alone(d);
         Ok(was.effects(&Standings::of(d), |s| match k {
             0 if s.is_none() => None,
             0 if Some(s) == next => Some(ObjectId::NONE),

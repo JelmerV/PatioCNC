@@ -14,6 +14,8 @@ pub struct Ghost {
     /// Which tool the ghost belongs to ("" when there is none).
     pub owner: &'static str,
     key: u64,
+    /// The key says nothing: what it shows is out of date.
+    again: bool,
     /// What the tool would add or change.
     pub loops: Vec<LoopData>,
     /// Shapes of the drawing the tool would replace or remove: drawn faded while the ghost shows.
@@ -36,6 +38,10 @@ impl Ghost {
         if self.owner == owner {
             self.clear();
         }
+    }
+    /// Draws the ghost of `owner` again the next time; until then it shows what it did.
+    pub fn again_if(&mut self, owner: &str) {
+        self.again |= self.owner == owner;
     }
     pub fn note_of(&self, owner: &str) -> Option<&str> {
         if self.owner == owner {
@@ -101,7 +107,8 @@ impl App {
         key: u64,
         after: impl FnOnce(&mut App) -> Option<(patiocnc_core::model::ProjectData, Option<String>)>,
     ) {
-        if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key {
+        let ghost = &self.canvas.ghost;
+        if ghost.owner == owner && ghost.key == key && !ghost.again {
             return;
         }
         if shapes_drawn(self.doc.data()) > MAX_SHAPES {
@@ -159,6 +166,7 @@ impl App {
         self.canvas.ghost = Ghost {
             owner,
             key,
+            again: false,
             loops,
             hide,
             hide_placed,

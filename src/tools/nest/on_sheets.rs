@@ -47,24 +47,22 @@ impl Fill {
 pub(super) const SHEETS_FIELD: FieldSpec = FieldSpec {
     key: SHEETS,
     label: n_("Fill"),
-    tip: Some(n_(
-        "A part goes only on a sheet as thick as the one it lies on and of the same material",
-    )),
+    tip: None,
     kind: FieldKind::Choice(&[
         Choice {
             key: THIS,
             label: n_("This sheet"),
-            tip: Some(n_("Every selected part goes on the active sheet")),
+            tip: Some(n_("Every selected part goes on the active sheet, also when that is of another thickness or material")),
         },
         Choice {
             key: ALL,
             label: n_("All sheets"),
-            tip: None,
+            tip: Some(n_("A part goes only on a sheet as thick as the one it lies on and of the same material")),
         },
         Choice {
             key: MORE,
             label: n_("All sheets, and add more when needed"),
-            tip: Some(n_("A new sheet is like the one it is added for")),
+            tip: Some(n_("A part goes only on a sheet as thick as the one it lies on and of the same material. A new sheet is like the one it is added for.")),
         },
     ]),
     default: DefaultValue::Choice(ALL),
@@ -113,6 +111,9 @@ pub(super) fn over(ctx: &ToolContext, p: &Params) -> Option<Over> {
 pub(super) fn locked(ctx: &ToolContext, p: &Params) -> Option<Planned> {
     let locked = sheets::nest_locked(ctx.data);
     let why = match over(ctx, p) {
+        None if ctx.in_group && locked.contains(&ctx.board().id) => {
+            tr("This sheet is locked for nesting. Finish editing the group, then unlock it in its menu.")
+        }
         None if locked.contains(&ctx.board().id) => {
             tr("This sheet is locked for nesting: unlock it in its menu, or fill all sheets.")
         }

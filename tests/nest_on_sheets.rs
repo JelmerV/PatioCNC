@@ -156,6 +156,33 @@ fn the_last_sheet_is_not_locked() {
     assert!(!doc.data().stock.nest_lock);
 }
 
+/// A plug's own sheet copies the pocket's board, but not its lock. When it goes, the sheet left alone has none either.
+#[test]
+fn a_plug_and_its_sheet_know_no_lock() {
+    use patiocnc_core::{commands, shapes, sheets::PlugPlace};
+    let start = || {
+        let (mut d, ids) = plates(1, 1);
+        d.stock.nest_lock = true;
+        (d, ids[0])
+    };
+    // linked
+    let (d, id) = start();
+    let mut doc = document(d);
+    commands::linked::add_inlay(&mut doc, &[id].into(), None).unwrap();
+    assert_eq!(doc.data().sheets.len(), 1);
+    assert!(!doc.data().sheets[0].stock.nest_lock);
+    // a plug of its own, on its board and beside the pocket again
+    let (mut d, id) = start();
+    let sel = [id].into();
+    d.ops.clear();
+    assert!(shapes::add_operation(&mut d, &sel, patiocnc_core::opkind::OpKind::Inlay).is_none());
+    let (inlay, plug) = (d.ops[0].id, d.ops[1].id);
+    shapes::put_plug_on_sheet(&mut d, inlay, plug, &PlugPlace::OwnBoard).unwrap();
+    assert!(!d.sheets[0].stock.nest_lock && d.stock.nest_lock);
+    shapes::put_plug_on_sheet(&mut d, inlay, plug, &PlugPlace::BesidePocket).unwrap();
+    assert!(d.sheets.is_empty() && !d.stock.nest_lock);
+}
+
 /// The window's plan is made on a worker, and is the one Apply would make itself.
 #[test]
 fn the_worker_finds_the_same_plan() {

@@ -57,6 +57,7 @@ impl Blank {
             zm: self.zm.clone(),
             zh: self.zh,
             name: tr("Plug").into(),
+            nest_lock: false,
         };
         if !self.same {
             return own;

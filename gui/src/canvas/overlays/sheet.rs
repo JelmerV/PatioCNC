@@ -1,6 +1,7 @@
 //! Under the shapes: the grid and the machine's work area, both from the corner of the active sheet, and the sheets.
 use super::OverlayFrame;
 use eframe::egui::{self, Color32, Pos2, Rect, Stroke};
+use patiocnc_core::i18n::tr;
 
 pub(super) fn grid(f: &OverlayFrame) {
     let (app, view, rect) = (f.app, &f.frame.view, f.frame.rect);
@@ -85,6 +86,30 @@ pub(super) fn sheets(f: &OverlayFrame) {
             Stroke::new(1.5_f32, m.stroke),
             egui::StrokeKind::Middle,
         );
+    }
+    // those the open tool would add
+    let col = f.app.ui.theme.accent();
+    for [x0, y0, x1, y1] in &f.app.canvas.ghost.sheets {
+        let r = Rect::from_two_pos(f.to_s([*x0, *y0]), f.to_s([*x1, *y1]));
+        if !f.frame.rect.intersects(r) {
+            continue;
+        }
+        f.painter.rect_filled(r, 0.0, col.gamma_multiply(0.08));
+        let corners = [
+            r.left_top(),
+            r.right_top(),
+            r.right_bottom(),
+            r.left_bottom(),
+            r.left_top(),
+        ];
+        let line = Stroke::new(1.5_f32, col);
+        (f.painter).extend(egui::Shape::dashed_line(&corners, line, 8.0, 5.0));
+        let font = egui::TextStyle::Button.resolve(f.ui.style());
+        let name = (f.painter).layout_no_wrap(tr("New sheet").into(), font, col);
+        if name.size().x <= r.width() {
+            let at = r.left_top() - egui::vec2(0.0, name.size().y + 4.0);
+            f.painter.galley(at, name, col);
+        }
     }
 }
 

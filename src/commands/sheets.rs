@@ -277,6 +277,26 @@ pub fn rename(doc: &mut Document, id: ObjectId, name: &str) -> Result<Outcome<()
     })
 }
 
+/// Whether Nest leaves sheet `id` alone.
+pub fn set_nest_lock(
+    doc: &mut Document,
+    id: ObjectId,
+    lock: bool,
+) -> Result<Outcome<()>, EditError> {
+    let label = match lock {
+        true => tr("Lock sheet for nesting"),
+        false => tr("Unlock sheet for nesting"),
+    };
+    stepped(doc, label, |d| {
+        let stock = match index(d, id)? {
+            0 => Some(&mut d.stock),
+            k => d.sheets.get_mut(k - 1).map(|s| &mut s.stock),
+        };
+        stock.ok_or(SheetError::Missing)?.nest_lock = lock;
+        Ok(())
+    })
+}
+
 /// What [`set_stock`] did.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reboard {
@@ -358,6 +378,8 @@ pub fn remove(doc: &mut Document, id: ObjectId) -> Result<Outcome<Effects>, Edit
         let k = index(d, id)?;
         let next = d.sheets.first().map(|s| s.id);
         layout::remove(d, k)?;
+        // a lock is about one of several sheets
+        d.stock.nest_lock &= !d.sheets.is_empty();
         Ok(was.effects(&Standings::of(d), |s| match k {
             0 if s.is_none() => None,
             0 if Some(s) == next => Some(ObjectId::NONE),

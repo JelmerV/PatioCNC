@@ -472,6 +472,7 @@ fn no_shape_tool_leaves_part_of_a_mixed_selection_behind() {
             revision: 0,
             points: None,
             sheet: ObjectId::NONE,
+            in_group: false,
             lifts: None,
         };
         for t in REGISTRY {

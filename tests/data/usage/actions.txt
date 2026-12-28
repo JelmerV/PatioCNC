@@ -40,6 +40,8 @@ DuplicateSheet
 RenameSheet
 ZoomToSheet
 MoveToNextSheet
+NestSheet
+LockSheetNesting
 RemoveSheet
 ToolSelect
 ToolNode

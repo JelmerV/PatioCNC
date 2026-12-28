@@ -286,31 +286,15 @@ fn planned(
         }
     }
     let d = on.as_ref();
-    let places = Places::new(d);
     let all = sheets::all(d);
     let first = sheets::or_first(d, over.active);
     let lies_on = board_of(d, over);
-    let whole::Parts { mut units, shared } = whole::parts(d, &sel, |b| lies_on(b).stock.t, stop)?;
-    if !over.locked.is_empty() {
-        let locked = |l: &LoopData| {
-            let on = shapes::bbox(l).and_then(|b| places.of(b));
-            on.and_then(|k| all.get(k))
-                .is_some_and(|s| over.locked.contains(&s.id))
-        };
-        let parts = units.len();
-        units.retain(|u| {
-            let drawn = unit_shapes(d, u);
-            // the copies of a live array go where their shape goes, so to a locked sheet or away from it
-            !drawn.iter().any(locked)
-                && !copies_follow(d, std::slice::from_ref(u), std::slice::from_ref(&drawn))
-        });
-        stays |= units.len() < parts;
-    }
+    let whole::Parts {
+        mut units, shared, ..
+    } = whole::parts(d, &sel, |b| lies_on(b).stock.t, stop)?;
+    stays |= super::on_sheets::leave_locked(d, &mut units, &over.locked);
     if stays {
-        out.notes.push(ToolNote::info(
-            STAYS,
-            tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet. When a sheet is locked, live arrays stay too."),
-        ));
+        out.notes.push(super::on_sheets::stays_note());
     }
     let Some(boxes) = boxes(d, &units) else {
         out.notes.push(nothing());
@@ -336,8 +320,9 @@ fn planned(
         boxes: &boxes,
         stop,
     };
-    // a copy that gets the added sheets one by one, for the room of the next
-    let mut after = d.clone();
+    // the sheets that get parts, with the parts on them; `new` of them are added
+    let mut filled: Vec<Filled> = vec![];
+    let mut new = 0;
     let mut left_out: Vec<usize> = vec![];
     let (mut refused, mut part_area, mut sheet_area) = (false, 0.0, 0.0);
     for kind in &kinds {
@@ -354,44 +339,64 @@ fn planned(
         }
         let like = std::iter::once(&first)
             .chain(&all)
-            .find(|s| alike(s.stock, kind.board));
+            .find(|s| alike(s.stock, kind.board))
+            .copied();
         let more = match over.add {
-            true => MAX_SHEETS.saturating_sub(1 + after.sheets.len()),
+            true => MAX_SHEETS.saturating_sub(all.len() + new),
             false => 0,
         };
-        let laid = shop.spread(kind, &fill, like, more)?;
+        let laid = shop.spread(kind, &fill, like.as_ref(), more)?;
         refused |= laid.refused;
         left_out.extend(laid.spread.left_out);
         for (k, puts) in laid.spread.filled {
-            // an added sheet was packed with its corner at the origin
-            let (stock, corner) = match (fill.get(k), like) {
-                (Some(s), _) => (s.stock, [0.0; 2]),
-                (None, Some(like)) => {
-                    let at = layout::room_for(&after, like.stock.w, like.stock.h);
-                    let (stock, clamps) = board(d, like.id);
-                    let added =
-                        at.and_then(|at| layout::add(&mut after, stock, at, clamps).map(|_| at));
-                    let Ok(at) = added else {
-                        left_out.extend(puts.iter().map(|(k, ..)| *k));
-                        continue;
-                    };
-                    out.added.push(Added { like: like.id, at });
-                    (like.stock, at)
-                }
-                (None, None) => continue,
+            let there = fill.get(k).copied();
+            let Some(like) = there.or(like) else { continue };
+            new += usize::from(there.is_none());
+            let area = |(k, ..): &Put| laid.areas.get(k).copied().unwrap_or(0.0);
+            filled.push(Filled {
+                new: there.is_none(),
+                like,
+                area: puts.iter().map(area).sum(),
+                puts,
+            });
+        }
+    }
+    let mut after = d.clone();
+    let mut room = without_moved(d, &units, &filled);
+    for Filled {
+        new,
+        like,
+        area,
+        puts,
+    } in filled
+    {
+        // an added sheet was packed with its corner at the origin
+        let mut corner = [0.0; 2];
+        if new {
+            let (w, h) = (like.stock.w, like.stock.h);
+            let (stock, clamps) = board(d, like.id);
+            let added = layout::room_for(&room, w, h).and_then(|at| {
+                layout::add(&mut room, stock.clone(), at, clamps.clone())?;
+                layout::add(&mut after, stock, at, clamps).map(|_| at)
+            });
+            let Ok(at) = added else {
+                left_out.extend(puts.iter().map(|(k, ..)| *k));
+                continue;
             };
-            out.sheets += 1;
-            sheet_area += stock.w * stock.h;
-            for (k, angle, [x, y]) in puts {
-                out.parts += 1;
-                part_area += laid.areas.get(&k).copied().unwrap_or(0.0);
-                out.moves.push(Placement {
-                    unit: units[k].iter().copied().collect(),
-                    bbox: boxes[k],
-                    angle,
-                    at: [x + corner[0], y + corner[1]],
-                });
-            }
+            out.added.push(Added { like: like.id, at });
+            corner = at;
+        }
+        out.sheets += 1;
+        part_area += area;
+        sheet_area += like.stock.w * like.stock.h;
+        for (k, angle, [x, y]) in puts {
+            out.parts += 1;
+            out.moves.push(Placement {
+                unit: units[k].iter().copied().collect(),
+                bbox: boxes[k],
+                angle,
+                at: [x + corner[0], y + corner[1]],
+            });
         }
     }
     out.left_out = left_out.len();
@@ -430,7 +435,15 @@ fn planned(
             .push(ToolNote::warning(COPIES, super::copies_note()));
     }
     left_out.sort_unstable();
-    put_aside(&mut out, after, &units, &boxes, &left_out, p.gap.max(0.0));
+    put_aside(
+        &mut out,
+        after,
+        all.len(),
+        &units,
+        &boxes,
+        &left_out,
+        p.gap.max(0.0),
+    );
     // a group that nothing moves in is left as it is
     let moved: Selection = (out.moves.iter().flat_map(|m| &m.unit)).copied().collect();
     for (group, _) in held.iter().filter(|(_, own)| own.is_disjoint(&moved)) {
@@ -439,11 +452,34 @@ fn planned(
     Some(out)
 }
 
+/// A sheet that gets parts: one of the project, or a new one like it.
+struct Filled<'a> {
+    new: bool,
+    like: SheetView<'a>,
+    puts: Vec<Put>,
+    /// The area of its parts, mm².
+    area: f64,
+}
+
+/// The project without what the parts of `filled` leave free, for the room of new sheets. The shape of an array stays: its copies are not
+/// nested and lie round it.
+fn without_moved(d: &ProjectData, units: &[Vec<ObjectId>], filled: &[Filled]) -> ProjectData {
+    let puts = filled.iter().flat_map(|f| &f.puts);
+    let moved: Selection = puts.flat_map(|(k, ..)| units[*k].iter().copied()).collect();
+    let mut room = d.clone();
+    room.loops
+        .retain(|l| l.arr.is_some() || !moved.contains(&l.id));
+    room.instances
+        .retain(|i| i.arr.is_some() || !moved.contains(&i.id));
+    room
+}
+
 /// Moves the parts `left_out` beside the sheets that the nested ones would lie on, and says how many there are. `after`: the project
-/// with the added sheets.
+/// with the added sheets, which has `before` sheets of its own.
 fn put_aside(
     out: &mut Nested,
     mut after: ProjectData,
+    before: usize,
     units: &[Vec<ObjectId>],
     boxes: &[[f64; 4]],
     left_out: &[usize],
@@ -455,6 +491,8 @@ fn put_aside(
     place(&mut after, &out.moves);
     let taken: Vec<[f64; 4]> = (out.moves.iter())
         .filter_map(|m| parts::selection_bbox(&after, &m.unit))
+        // one that a sheet found no room for may lie where another came
+        .chain(sheets::all(&after).iter().skip(before).map(|s| s.rect()))
         .collect();
     let aside = aside(&after, boxes, left_out, &taken, gap);
     let (put, stay) = (aside.len() as u64, (left_out.len() - aside.len()) as u64);

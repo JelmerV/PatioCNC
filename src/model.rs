@@ -617,6 +617,9 @@ pub struct Stock {
     /// What the user calls this board ("Shelves"). Never part of a cache key: it changes no motion.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// With several sheets: Nest puts nothing on this one and leaves what lies on it. No part of a cache key either.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub nest_lock: bool,
 }
 
 impl Stock {

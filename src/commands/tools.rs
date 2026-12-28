@@ -6,7 +6,6 @@ use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::i18n::tr;
 use crate::selection::Selection;
-use crate::sheets::Effects;
 use crate::tools::{Points, ToolContext, ToolPlan};
 
 /// Why a plan was not committed.
@@ -38,28 +37,6 @@ pub(crate) fn consumed(doc: &Document, plan: &ToolPlan) -> Vec<crate::document::
         out.extend(of.map(crate::document::curves::Lost::replaced));
     }
     out
-}
-
-/// Nests over sheets as one step, as `plan` says (`crate::tools::nest::over::plan`). `made_for`: the edit the plan was made at
-/// ([`Document::edit_ver`]). Its notes are the caller's to show.
-pub fn nest_over(
-    doc: &mut Document,
-    plan: &crate::tools::nest::over::Nested,
-    made_for: u64,
-) -> Result<Outcome<Effects>, CommitError> {
-    if doc.edit_ver() != made_for {
-        return Err(CommitError::Stale);
-    }
-    let write = |d: &mut crate::model::ProjectData| {
-        let mut after = d.clone();
-        // that it works was seen when the plan was made
-        if plan.apply(&mut after).is_ok() {
-            *d = after;
-        }
-        plan.effects.clone()
-    };
-    let label = Some(tr("Nest shapes"));
-    Ok(run_selecting(doc, label, write, |_| None)?)
 }
 
 /// Writes `plan` as one step and selects what its [`crate::tools::AfterSelect`] says. Its notes are the caller's to show.

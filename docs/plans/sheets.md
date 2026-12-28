@@ -1,8 +1,8 @@
 # Several sheets in one project
 
-**MS1 to MS6 and NS1 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
-tools and generated sets read the sheet they lie on. In Design sheets are added, arranged, named and removed, and parts move between them; the active sheet decides what the 3D view, the replay, the G-code and the summary show, and an export writes the ticked sheets. The core can nest over several sheets (`tools::nest::over`), which no window offers before NS2.
-NS2 is next; the table in `tests/sheet_tools.rs` names what still reads the first sheet. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
+**MS1 to MS6, NS1 and NS2 are implemented**: the core has sheets, each with its own program, checks, setup page and files, an inlay's plug can go on one, and the
+tools and generated sets read the sheet they lie on. In Design sheets are added, arranged, named and removed, and parts move between them; the active sheet decides what the 3D view, the replay, the G-code and the summary show, and an export writes the ticked sheets. *Nest on the stock* fills one sheet, all sheets, or adds as many as the parts need; a sheet can be locked for it.
+NS3 waits for a measured need; the table in `tests/sheet_tools.rs` names what still reads the first sheet. The maintainer asked for this plan on 23 December 2026: whole projects over several sheets, in the way
 OrcaSlicer has several build plates, without getting in the way of a simple job, and as the base for nesting over sheets.
 The maintainer approved [MSD1 to MSD9](#decisions) the same day, each as recommended.
 

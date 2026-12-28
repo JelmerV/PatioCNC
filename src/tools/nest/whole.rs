@@ -63,6 +63,8 @@ pub(super) struct Parts {
     pub units: Vec<Vec<ObjectId>>,
     /// The first id of each of the loose shapes and groups that are worked into several of them. Each goes with one at most.
     pub shared: Vec<ObjectId>,
+    /// Some of the selection is not among them, as it stays where it is.
+    pub stays: bool,
 }
 
 /// The parts of `sel`.
@@ -82,7 +84,7 @@ pub(super) fn parts(
     if units.len() < 2 {
         return Some(Parts {
             units,
-            shared: vec![],
+            ..Parts::default()
         });
     }
     let shapes: Vec<Vec<LoopData>> = units.iter().map(|u| unit_shapes(d, u)).collect();
@@ -94,7 +96,11 @@ pub(super) fn parts(
         out[to[unit]].extend(ids);
     }
     out.retain(|ids| !ids.is_empty());
-    Some(Parts { units: out, shared })
+    Some(Parts {
+        units: out,
+        shared,
+        stays: false,
+    })
 }
 
 /// Whether the shapes `ls` of one group are several parts, not counting what is only worked into a part: a group of holes for one plate

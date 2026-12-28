@@ -12,9 +12,11 @@
 //! (`commands::regen::edit_box`) instead of adding one; the person's own values come back once the box is no longer selected.
 //! Fit joints uses all three of its own kind: [`lead`] puts what it found after the first line, [`extras`] lists the
 //! joints one by one, and [`reopen`] edits a fitted set (`commands::fit_joints::edit_fit_set`). A fourth, [`fresh`], starts
-//! its choices for single joints again when the tool meets another selection.
+//! its choices for single joints again when the tool meets another selection. [`above`] puts lines over the form (which
+//! sheets Nest fills).
 //!
 //! A tool that finds a better plan the longer it looks (Nest) is planned in the background while it is open ([`search`]).
+mod nest;
 pub mod panel;
 mod search;
 use crate::app::{App, Level};
@@ -150,6 +152,14 @@ fn extras(id: ToolId) -> Option<fn(&mut egui::Ui, &mut App)> {
     }
 }
 
+/// A tool's own lines over its form.
+fn above(id: ToolId) -> Option<fn(&mut egui::Ui, &mut App)> {
+    match id {
+        tools::nest::ID => Some(|ui, app| app.nest_above(ui)),
+        _ => None,
+    }
+}
+
 /// A tool's own first line, instead of what is selected: what it found (Fit joints' summary).
 fn lead(id: ToolId) -> Option<fn(&mut App, &egui::Ui) -> Option<String>> {
     match id {
@@ -193,6 +203,7 @@ fn fresh(id: ToolId) -> Option<fn(&mut App)> {
             );
         }),
         tools::fit_joints::ID => Some(|app| app.fit_joints_fresh()),
+        tools::nest::ID => Some(|app| app.nest_fresh()),
         _ => None,
     }
 }
@@ -258,7 +269,9 @@ impl App {
 
     /// What tool `d` reads: the document, the active sheet, and the picked points when it works on them.
     pub fn tool_ctx(&self, d: &ToolDescriptor) -> ToolContext<'_> {
-        let ctx = ToolContext::of(&self.doc).with_sheet(self.active_sheet());
+        let ctx = ToolContext::of(&self.doc)
+            .with_sheet(self.active_sheet())
+            .within_group(self.part_editing());
         match self.tool_points(d) {
             Some(shape) => ctx.with_points(Some(Points {
                 shape,
@@ -325,6 +338,7 @@ impl App {
             return false;
         };
         let ver = self.doc.edit_ver();
+        let sheets = patiocnc_core::sheets::all(self.doc.data()).len();
         let shape = self.tool_points(d);
         let segs = |a: &App| a.edited_curve().map(|(_, c)| c.segs.len());
         let curve = segs(self);
@@ -349,6 +363,10 @@ impl App {
         // a curve that became a polyline has points in place of its nodes, and one that was recognised has others
         if changed && (shape.is_some() || curve != segs(self)) {
             self.canvas.node_sel.clear();
+        }
+        if changed && patiocnc_core::sheets::all(self.doc.data()).len() > sheets {
+            // the new ones are drawn beside the others
+            self.canvas.fit_pending = true;
         }
         if let Some(m) = plan.message() {
             if changed {

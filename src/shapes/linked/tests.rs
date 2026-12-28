@@ -500,6 +500,8 @@ fn nest_does_not_turn_a_tile_fill_or_a_linked_inlay() {
         holes: false,
         angles,
         clear: true,
+        fill: nest::on_sheets::Fill::This,
+        keep_groups: false,
     };
     let turned = nest::Nest::edits(&ctx, &params(vec![0.0, 90.0]));
     assert!(turned.edits.is_empty());

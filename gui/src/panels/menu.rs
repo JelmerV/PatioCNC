@@ -156,6 +156,9 @@ pub fn menu_bar(ui: &mut Ui, app: &mut App, folded: bool) -> f32 {
                     }
                     ui.separator();
                     move_to_sheet(ui, app);
+                    for id in [A::NestSheet, A::LockSheetNesting] {
+                        app.menu_item(ui, id);
+                    }
                     ui.separator();
                     app.menu_item(ui, A::RemoveSheet);
                 });

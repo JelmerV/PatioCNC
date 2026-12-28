@@ -95,8 +95,8 @@ pub struct Scenes {
     pub test_post: bool,
     /// `PATIOCNC_IMPORT_MACHINE=path`: open the Import machine window for that `.patiomachine` file.
     pub import_machine: Option<String>,
-    /// `PATIOCNC_SHOW_NEST`: open the Nesting tool with all shapes selected.
-    pub show_nest: bool,
+    /// `PATIOCNC_SHOW_NEST`: open the Nesting tool with all shapes selected; `=more` adds sheets for what does not fit.
+    pub show_nest: Option<String>,
     /// `PATIOCNC_SHOW_UPDATE`: open the Check for updates window.
     pub show_update: bool,
 
@@ -328,7 +328,7 @@ impl Scenes {
             mach_sel: var("PATIOCNC_MACH_SEL"),
             test_post: flag("PATIOCNC_TEST_POST"),
             import_machine: var("PATIOCNC_IMPORT_MACHINE"),
-            show_nest: flag("PATIOCNC_SHOW_NEST"),
+            show_nest: var("PATIOCNC_SHOW_NEST"),
             show_update: flag("PATIOCNC_SHOW_UPDATE"),
             import2: var("PATIOCNC_IMPORT2"),
             trace_mode: var("PATIOCNC_TRACE_MODE"),
@@ -683,13 +683,16 @@ impl App {
         for (on, id) in [
             (s.show_offset, patiocnc_core::tools::offset::ID),
             (s.show_fitjoints, patiocnc_core::tools::fit_joints::ID),
-            (s.show_nest, patiocnc_core::tools::nest::ID),
+            (s.show_nest.is_some(), patiocnc_core::tools::nest::ID),
         ] {
             if on {
                 a.open_tool_window(ToolWin::Shape(id));
                 a.doc
                     .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
             }
+        }
+        if s.show_nest.as_deref() == Some("more") {
+            a.nest_more();
         }
         if s.deselect {
             a.doc.sel_mut().clear();

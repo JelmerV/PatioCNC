@@ -230,7 +230,13 @@ fn sheet_row(
         ),
     });
     let said = format!("{}\n{detail}", row.name);
-    r.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, active, &said));
+    r.widget_info(|| {
+        let lock = match row.stock.nest_lock {
+            true => format!("\n{}", tr("Locked for nesting")),
+            false => String::new(),
+        };
+        egui::WidgetInfo::selected(egui::Role::Button, true, active, format!("{said}{lock}"))
+    });
     if !ui.is_rect_visible(rect) {
         return r;
     }
@@ -297,6 +303,19 @@ fn sheet_row(
         }
         _ => {}
     }
+    let locked = row.stock.nest_lock;
+    if locked {
+        right -= line * 0.5 + 3.0;
+        let c = at(right, first + line / 2.0);
+        paint_icon(
+            ui.painter(),
+            Icon::Lock,
+            c,
+            weak,
+            crate::theme::icon::INLINE,
+        );
+        right -= line * 0.5;
+    }
     let x = pic.right() + 8.0;
     let name = crate::widgets::elide_text(ui, &row.name, (right - x - 4.0).max(0.0));
     let mut cut = !long || name != row.name;
@@ -322,6 +341,7 @@ fn sheet_row(
     if cut {
         tip.push(said);
     }
+    tip.extend(locked.then(|| tr("Locked for nesting").to_owned()));
     tip.extend(state.filter(|_| found.is_some_and(|f| f.1 > 0) || row.cut));
     match tip.is_empty() {
         true => r,

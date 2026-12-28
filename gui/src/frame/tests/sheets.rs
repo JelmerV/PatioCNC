@@ -523,3 +523,5 @@ fn large_text_stays_in_the_navigator() {
         assert!(at.x > 0. && at.x < crate::LEFT_W * 1.5, "{text} at {at:?}");
     }
 }
+
+mod nesting;

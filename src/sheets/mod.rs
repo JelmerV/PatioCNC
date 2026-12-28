@@ -169,10 +169,17 @@ pub fn index_of(d: &ProjectData, id: ObjectId) -> Option<usize> {
     d.sheets.iter().position(|s| s.id == id).map(|i| i + 1)
 }
 
-/// `s` without its name, which is never part of what is compared or hashed.
+/// The sheets that Nest leaves alone, by id (`ObjectId::NONE`: the first). One sheet alone is never locked.
+pub fn nest_locked(d: &ProjectData) -> Vec<ObjectId> {
+    let locked = |s: &&SheetView| several(d) && s.stock.nest_lock;
+    all(d).iter().filter(locked).map(|s| s.id).collect()
+}
+
+/// `s` without its name and its lock, which change no motion and are never part of what is compared or hashed.
 pub(crate) fn unnamed(s: &Stock) -> Stock {
     Stock {
         name: String::new(),
+        nest_lock: false,
         ..s.clone()
     }
 }

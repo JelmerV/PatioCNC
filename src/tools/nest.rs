@@ -5,7 +5,7 @@
 //! stays where it is, or goes beside the sheets when a nested part takes that place; a note says so. By outlines the tool looks for
 //! a tighter layout for as long as it is let ([`Layouts`]). The tool stays open after Apply, to go again.
 //!
-//! [`over`] nests over several sheets.
+//! [`over`] nests over several sheets, and [`on_sheets`] says which ones.
 use super::{
     Finish, Improve, PlanEdit, Planned, Scope, StopFlag, ToolContext, ToolDescriptor, ToolId,
     ToolNote, Typed, TypedTool, Unavailable,
@@ -24,12 +24,16 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::Ordering;
 use unit::{part_of_unit, Guests};
 
+pub mod on_sheets;
 pub mod over;
 mod unit;
 mod whole;
+use on_sheets::{Fill, OverSheets};
+use over::STAYS;
 use whole::Parts;
 
 pub const ID: ToolId = ToolId("nest");
+const LABEL: &str = n_("Nest shapes");
 
 /// Note ids: nothing to nest, no room inside the margin, nothing fits, some parts left where they were.
 pub const NOTHING: &str = "nest.nothing";
@@ -178,6 +182,8 @@ const FIELDS: &[FieldSpec] = &[
             is: false,
         },
     },
+    on_sheets::SHEETS_FIELD,
+    on_sheets::KEEP_FIELD,
 ];
 
 pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
@@ -214,6 +220,10 @@ pub struct Params {
     pub angles: Vec<f64>,
     /// Keep the gap from the shapes that are not nested.
     pub clear: bool,
+    /// The sheets to fill.
+    pub fill: Fill,
+    /// Over several sheets: nest every group as one part.
+    pub keep_groups: bool,
 }
 
 pub struct Nest;
@@ -253,6 +263,11 @@ impl TypedTool for Nest {
             holes: outlines && flag(HOLES)?,
             angles,
             clear: flag(CLEAR)?,
+            fill: Fill::of(
+                v.choice(on_sheets::SHEETS)
+                    .ok_or_else(|| missing(on_sheets::SHEETS))?,
+            ),
+            keep_groups: flag(on_sheets::KEEP_GROUPS)?,
         })
     }
 
@@ -274,18 +289,31 @@ impl TypedTool for Nest {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        match no_turning(ctx, p) {
-            Some(why) => why,
-            None => {
-                let (d, on) = (ctx.data, ctx.board());
-                let parts = whole::parts(d, ctx.selection, |_| on.stock.t, &StopFlag::default());
-                edits(d, &on, &parts.unwrap_or_default(), p)
-            }
+        if let Some(why) = refused(ctx, p) {
+            return why;
         }
+        if let Some(over) = on_sheets::over(ctx, p) {
+            let mut all = OverSheets::new(ctx, p, over, &StopFlag::default());
+            all.round();
+            return all.planned();
+        }
+        let (d, on) = (ctx.data, ctx.board());
+        edits(
+            d,
+            &on,
+            &parts_on(d, ctx.selection, &on, &StopFlag::default()).unwrap_or_default(),
+            p,
+        )
     }
 
     fn search(ctx: &ToolContext, p: &Params, stop: &StopFlag) -> Option<Box<dyn Improve>> {
-        if !p.outlines || no_turning(ctx, p).is_some() {
+        if refused(ctx, p).is_some() {
+            return None;
+        }
+        if let Some(over) = on_sheets::over(ctx, p) {
+            return Some(Box::new(OverSheets::new(ctx, p, over, stop)));
+        }
+        if !p.outlines {
             return None;
         }
         Some(Box::new(Layouts {
@@ -298,6 +326,22 @@ impl TypedTool for Nest {
             step: Step::Start,
         }))
     }
+}
+
+/// Why nothing is nested, whatever fits.
+fn refused(ctx: &ToolContext, p: &Params) -> Option<Planned> {
+    no_turning(ctx, p).or_else(|| on_sheets::locked(ctx, p))
+}
+
+/// The parts of `sel` to put on sheet `on`: what lies on a locked sheet is not among them. `None` once `stop` is set.
+fn parts_on(d: &ProjectData, sel: &Selection, on: &SheetView, stop: &StopFlag) -> Option<Parts> {
+    let mut parts = whole::parts(d, sel, |_| on.stock.t, stop)?;
+    parts.stays = on_sheets::leave_locked(d, &mut parts.units, &sheets::nest_locked(d));
+    let units = &parts.units;
+    parts
+        .shared
+        .retain(|id| units.iter().any(|u| u.contains(id)));
+    Some(parts)
 }
 
 /// A tile fill or a linked inlay plug is made again from its turned sources without turning itself.
@@ -429,6 +473,8 @@ struct Room {
     drawn: Vec<Vec<LoopData>>,
     /// How many shapes are worked into several units ([`SHARED`]).
     shared: usize,
+    /// Something of the selection stays where it is ([`STAYS`]).
+    stays: bool,
     /// The units as the outline nester sees them (none for rows of boxes).
     parts: Vec<nest::Part>,
     /// Whether a hole is cut out but not used ([`HOLES_NOT_USED`]).
@@ -477,9 +523,13 @@ fn room(
     stop: &StopFlag,
 ) -> Result<Room, ToolNote> {
     let units = &parts.units;
-    let shared = parts.shared.len();
+    let (shared, stays) = (parts.shared.len(), parts.stays);
     let Some(boxes) = boxes(d, units) else {
-        return Err(nothing());
+        return Err(if stays {
+            on_sheets::stays_note()
+        } else {
+            nothing()
+        });
     };
     let Some(sheet) = inside_margin(on, p) else {
         return Err(ToolNote::warning(
@@ -508,6 +558,7 @@ fn room(
         refused,
         drawn,
         shared,
+        stays,
         boxes,
         sheet,
     })
@@ -615,8 +666,7 @@ impl Improve for Layouts {
         if matches!(self.step, Step::Start) {
             let (d, p) = (&self.data, &self.params);
             let sheet = sheets::or_first(d, self.sheet);
-            let Some(parts) = whole::parts(d, &self.selection, |_| sheet.stock.t, &self.stop)
-            else {
+            let Some(parts) = parts_on(d, &self.selection, &sheet, &self.stop) else {
                 return true;
             };
             let room = room(d, &sheet, &parts, p, &self.stop);
@@ -764,6 +814,7 @@ fn placed(
         notes.push(ToolNote::warning(COPIES, copies_note()));
     }
     notes.extend(holes_note);
+    notes.extend(room.stays.then(on_sheets::stays_note));
     notes.extend(shared_note(room.shared));
     notes.extend(border_note(d, left_out.iter().map(|k| &room.drawn[*k])));
     if !left_out.is_empty() {
@@ -792,7 +843,7 @@ fn placed(
     }
     let edits = moves.into_iter().map(PlanEdit::Place).collect();
     Planned {
-        label: Some(n_("Nest shapes")),
+        label: Some(LABEL),
         ..Planned::keep(edits, notes)
     }
 }

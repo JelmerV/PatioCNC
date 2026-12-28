@@ -317,6 +317,7 @@ pub fn blank_project() -> ProjectFile {
                 zm: crate::modes::ZZero::Height.wire().into(),
                 zh: 0.0,
                 name: String::new(),
+                nest_lock: false,
             },
             job: Job {
                 safe: 5.0,

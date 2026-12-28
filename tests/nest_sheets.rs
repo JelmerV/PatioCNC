@@ -2,7 +2,7 @@
 //! made from random numbers and on small ones made for one rule.
 use crate::nest_real_parts::{distance, inside};
 use crate::sheet_tools::plan as tool_plan;
-use patiocnc_core::commands::tools::{commit, nest_over, CommitError};
+use patiocnc_core::commands::tools::{commit, CommitError};
 use patiocnc_core::commands::{groups, parts as part_cmd, sheets as sheet_cmd};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
@@ -10,9 +10,11 @@ use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{Clamp, GridArray, LoopData, Operation, ProjectData, Sheet, Stock};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
+use patiocnc_core::settings::{FieldValue, Values};
+use patiocnc_core::tools::nest::on_sheets::{self, Fill};
 use patiocnc_core::tools::nest::over::{plan, Nested, Over, GROUPS_WHOLE, STAYS};
-use patiocnc_core::tools::nest::{turns, Params, LEFT_OUT, NEST, NONE_FITS, PUT_ASIDE};
-use patiocnc_core::tools::StopFlag;
+use patiocnc_core::tools::nest::{self, turns, Params, LEFT_OUT, NEST, NONE_FITS, PUT_ASIDE};
+use patiocnc_core::tools::{AfterSelect, PlanEdit, StopFlag, ToolContext, ToolPlan};
 use patiocnc_core::{parts, shapes, sheets};
 use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
@@ -29,6 +31,8 @@ pub(crate) fn params() -> Params {
         holes: true,
         angles: turns(90.0),
         clear: true,
+        fill: Fill::More,
+        keep_groups: false,
     }
 }
 
@@ -121,6 +125,20 @@ pub(crate) fn all(d: &ProjectData) -> Over {
     }
 }
 
+/// `made` as the tool's plan for `doc` as it is now.
+fn as_plan(doc: &Document, made: &Nested) -> ToolPlan {
+    ToolPlan {
+        key: ToolContext::of(doc).key(nest::ID, &Values::defaults(nest::DESCRIPTOR.fields)),
+        label: "Nest shapes",
+        edits: vec![PlanEdit::Nest(Box::new(made.clone()))],
+        notes: made.notes.clone(),
+        select: AfterSelect::Keep,
+        to_polyline: vec![],
+        kept_native: vec![],
+        lifted: None,
+    }
+}
+
 /// Nests `sel` and gives the plan and the project after it. One step, that undoes to what was there.
 pub(crate) fn nested(
     d: &ProjectData,
@@ -131,8 +149,8 @@ pub(crate) fn nested(
     let mut doc = document(d.clone());
     let before = doc.data().clone();
     let made = plan(doc.data(), sel, p, over, &StopFlag::default()).unwrap();
-    let at = doc.edit_ver();
-    nest_over(&mut doc, &made, at).unwrap();
+    let step = as_plan(&doc, &made);
+    commit(&mut doc, &step).unwrap();
     let after = doc.data().clone();
     assert_eq!(
         doc.history().undo_len(),
@@ -741,7 +759,8 @@ fn nesting_on_one_sheet_leaves_the_other_sheets_free() {
         }
         let mut doc = document(d.clone());
         doc.set_selection(everything(&d));
-        let made = tool_plan(&doc, &NEST, &[], on);
+        let this = [(on_sheets::SHEETS, FieldValue::Choice(on_sheets::THIS))];
+        let made = tool_plan(&doc, &NEST, &this, on);
         assert_eq!(made.note_ids(), [PUT_ASIDE]);
         commit(&mut doc, &made).unwrap();
         let now = placed(doc.data());
@@ -766,12 +785,9 @@ fn a_locked_shape_or_an_old_plan_changes_nothing() {
         &StopFlag::default(),
     )
     .unwrap();
-    let at = doc.edit_ver();
+    let step = as_plan(&doc, &made);
     sheet_cmd::add(&mut doc, FIRST).unwrap();
-    assert_eq!(
-        nest_over(&mut doc, &made, at).unwrap_err(),
-        CommitError::Stale
-    );
+    assert_eq!(commit(&mut doc, &step).unwrap_err(), CommitError::Stale);
     d.loops[0].lock = true;
     let made = plan(
         &d,

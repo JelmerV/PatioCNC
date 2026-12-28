@@ -20,6 +20,10 @@ pub struct Ghost {
     pub hide: BTreeSet<usize>,
     /// The same for shapes of placed groups, by id.
     pub hide_placed: BTreeSet<ObjectId>,
+    /// The sheets it would add, mm.
+    pub sheets: Vec<[f64; 4]>,
+    /// They were not looked for on the screen yet: the view zooms out when they are not all in it.
+    pub sheets_unseen: bool,
     /// What the tool says about the result (shapes too small, nothing to do...).
     pub note: Option<String>,
 }
@@ -113,6 +117,11 @@ impl App {
             self.canvas.ghost.clear_if(owner);
             return;
         };
+        let had: BTreeSet<ObjectId> = self.doc.data().sheets.iter().map(|s| s.id).collect();
+        let sheets: Vec<[f64; 4]> = (patiocnc_core::sheets::all(&after).iter().skip(1))
+            .filter(|s| !had.contains(&s.id))
+            .map(|s| s.rect())
+            .collect();
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let before_exp = patiocnc_core::expand::for_cutting(self.doc.data());
         let after_exp = patiocnc_core::expand::cutting(&after);
@@ -153,6 +162,9 @@ impl App {
             loops,
             hide,
             hide_placed,
+            // a better plan with as many leaves the view as it is
+            sheets_unseen: sheets.len() > self.canvas.ghost.sheets.len(),
+            sheets,
             note: msg,
         };
     }

@@ -695,6 +695,11 @@ fn sheet_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
     if before.stock.name != after.stock.name || kept().any(|(b, a)| b.stock.name != a.stock.name) {
         say(tr("Sheet renamed").to_string());
     }
+    if before.stock.nest_lock != after.stock.nest_lock
+        || kept().any(|(b, a)| b.stock.nest_lock != a.stock.nest_lock)
+    {
+        say(tr("Sheet locked or unlocked for nesting").to_string());
+    }
     let changed = |b: &crate::model::Sheet, a: &crate::model::Sheet| {
         crate::sheets::unnamed(&b.stock) != crate::sheets::unnamed(&a.stock) || b.clamps != a.clamps
     };

@@ -56,7 +56,11 @@ pub(super) fn labels(ui: &Ui, app: &App, view: &View, area: Rect) -> Arc<Vec<Lab
             }
         };
         let mut rect = Rect::from_min_size(top, egui::vec2(name.size().x, high));
-        let detail = lay(crate::panels::board(ui, s.stock), TextStyle::Small);
+        let mut about = crate::panels::board(ui, s.stock);
+        if s.stock.nest_lock {
+            about = format!("{about} · {}", tr("locked for nesting"));
+        }
+        let detail = lay(about, TextStyle::Small);
         let at = rect.right_bottom() + egui::vec2(high * 0.7, -detail.size().y - 1.0);
         let detail = (at.x + detail.size().x <= right.x).then_some((at, detail));
         if let Some((at, g)) = &detail {
@@ -77,6 +81,10 @@ pub(crate) fn menu_items(ui: &mut Ui, app: &mut App) {
     use ActionId as A;
     let mut done = false;
     for id in [A::RenameSheet, A::DuplicateSheet, A::ZoomToSheet] {
+        done |= app.menu_item(ui, id);
+    }
+    ui.separator();
+    for id in [A::NestSheet, A::LockSheetNesting] {
         done |= app.menu_item(ui, id);
     }
     ui.separator();

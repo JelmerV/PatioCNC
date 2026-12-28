@@ -222,10 +222,11 @@ pub(crate) fn set_central_rect(ctx: &egui::Context, rect: Rect) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("central_rect"), rect));
 }
 
-/// What *Fit to stock* frames: every sheet, and the machine's work area on the active one when it is shown.
+/// What *Fit to stock* frames: every sheet, those a tool would add, and the machine's work area on the active one when it is shown.
 fn fit_box(app: &App) -> [f64; 4] {
     let d = app.doc.data();
     let mut all = app.sheet_rects();
+    all.extend(&app.canvas.ghost.sheets);
     if let Some(m) = (d.machine.as_ref()).filter(|_| app.canvas.overlays.machine_area) {
         let on = app.sheet();
         all.push([on.x, on.y, on.x + m.x, on.y + m.y]);
@@ -323,6 +324,16 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     } else {
         None
     };
+    if std::mem::take(&mut app.canvas.ghost.sheets_unseen) {
+        let view = View {
+            origin: rect.min,
+            offset: app.canvas.offset,
+            scale: app.canvas.scale,
+        };
+        let at = |x: f64, y: f64| view.w2s([x, y]);
+        let seen = |b: &[f64; 4]| rect.contains(at(b[0], b[1])) && rect.contains(at(b[2], b[3]));
+        app.canvas.fit_pending |= !app.canvas.ghost.sheets.iter().all(seen);
+    }
     // The footer can grow after its first layout pass, especially at large text sizes.
     // Follow the available area while fitted. Manual and restored views own their transform.
     if app.canvas.fit_pending

@@ -66,6 +66,8 @@ pub enum ActionId {
     RenameSheet,
     ZoomToSheet,
     MoveToNextSheet,
+    NestSheet,
+    LockSheetNesting,
     RemoveSheet,
     // Draw
     ToolSelect,
@@ -390,6 +392,8 @@ pub static ACTIONS: &[Action] = &[
     act!(RenameSheet, n_("Rename sheet…"), Edit, Any, keys: [], palette: Some("board stock plate name"), why: App::several_why, run: |a, ctx| a.rename_sheet(ctx)),
     act!(ZoomToSheet, n_("Zoom to sheet"), Edit, Design, keys: [], palette: Some("board stock plate view fit"), why: App::several_why, run: |a, _| a.zoom_to_sheet(a.active_sheet())),
     act!(MoveToNextSheet, n_("Move to next sheet"), Edit, Any, keys: [], palette: Some("board stock plate other selection"), why: App::to_sheet_why, run: |a, _| a.move_to_next_sheet()),
+    act!(NestSheet, n_("Nest this sheet…"), Edit, Design, keys: [], palette: Some("board stock plate pack layout"), why: App::nest_sheet_why, run: |a, _| a.nest_sheet()),
+    act!(LockSheetNesting, n_("Lock for nesting"), Edit, Any, keys: [], palette: Some("board stock plate sheet keep"), why: |a| a.several_why().or_else(|| a.sheets_why()), run: |a, _| a.lock_sheet_nesting(), tip: n_("Nest puts nothing on this sheet and leaves what lies on it where it is"), checked: |a| a.sheet().stock.nest_lock && a.several_why().is_none()),
     act!(RemoveSheet, n_("Remove sheet"), Edit, Any, keys: [], palette: Some("board stock plate delete"), why: |a| a.several_why().or_else(|| a.sheets_why()), run: |a, _| a.remove_sheet()),
     // Draw
     act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),

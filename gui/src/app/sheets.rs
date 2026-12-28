@@ -124,12 +124,12 @@ impl App {
     }
 
     /// Why the sheets of the project cannot be changed now.
-    pub(super) fn sheets_why(&self) -> Option<String> {
+    pub(crate) fn sheets_why(&self) -> Option<String> {
         (self.canvas.part_edit.is_some()).then(|| tr("Finish editing the group first").into())
     }
 
     /// Why nothing can be done with one of several sheets.
-    pub(super) fn several_why(&self) -> Option<String> {
+    pub(crate) fn several_why(&self) -> Option<String> {
         (!sheets::several(self.doc.data())).then(|| tr("The project has one sheet").into())
     }
 
@@ -209,6 +209,13 @@ impl App {
             self.say(Level::Warning, say.join(" "));
             self.ui.undo_offer = Some(self.doc.edit_ver());
         }
+    }
+
+    /// Nest leaves the active sheet alone, or not any more.
+    pub fn lock_sheet_nesting(&mut self) {
+        let (on, lock) = (self.active_sheet(), !self.sheet().stock.nest_lock);
+        let r = commands::set_nest_lock(&mut self.doc, on, lock);
+        self.sheet_command(r);
     }
 
     pub fn remove_sheet(&mut self) {

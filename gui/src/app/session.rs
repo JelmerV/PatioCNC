@@ -151,6 +151,8 @@ impl App {
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
         self.ui.win.compare = false;
+        // (the export window can be open: its ticks are of the sheets of the other project)
+        self.ui.export_ticks = Default::default();
         self.ui.check_sel = None;
         self.libs.keep_project_tools = false;
         self.libs.keep_project_machine = false;

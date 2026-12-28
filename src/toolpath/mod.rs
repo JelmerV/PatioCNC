@@ -173,11 +173,14 @@ impl Output {
 
     /// Writes the program to exactly `path`, atomically, streamed through a buffer ([`Output::stream_program`]).
     pub fn save_program(&self, path: &std::path::Path) -> std::io::Result<()> {
-        crate::persist::write_atomic_with(path, |f| {
-            let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
-            self.stream_program(&mut w)?;
-            std::io::Write::flush(&mut w)
-        })
+        crate::persist::write_atomic_with(path, |f| self.write_to(f))
+    }
+
+    /// Writes the program into `file`, streamed through a buffer.
+    pub fn write_to(&self, file: &mut std::fs::File) -> std::io::Result<()> {
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+        self.stream_program(&mut w)?;
+        std::io::Write::flush(&mut w)
     }
 
     /// Where the estimated time goes, per operation (the index in the project's list): cutting moves, and moves between cuts.

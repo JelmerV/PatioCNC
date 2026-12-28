@@ -5,6 +5,8 @@ use eframe::egui;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::split::{self, Split};
 
+pub mod ticks;
+
 /// The ways to split the program, each with its name and what it means.
 pub const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::One, n_("One file"), n_("The whole program, as it is shown in the G-code tab.")),
@@ -26,7 +28,7 @@ pub fn post_info(
         split,
         stale,
         app.doc.edit_ver(),
-        &app.ui.export_skip,
+        &app.ui.export_ticks,
         patiocnc_core::i18n::language(),
     ));
     if let Some(v) =
@@ -37,7 +39,7 @@ pub fn post_info(
     let mut outs = Vec::new();
     if !stale {
         let parts = app.tp.state.first.iter().chain(&app.tp.state.others);
-        let parts = parts.filter(|p| !app.ui.export_skip.contains(&p.id));
+        let parts = parts.filter(|p| !app.ui.export_ticks.skips(app.doc.data(), p.id));
         outs.extend(parts.map(|p| &*p.output));
     }
     let v = patiocnc_core::post::describe::export_info(app.doc.data(), &outs, split);
@@ -283,17 +285,15 @@ fn time_of(t: Option<f64>) -> egui::RichText {
 fn files_section(
     ui: &mut egui::Ui,
     d: &patiocnc_core::ProjectData,
-    skip: &mut std::collections::BTreeSet<patiocnc_core::ids::ObjectId>,
+    ticks: &mut ticks::Ticks,
     files: &[File],
 ) {
     let several = patiocnc_core::sheets::several(d);
     let sheets: Vec<_> = (patiocnc_core::sheets::all(d).iter().enumerate())
         .map(|(k, s)| (s.id, patiocnc_core::sheets::numbered(d, k)))
         .collect();
-    let ticked = |f: &&File, skip: &std::collections::BTreeSet<_>| {
-        !several || sheets.get(f.sheet).is_none_or(|s| !skip.contains(&s.0))
-    };
-    let written: Vec<&File> = files.iter().filter(|f| ticked(f, skip)).collect();
+    let skipped = |f: &File| (sheets.get(f.sheet)).is_some_and(|s| ticks.skips(d, s.0));
+    let written: Vec<&File> = files.iter().filter(|f| !skipped(f)).collect();
     let title = match written.len() {
         1 => tr("File").to_owned(),
         n => tr_f("{n} files", &[("n", &n)]),
@@ -302,6 +302,11 @@ fn files_section(
     let lines = written.len();
     ui.label(egui::RichText::new(title).strong());
     ui.add_space(4.0);
+    if several && ticks.again() {
+        let say = tr("The sheets changed, so all of them are ticked again.");
+        crate::msg::line(ui, crate::app::Level::Warning, say);
+        ui.add_space(4.0);
+    }
     let wide = ui.available_width() - 130.0 * crate::theme::text_scale(ui.ctx());
     egui::Grid::new("export_files")
         .num_columns(2)
@@ -324,15 +329,12 @@ fn files_section(
                     ui.end_row();
                     continue;
                 }
-                let mut on = !skip.contains(id);
+                let mut on = !ticks.skips(d, *id);
                 let tick = crate::theme::components::input_scope(ui, |ui| {
                     ui.checkbox(&mut on, text).on_hover_text(name)
                 });
                 if tick.changed() {
-                    match on {
-                        true => skip.remove(id),
-                        false => skip.insert(*id),
-                    };
+                    ticks.set(d, *id, on);
                 }
                 if !on {
                     ui.weak(tr("not exported"));
@@ -359,6 +361,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.ui.win.export || app.ui.win.export_warn {
         return;
     }
+    app.ui.export_ticks.renew(app.doc.data());
     let question = app.export_question();
     let name = app.file_stem("output");
     let (mut close, mut go) = (false, false);
@@ -407,7 +410,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             }
             let mode = if can_split { app.ui.export_split } else { Split::One };
             let files = file_list(&app.doc, &mut app.tp, mode, &name);
-            files_section(ui, app.doc.data(), &mut app.ui.export_skip, &files);
+            files_section(ui, app.doc.data(), &mut app.ui.export_ticks, &files);
             if split {
                 ui.add_space(6.0);
                 ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));

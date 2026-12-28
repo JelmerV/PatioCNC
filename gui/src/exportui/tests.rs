@@ -458,7 +458,8 @@ fn a_split_export_reports_progress_and_cancel_writes_nothing() {
         },
     );
     assert!(!cancel.is_cancelled());
-    assert!(partial.join(&done.names[0]).is_file());
+    // the first file, which was ready, is not left without the second
+    assert!(!partial.join(&done.names[0]).exists());
     assert!(matches!(
         result,
         Err(patiocnc_core::toolpath::GenError::Failed(_))
@@ -799,7 +800,7 @@ fn what_the_whole_job_runs_into_does_not_stop_a_split() {
 }
 
 /// The project of the test three times on sheets of its own (the second is named), and a sheet that nothing is cut from.
-fn sheets() -> App {
+pub(super) fn sheets() -> App {
     use patiocnc_core::{commands::sheets as cmd, ids::ObjectId};
     let mut a = app("hardware_m0_aircut.project.json");
     let second = cmd::duplicate(&mut a.doc, ObjectId::NONE).unwrap().value.id;
@@ -813,8 +814,40 @@ fn sheets() -> App {
     a
 }
 
+/// All sheets but these have their tick.
+fn untick(a: &mut App, sheets: impl IntoIterator<Item = patiocnc_core::ids::ObjectId>) {
+    a.ui.export_ticks = Default::default();
+    for id in sheets {
+        a.ui.export_ticks.set(a.doc.data(), id, false);
+    }
+}
+
+/// An export that cannot write one of its files leaves the folder as it was, and says which file.
+#[test]
+fn an_export_that_fails_half_way_changes_no_file() {
+    let mut a = sheets();
+    let dir = std::env::temp_dir().join(format!("patio-half-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("job-sheet-2-copy.nc")).unwrap();
+    std::fs::write(dir.join("job-sheet-1.nc"), "old").unwrap();
+    a.export_to(dir.join("job.nc"));
+    while a.poll_export() {
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
+    let said = a.ui.error.clone().expect("a message");
+    assert!(
+        said.contains("job-sheet-2-copy.nc") && said.contains("No file was written or changed"),
+        "{said}"
+    );
+    let old = std::fs::read_to_string(dir.join("job-sheet-1.nc")).unwrap();
+    assert_eq!(
+        (old.as_str(), std::fs::read_dir(&dir).unwrap().count()),
+        ("old", 2)
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// What an export to an empty folder writes, by name.
-fn written(a: &mut App, dir: &str) -> std::collections::BTreeMap<String, String> {
+pub(super) fn written(a: &mut App, dir: &str) -> std::collections::BTreeMap<String, String> {
     let dir = std::env::temp_dir().join(format!("patio-{dir}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
@@ -844,14 +877,14 @@ fn only_the_ticked_sheets_are_written() {
     let names = |a: &App, k: usize| patiocnc_core::sheets::numbered(a.doc.data(), k);
     for mode in [Split::One, Split::PerTool, Split::PerOperation] {
         a.ui.export_split = mode;
-        a.ui.export_skip.clear();
+        a.ui.export_ticks = Default::default();
         let all = written(&mut a, "ticked-all");
         let listed = file_list(&a.doc, &mut a.tp, mode, "job");
         assert_eq!(all.len(), listed.len(), "{mode:?}");
         let said = a.ui.error.clone().unwrap_or_default();
         assert!(!said.contains("Not exported"), "{said}");
         for skip in [vec![0], vec![1], vec![0, 2], vec![1, 2]] {
-            a.ui.export_skip = skip.iter().map(|k| ids[*k]).collect();
+            untick(&mut a, skip.iter().map(|k| ids[*k]));
             let some = written(&mut a, "ticked-some");
             let want: std::collections::BTreeMap<_, _> = (listed.iter())
                 .filter(|f| !skip.contains(&f.sheet))
@@ -879,10 +912,9 @@ fn an_export_of_no_sheet_says_to_tick_one() {
     };
     open(&mut a);
     assert!(!a.none_ticked() && a.capture_export_snapshot().is_some());
-    let ids = [&a.tp.state.first.as_ref().unwrap().id]
-        .into_iter()
-        .chain(a.tp.state.others.iter().map(|p| &p.id));
-    a.ui.export_skip = ids.copied().collect();
+    let parts = a.tp.state.first.iter().chain(&a.tp.state.others);
+    let ids: Vec<_> = parts.map(|p| p.id).collect();
+    untick(&mut a, ids);
     assert!(a.none_ticked() && a.capture_export_snapshot().is_none());
     a.ui.export_ack = Some(a.checks_key());
     a.export_from_window();
@@ -891,11 +923,11 @@ fn an_export_of_no_sheet_says_to_tick_one() {
     assert!(a.ui.dlg.is_none() && a.tp.export.export_snap.is_none());
     a.ui.win.export = false;
     open(&mut a);
-    assert!(a.ui.export_skip.is_empty());
+    assert!(!a.none_ticked() && a.capture_export_snapshot().unwrap().left_out.is_empty());
 }
 
 /// The texts of the export window, drawn a few times.
-fn drawn(a: &mut App) -> Vec<String> {
+pub(super) fn drawn(a: &mut App) -> Vec<String> {
     fn walk(s: &egui::Shape, out: &mut Vec<String>) {
         match s {
             egui::Shape::Text(t) => out.push(t.galley.text().to_owned()),
@@ -937,7 +969,8 @@ fn the_window_lists_the_files_under_their_sheets() {
     assert!(files.iter().all(|f| has(&said, &f.name)), "{said:?}");
     let time = |f: &[File]| fmt_time(f.iter().map(|f| f.time.unwrap()).sum());
     assert!(has(&said, &time(&files)), "{said:?}");
-    a.ui.export_skip = [a.tp.state.others[0].id].into_iter().collect();
+    let second = a.tp.state.others[0].id;
+    untick(&mut a, [second]);
     let said = drawn(&mut a);
     assert!(has(&said, "2 files") && has(&said, tr("not exported")));
     assert!(!has(&said, &files[1].name), "{said:?}");

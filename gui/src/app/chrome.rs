@@ -180,8 +180,8 @@ pub struct Chrome {
     /// How the exported program is split, and the program with its warnings that the person already said "Export anyway" to (a hash, see
     /// `checks_key`). These belong to the export window but outlive it, so they stay here.
     pub export_split: patiocnc_core::split::Split,
-    /// The sheets that are not ticked in the export window. All are when it opens.
-    pub export_skip: std::collections::BTreeSet<patiocnc_core::ids::ObjectId>,
+    /// Which sheets are not ticked in the export window. All are when it opens.
+    pub export_ticks: crate::exportui::ticks::Ticks,
     pub export_ack: Option<u64>,
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
@@ -272,7 +272,7 @@ impl Chrome {
             want_quit: false,
             win: Default::default(),
             export_split: Default::default(),
-            export_skip: Default::default(),
+            export_ticks: Default::default(),
             export_ack: None,
             check_sel: None,
             delete_ask: None,

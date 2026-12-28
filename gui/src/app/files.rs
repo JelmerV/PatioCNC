@@ -619,8 +619,8 @@ impl App {
 
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
         let mut snap = self.capture_output_snapshot()?;
-        let skip = &self.ui.export_skip;
-        let skipped = snap.parts.extract_if(.., |p| skip.contains(&p.id));
+        let (ticks, d) = (&self.ui.export_ticks, self.doc.data());
+        let skipped = snap.parts.extract_if(.., |p| ticks.skips(d, p.id));
         snap.left_out = skipped
             .map(|p| patiocnc_core::sheets::numbered(&snap.data, p.index))
             .collect();
@@ -788,13 +788,14 @@ impl App {
         if !progress.begin_writing(cancel, out.len()) {
             return Err(GenError::Cancelled);
         }
-        // once writing starts every file is written, so a cancelled export never leaves half a set of files behind
+        // all files or none: never half a set, or new files beside old ones
         let t = std::time::Instant::now();
-        for (i, (p, o)) in out.iter().enumerate() {
+        patiocnc_core::persist::set::write_all(&out, |i, o, file| {
             progress.update(i, out.len());
             wake();
-            o.save_program(p).map_err(|e| e.to_string())?;
-        }
+            o.write_to(file)
+        })
+        .map_err(|e| e.note())?;
         let bytes = out
             .iter()
             .map(|(p, _)| std::fs::metadata(p).map_or(0, |m| m.len()))
@@ -914,7 +915,7 @@ impl App {
             return;
         }
         if !self.ui.win.export {
-            self.ui.export_skip.clear();
+            self.ui.export_ticks = Default::default();
         }
         self.ui.win.export = true;
         if !self.can_split() {
@@ -925,6 +926,10 @@ impl App {
     /// *Export…* in the export window: the program on hand is written once a file is chosen, and never without the question when one
     /// is due.
     pub fn export_from_window(&mut self) {
+        // ticks that went with a change of the sheets are shown before anything is written
+        if self.ui.export_ticks.renew(self.doc.data()) {
+            return;
+        }
         match self.export_question() {
             Question::Wait(_) => {}
             Question::Ask => self.ui.win.export_warn = true,
@@ -947,7 +952,8 @@ impl App {
     pub fn none_ticked(&self) -> bool {
         let st = &self.tp.state;
         let mut parts = st.first.iter().chain(&st.others);
-        st.first.is_some() && parts.all(|p| self.ui.export_skip.contains(&p.id))
+        let (ticks, d) = (&self.ui.export_ticks, self.doc.data());
+        st.first.is_some() && parts.all(|p| ticks.skips(d, p.id))
     }
 
     /// The question was answered with "Export anyway": to the export window, or on to the file where that window asked.

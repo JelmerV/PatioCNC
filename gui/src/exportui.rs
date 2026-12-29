@@ -14,6 +14,14 @@ pub const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::PerOperation, n_("One file per operation"), n_("Run each operation on its own, check the result, then start the next.")),
 ];
 
+/// What way `split` of [`OPTIONS`] means for project `d`: with several sheets each has a program of its own.
+pub fn about(d: &patiocnc_core::model::ProjectData, split: Split) -> &'static str {
+    if split == Split::One && patiocnc_core::sheets::several(d) {
+        return tr("The whole program of each sheet, in a file of its own.");
+    }
+    (OPTIONS.iter().find(|o| o.0 == split)).map_or("", |o| tr(o.2))
+}
+
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output, project and split.
 pub fn post_info(
@@ -403,9 +411,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             if can_split {
                 ui.label(egui::RichText::new(tr("Split into")).strong());
                 ui.add_space(4.0);
-                for (mode, label, sub) in OPTIONS {
+                for (mode, label, _) in OPTIONS {
+                    let sub = about(app.doc.data(), mode);
                     crate::theme::components::input_scope(ui, |ui| ui.radio_value(&mut app.ui.export_split, mode, tr(label)));
-                    ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
+                    ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(sub).color(ui.visuals().weak_text_color()).small())); });
                     ui.add_space(3.0);
                 }
                 ui.add_space(10.0);

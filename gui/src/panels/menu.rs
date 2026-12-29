@@ -362,7 +362,7 @@ fn move_to_sheet(ui: &mut Ui, app: &mut App) {
             .max_height(320.0)
             .show(ui, |ui| {
                 for (k, s) in sheets::all(d).iter().enumerate() {
-                    if on != [s.id] && ui.button(sheets::listed(d, k)).clicked() {
+                    if on.first() != Some(&s.id) && ui.button(sheets::listed(d, k)).clicked() {
                         to = Some(s.id);
                         ui.close();
                     }

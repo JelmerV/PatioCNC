@@ -64,6 +64,8 @@ pub enum SheetError {
     NoRoom,
     /// A second sheet cannot lie under all that is beside the first ([`room_here`]).
     NoPlace,
+    /// Another sheet than the one that was changed would be cut differently ([`effects::Cuts`]).
+    Disturbs,
 }
 
 impl SheetError {
@@ -80,6 +82,7 @@ impl SheetError {
             Self::Last => n_("The only sheet of a project cannot be removed."),
             Self::NoRoom => n_("There is no room for the plug on this sheet."),
             Self::NoPlace => n_("No sheet fits under the parts beside this one."),
+            Self::Disturbs => n_("Another sheet would be cut differently, so nothing was changed. Move what lies beside the sheets out of the way, and ungroup, unlink or flatten what has parts on several sheets."),
         })
     }
 }
@@ -329,13 +332,31 @@ pub fn holding(d: &ProjectData, sel: &Selection) -> Vec<ObjectId> {
     }
     let (sheets, places) = (all(d), Places::new(d));
     let mut on: Vec<(usize, ObjectId)> = sheets.iter().map(|s| (0, s.id)).collect();
-    let shapes = (d.loops.iter().filter(|l| sel.contains(&l.id)))
-        .filter_map(|l| Some((places.of(crate::shapes::bbox(l)?)?, 1)));
-    let groups =
-        (d.instances.iter().filter(|i| sel.contains(&i.id))).flat_map(|i| divided::shapes_on(d, i));
-    for (k, n) in shapes.chain(groups) {
-        if let Some(on) = on.get_mut(k) {
-            on.0 += n;
+    let mut count = |l: &crate::model::LoopData| {
+        let k = crate::shapes::bbox(l).and_then(|b| places.of(b));
+        if let Some(on) = k.and_then(|k| on.get_mut(k)) {
+            on.0 += 1;
+        }
+    };
+    let mut left = sel.len();
+    for l in d.loops.iter().filter(|l| sel.contains(&l.id)) {
+        left -= 1;
+        count(l);
+    }
+    left -= (d.instances.iter()).filter(|i| sel.contains(&i.id)).count();
+    // in Operations a shape of a group is selected itself, wherever its group is placed
+    let inside = left > 0;
+    let picked = |i: &&crate::model::PartInstance| inside || sel.contains(&i.id);
+    if d.instances.iter().any(|i| picked(&i)) {
+        let defs = crate::nesting::Defs::new(d);
+        for i in d.instances.iter().filter(picked) {
+            let whole = sel.contains(&i.id);
+            for level in defs.levels(i) {
+                let own = level.part.loops.iter();
+                for l in own.filter(|l| whole || sel.contains(&l.id)) {
+                    count(&crate::parts::shape_world(&level.place, l));
+                }
+            }
         }
     }
     on.retain(|n| n.0 > 0);

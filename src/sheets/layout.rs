@@ -3,10 +3,10 @@
 //! What moves with a sheet are [`Parcels`]: the drawn things that lie on it, each with what must stay with it (the originals of one live
 //! array, the letters of a text, a linked offset and its source). Everything moves by whole millimetres, so what is cut does not change.
 //! The copies of a live array follow their originals: when those are on another sheet, the copies stay behind (`Effects` says so).
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-use super::divided::{self, Homes};
-use super::effects::Standings;
+use super::divided::{self, Home, Homes};
+use super::effects::{Cuts, Standings};
 use super::{all, check, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
 use crate::generators::relief;
 use crate::i18n::tr_n;
@@ -49,7 +49,7 @@ pub const GAP_MM: f64 = 50.0;
 /// Sheets in a row.
 const ROW: usize = 5;
 
-type Box4 = [f64; 4];
+pub(super) type Box4 = [f64; 4];
 
 pub(super) fn join(a: Box4, b: Box4) -> Box4 {
     [
@@ -98,6 +98,15 @@ fn drawn(d: &ProjectData) -> Vec<Box4> {
 /// The corner of a new `w` × `h` mm sheet: right of the last one in rows of five, each row above the one before, at least [`GAP_MM`]
 /// from every sheet and everything drawn, so it never takes a shape that is there.
 pub(crate) fn room_for(d: &ProjectData, w: f64, h: f64) -> Result<[f64; 2], SheetError> {
+    room_with(d, [w, h], [0.0; 4])
+}
+
+/// [`room_for`] a sheet with things on it that stick out by `over` (mm: left, bottom, right, top).
+pub(crate) fn room_with(
+    d: &ProjectData,
+    [w, h]: [f64; 2],
+    over: Box4,
+) -> Result<[f64; 2], SheetError> {
     let sheets = all(d);
     if sheets.len() >= MAX_SHEETS {
         return Err(SheetError::TooMany);
@@ -114,12 +123,12 @@ pub(crate) fn room_for(d: &ProjectData, w: f64, h: f64) -> Result<[f64; 2], Shee
     };
     // whatever is in this row's way, from left to right: past each one that is too near, and never back
     let mut near: Vec<Box4> = (rects.into_iter().chain(drawn(d)))
-        .filter(|b| b[1] - GAP_MM < y + h && b[3] + GAP_MM > y)
+        .filter(|b| b[1] - GAP_MM < y + h + over[3] && b[3] + GAP_MM > y - over[1])
         .collect();
     near.sort_by(|a, b| a[0].total_cmp(&b[0]));
     for b in near {
-        if b[0] - GAP_MM < x + w && b[2] + GAP_MM > x {
-            x = (b[2] + GAP_MM).ceil();
+        if b[0] - GAP_MM < x + w + over[2] && b[2] + GAP_MM > x - over[0] {
+            x = (b[2] + GAP_MM + over[0]).ceil();
         }
     }
     if x.abs().max(y.abs()) > MAX_MM {
@@ -207,8 +216,8 @@ struct Parcels {
     of: Vec<usize>,
     /// The box round each parcel; `None` for one without points.
     boxes: Vec<Option<Box4>>,
-    /// The sheet that all shapes of a parcel that are on one go with. `None` when there are more, or none.
-    sheets: Vec<Option<usize>>,
+    /// What the shapes of each parcel go with.
+    homes: Vec<Vec<Home>>,
 }
 
 /// The places of a project's things in one list: shapes, placed groups, operations (the sheets of their plugs), the relief, the backdrop.
@@ -306,15 +315,13 @@ impl Parcels {
             .chain([(d.backdrop.as_ref()).map(|b| [b.x, b.y, b.x + b.w, b.y + b.w * b.aspect])])
             .collect();
         let of: Vec<usize> = (0..root.len()).map(|i| find(&mut root, i)).collect();
-        let mut on = vec![HashSet::new(); of.len()];
+        let mut with = vec![vec![]; of.len()];
         for (l, r) in d.loops.iter().zip(&of) {
-            on[*r].extend(shapes::bbox(l).and_then(|b| homes.at(b)));
+            with[*r].extend(homes.of_shape(l.id, None));
         }
         for (i, r) in d.instances.iter().zip(&of[at.instances..]) {
-            on[*r].extend(homes.sheets(i.id));
+            with[*r].extend(homes.of_group(i.id));
         }
-        let one = |on: HashSet<usize>| on.iter().next().copied().filter(|_| on.len() == 1);
-        let sheets = on.into_iter().map(one).collect();
         for (i, &r) in of.iter().enumerate() {
             if i != r {
                 boxes[r] = match (boxes[r], boxes[i]) {
@@ -323,13 +330,17 @@ impl Parcels {
                 };
             }
         }
-        Self { of, boxes, sheets }
+        Self {
+            of,
+            boxes,
+            homes: with,
+        }
     }
 
-    /// Each thing's move, from what `by` says of its parcel's box and the sheet its shapes go with.
-    fn moves(&self, by: impl Fn(Box4, Option<usize>) -> [f64; 2]) -> Vec<[f64; 2]> {
-        let parcels: Vec<[f64; 2]> = (self.boxes.iter().zip(&self.sheets))
-            .map(|(b, on)| b.map_or([0.0; 2], |b| by(b, *on)))
+    /// Each thing's move, from what `by` says of its parcel's box and what its shapes go with.
+    fn moves(&self, by: impl Fn(Box4, &[Home]) -> [f64; 2]) -> Vec<[f64; 2]> {
+        let parcels: Vec<[f64; 2]> = (self.boxes.iter().zip(&self.homes))
+            .map(|(b, homes)| b.map_or([0.0; 2], |b| by(b, homes)))
             .collect();
         self.of.iter().map(|&r| parcels[r]).collect()
     }
@@ -462,7 +473,8 @@ fn shift_all(d: &mut ProjectData, by: [f64; 2]) {
 /// beyond it moves too. Sheet 1 stays at (0, 0): when it is on the far side, the rest moves the other way. Sheets with their Z0 where
 /// sheet 1 has it follow a new one there ([`super::follow_z_zero`]).
 ///
-/// Nothing is changed when the result is refused.
+/// Nothing is changed when the result is refused, as it is when another sheet would be cut differently: by a group that cannot be moved
+/// part by part, or because a sheet that moves would come to lie under something ([`Cuts`]).
 pub(crate) fn set_stock(d: &mut ProjectData, k: usize, stock: Stock) -> Result<(), SheetError> {
     let old = *all(d).get(k).ok_or(SheetError::Missing)?;
     if !d.sheets.is_empty() && !sized(&stock) {
@@ -493,8 +505,40 @@ pub(crate) fn set_stock(d: &mut ProjectData, k: usize, stock: Stock) -> Result<(
         }
         Some(_) => w.sheets = sheets,
     }
+    undisturbed(d, &w, k)?;
     *d = w;
     Ok(())
+}
+
+/// Refuses `after`, in which sheet `k` of `d` has another size, when anything else changed: what another sheet cuts, or the place of
+/// something on this one, whatever a side that gets shorter leaves off it.
+fn undisturbed(d: &ProjectData, after: &ProjectData, k: usize) -> Result<(), SheetError> {
+    let of = |d: &ProjectData| all(d).get(k).map(|s| (s.id, [s.stock.w, s.stock.h]));
+    let (Some((id, old)), Some((_, now))) = (of(d), of(after)) else {
+        return Err(SheetError::Missing);
+    };
+    if d.sheets.is_empty() || old == now {
+        return Ok(());
+    }
+    let before = Cuts::of(d);
+    let most = [old[0].max(now[0]), old[1].max(now[1])];
+    let shorter = most != now && !before.kept(&Cuts::of(after), Some(id));
+    let longer = most != old && {
+        let mut grown = after.clone();
+        let own = match k {
+            0 => Some(&mut grown.stock),
+            _ => grown.sheets.get_mut(k - 1).map(|s| &mut s.stock),
+        };
+        if let Some(s) = own {
+            [s.w, s.h] = most;
+        }
+        let grown = Cuts::of(&grown);
+        !before.kept(&grown, Some(id)) || !before.still_on(id, &grown)
+    };
+    match shorter || longer {
+        true => Err(SheetError::Disturbs),
+        false => Ok(()),
+    }
 }
 
 /// [`set_stock`], and what is generated for the thickness of what it lies on follows on this sheet, and on no other: the note says what
@@ -512,13 +556,14 @@ pub(crate) fn restock(
     }
     let was = all(d).get(k).ok_or(SheetError::Missing)?.stock.t;
     let mut w = d.clone();
-    let (_, whole) = divided::over_sheets(d);
-    let before = (!whole.is_empty()).then(|| Standings::of(d));
     set_stock(&mut w, k, stock.clone())?;
-    let mut note = before.and_then(|before| {
-        let e = before.effects(&Standings::of(&w), Some);
-        let moved = |id: &&ObjectId| [&e.shifted, &e.stopped].iter().any(|s| s.contains(id));
-        moved_whole(whole.iter().filter(moved).count())
+    let started = (Standings::of(d).effects(&Standings::of(&w), Some).started).len();
+    let mut note = (started > 0).then(|| {
+        tr_n(
+            started as u64,
+            "{n} object that lay beside the sheets is now cut from this sheet.",
+            "{n} objects that lay beside the sheets are now cut from this sheet.",
+        )
     });
     if (stock.t - was).abs() > 1e-12 {
         match crate::generators::follow_sheet(crate::generators::REGISTRY, &mut w, k) {
@@ -531,17 +576,6 @@ pub(crate) fn restock(
     }
     *d = w;
     Ok(note)
-}
-
-/// Says that `n` groups could not go with their sheets part by part.
-fn moved_whole(n: usize) -> Option<String> {
-    (n > 0).then(|| {
-        tr_n(
-            n as u64,
-            "{n} group with parts on several sheets moved as a whole, because it has linked copies or a live array repeats it: check where its parts lie.",
-            "{n} groups with parts on several sheets moved as a whole, because they have linked copies or a live array repeats them: check where their parts lie.",
-        )
-    })
 }
 
 /// Makes sheet `id` `w` × `h` mm: other sheets make room ([`set_stock`]).
@@ -612,14 +646,19 @@ fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut B
     }
     let mut by = [0.0; 2];
     by[axis] = short.ceil();
+    let goes = |h: &Home| match h {
+        Home::On(i) => beyond.get(*i).copied().unwrap_or(false),
+        Home::Beside(b) => um(b[axis]) >= um(was),
+    };
     let away = |d: &mut ProjectData| {
-        let homes = Homes::of(d);
-        let moves = Parcels::of(d, &homes).moves(|b, on| {
-            let goes = match on.or_else(|| homes.at(b)) {
-                Some(i) => beyond.get(i).copied().unwrap_or(false),
-                None => um(b[axis]) >= um(was),
+        let places = Places::new(d);
+        let moves = Parcels::of(d, &Homes::of(d)).moves(|b, homes| {
+            let of_box = || goes(&places.of(b).map_or(Home::Beside(b), Home::On));
+            let go = match homes.first().map(&goes) {
+                Some(first) if homes.iter().all(|h| goes(h) == first) => first,
+                _ => of_box(),
             };
-            if goes {
+            if go {
                 by
             } else {
                 [0.0; 2]
@@ -628,7 +667,7 @@ fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut B
         shift(d, &moves);
     };
     // each part of a group over several sheets goes with the sheet it lies on
-    let (apart, _) = divided::over_sheets(d);
+    let apart = divided::torn(d, &Homes::of(d), goes);
     let each = |d: &mut ProjectData, sel: &Selection| {
         away(d);
         Ok((sel.clone(), lift::Made::new()))

@@ -141,8 +141,8 @@ fn press(app: &mut App, f: &ToolFrame) {
                         app.doc.sel_mut().clear();
                     }
                     app.doc.sel_mut().extend(sib);
-                    app.go_to_sheet_of(h, w);
                 }
+                app.go_to_sheet_of(h, w);
                 // before the drag, during which the active sheet stays
                 app.follow_selection();
                 if let Some(b) =
@@ -502,6 +502,7 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                         }
                     } else {
                         app.doc.sel_mut().extend(sib);
+                        app.go_to_sheet_of(h, w);
                     }
                 } else if app.doc.selection().contains(&h) && !cycle_pick {
                     app.go_to_sheet_of(h, w);

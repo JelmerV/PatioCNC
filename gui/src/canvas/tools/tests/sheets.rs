@@ -149,8 +149,40 @@ fn a_part_of_a_group_leads_to_its_own_sheet() {
         assert_eq!(r.app.active_sheet(), sheet, "{x}");
     }
     r.app.doc.set_selection(Default::default());
+    let to = at(45.0, 60.0);
     let _ = r.drag_to(at(270.0, 40.0), at(290.0, 40.0));
     assert_eq!(r.app.active_sheet(), second);
+    r.release(at(270.0, 40.0));
+    // selected already, and clear of its handles
+    let _ = r.drag_to(at(35.0, 60.0), to);
+    assert_eq!(r.app.active_sheet(), ObjectId::NONE);
+    r.release(to);
+}
+
+/// In Operations a click takes the shape inside an imported drawing, which has its sheet as the drawing has.
+#[test]
+fn a_shape_inside_an_import_leads_to_its_sheet_in_operations() {
+    let (mut r, second) = rig();
+    let shapes = [
+        r.rect([20.0, 20.0], [60.0, 60.0]),
+        r.rect([270.0, 20.0], [310.0, 60.0]),
+    ];
+    r.app.edit(None, |d| {
+        patiocnc_core::parts::make_part(d, &shapes.into(), "Import");
+        d.parts[0].whole = false;
+    });
+    r.app.doc.set_selection(Default::default());
+    r.app.ui.step = Step::Operations;
+    for (x, sheet) in [(270.0, second), (20.0, ObjectId::NONE), (270.0, second)] {
+        r.click(at(x, 40.0));
+        r.app.follow_selection();
+        let inner = r.app.doc.selection().first().copied();
+        assert!(r.app.doc.data().parts[0]
+            .loops
+            .iter()
+            .any(|l| Some(l.id) == inner));
+        assert_eq!(r.app.active_sheet(), sheet, "{x}");
+    }
 }
 
 /// The relief marks the sheet it would go to as a part does, and waits no more once it lies on one.

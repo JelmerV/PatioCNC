@@ -127,7 +127,7 @@ pub(super) fn move_to(ctx: &egui::Context, ui: &mut Ui, app: &mut App) -> bool {
     let d = app.doc.data();
     let on = sheets::holding(d, app.doc.selection());
     let to: Vec<(ObjectId, String)> = (sheets::all(d).iter().enumerate())
-        .filter(|(_, s)| on != [s.id])
+        .filter(|(_, s)| on.first() != Some(&s.id))
         .map(|(k, s)| (s.id, sheets::listed(d, k)))
         .collect();
     let names: Vec<&str> = to.iter().map(|t| t.1.as_str()).collect();

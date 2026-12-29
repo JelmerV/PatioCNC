@@ -319,9 +319,10 @@ fn shapes_without_an_operation_go_with_their_sheet() {
     }
 }
 
-/// A group that cannot be moved part by part goes as a whole when a sheet beside it grows, and the inspector says so.
+/// A sheet keeps its size when a group that cannot be moved part by part would be cut differently, and the inspector says why. One that
+/// gets longer says what beside the sheets it takes in.
 #[test]
-fn a_group_that_moves_as_a_whole_is_told() {
+fn a_sheet_that_would_disturb_another_keeps_its_size() {
     use patiocnc_core::commands::panel::{Intent, Note};
     let mut d = row::<3>(200.0, 200.0);
     let ids = [
@@ -333,10 +334,100 @@ fn a_group_that_moves_as_a_whole_is_told() {
     s.w = 240.0;
     let intent = Intent::Stock(s);
     assert_eq!(intent.apply_to(&mut d.clone()), None);
-    parts::duplicate_instance(&mut d, g, 0.0, 1000.0);
+    let mut linked = d.clone();
+    parts::duplicate_instance(&mut linked, g, 0.0, 1000.0);
+    let before = linked.clone();
+    let note = intent.apply_to(&mut linked);
+    let why = sheets::SheetError::Disturbs.text();
+    assert!(matches!(note, Some(Note::Sheet(m) | Note::Fingers(m)) if m == why));
+    assert_eq!(linked, before);
+
+    part(&mut d, 190.0, 80.0, 30.0, 30.0);
+    part(&mut d, 205.0, 90.0, 10.0, 10.0);
     let note = intent.apply_to(&mut d);
-    assert!(
-        matches!(&note, Some(Note::Fingers(m)) if m.starts_with("1 group with parts on several sheets moved")),
-        "{note:?}"
-    );
+    let said = "1 object that lay beside the sheets is now cut from this sheet.";
+    assert_eq!(note, Some(Note::Fingers(said.into())));
+}
+
+/// The parts a removed sheet leaves in the drawing never come to be cut from another sheet that makes room.
+#[test]
+fn parked_parts_of_a_group_go_with_no_sheet() {
+    let mut d = row::<3>(300.0, 300.0);
+    let ids = [
+        part(&mut d, 20.0, 20.0, 100.0, 100.0),
+        part(&mut d, 770.0, 150.0, 100.0, 100.0),
+    ];
+    part(&mut d, 370.0, 20.0, 260.0, 260.0);
+    parts::make_part(&mut d, &Selection::from(ids), "Set").unwrap();
+    let third = d.sheets[1].id;
+    let mut e = doc(d);
+    cmd::remove(&mut e, third).unwrap();
+    let before = cut(e.data());
+    let mut s = e.data().stock.clone();
+    s.w = 500.0;
+    cmd::set_stock(&mut e, ObjectId::NONE, s).unwrap();
+    assert_eq!(cut(e.data()), before);
+}
+
+/// A frame round everything, or a line through it, says nothing about what lies beside the sheets.
+#[test]
+fn a_frame_round_everything_holds_nothing() {
+    for line in [false, true] {
+        let mut d = row::<2>(300.0, 300.0);
+        part(&mut d, 370.0, 20.0, 260.0, 260.0);
+        part(&mut d, 900.0, 20.0, 100.0, 100.0);
+        part(&mut d, -200.0, 20.0, 100.0, 100.0);
+        let mut frame = shapes::new_rect([-300.0, -300.0], [1000.0, 600.0], 0.0, None);
+        if line {
+            frame.pts = vec![-300_000, 50_000, 1_000_000, 50_000];
+            frame.c = 0;
+        }
+        d.loops.push(frame);
+        ids::normalize(&mut d);
+        // the frame itself is on the sheet that covers most of it, and not cut
+        let cut = |d: &ProjectData| {
+            let mut d = d.clone();
+            d.loops.retain(|l| !l.ops.is_empty());
+            cut(&d)
+        };
+        let before = cut(&d);
+        for id in sheets::all(&d).iter().map(|s| s.id) {
+            let mut e = doc(d.clone());
+            let new = cmd::duplicate(&mut e, id).unwrap().value.id;
+            let mut now = cut(e.data());
+            assert_eq!(now.remove(&new).unwrap(), before[&id]);
+            assert_eq!(now, before);
+            let mut e = doc(d.clone());
+            let mut s = d.stock.clone();
+            s.w = 450.0;
+            cmd::set_stock(&mut e, id, s).unwrap();
+            assert_eq!(cut(e.data()), before);
+        }
+    }
+}
+
+/// What lies beside the sheets stays as it is drawn, a plate with its holes, wherever it is.
+#[test]
+fn parked_plates_keep_their_holes() {
+    for group in [false, true] {
+        let mut d = row::<2>(300.0, 300.0);
+        let ids = [
+            part(&mut d, 250.0, 400.0, 150.0, 100.0),
+            part(&mut d, 260.0, 420.0, 20.0, 20.0),
+            part(&mut d, 370.0, 420.0, 20.0, 20.0),
+        ];
+        if group {
+            parts::make_part(&mut d, &Selection::from(ids), "Plate").unwrap();
+        }
+        let boxes = |d: &ProjectData| -> Vec<[f64; 4]> {
+            let x = patiocnc_core::expand::for_cutting(d);
+            (x.data.loops.iter().filter_map(shapes::bbox)).collect()
+        };
+        let was = boxes(&d);
+        let mut e = doc(d.clone());
+        let mut s = d.stock.clone();
+        s.w = 400.0;
+        cmd::set_stock(&mut e, ObjectId::NONE, s).unwrap();
+        assert_eq!(boxes(e.data()), was);
+    }
 }

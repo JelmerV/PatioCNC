@@ -2,7 +2,7 @@
 use std::collections::BTreeMap;
 
 use super::{all, Places};
-use crate::ids::ObjectId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::ProjectData;
 use crate::selection::Selection;
 use crate::shapes::{self, to_i};
@@ -107,4 +107,97 @@ impl Standings {
         }
         e
     }
+}
+
+/// What each sheet is cut into: the last check of a change to one sheet, which must leave the others alone.
+pub(crate) struct Cuts {
+    /// By the operations that cut them, the boxes of the shapes from the sheet's corner, µm, from left to right.
+    shapes: BTreeMap<ObjectId, BTreeMap<Vec<OperationId>, Vec<[i64; 4]>>>,
+    /// The sheet of the relief, and its place from the corner.
+    relief: Option<Place>,
+}
+
+/// How far a turned shape may come to lie from its place by rounding, µm.
+const NEAR: i64 = 3;
+
+impl Cuts {
+    pub(crate) fn of(d: &ProjectData) -> Self {
+        let (places, sheets) = (Places::new(d), all(d));
+        let mut shapes: BTreeMap<_, BTreeMap<_, Vec<_>>> =
+            sheets.iter().map(|s| (s.id, BTreeMap::new())).collect();
+        for l in crate::expand::cutting(d)
+            .loops
+            .iter()
+            .filter(|l| !l.ops.is_empty())
+        {
+            let on = shapes::bbox(l).and_then(|b| Some((b, sheets.get(places.of(b)?)?)));
+            let Some((b, s)) = on else { continue };
+            let mut ops = l.ops.clone();
+            ops.sort_unstable();
+            let own = shapes.entry(s.id).or_default().entry(ops).or_default();
+            own.push([b[0] - s.x, b[1] - s.y, b[2] - s.x, b[3] - s.y].map(to_i));
+        }
+        for v in shapes.values_mut().flat_map(|s| s.values_mut()) {
+            v.sort_unstable();
+        }
+        Self {
+            shapes,
+            relief: Standings::of(d).relief.flatten(),
+        }
+    }
+
+    /// Whether each sheet that was there, but for `changed`, is cut as it was.
+    pub(crate) fn kept(&self, after: &Self, changed: Option<ObjectId>) -> bool {
+        let others = |p: &&Place| Some(p.0) != changed;
+        let near = |a: i64, b: i64| (a - b).abs() <= NEAR;
+        let relief = match (
+            self.relief.as_ref().filter(others),
+            after.relief.as_ref().filter(others),
+        ) {
+            (Some(a), Some(b)) => a.0 == b.0 && near(a.1[0], b.1[0]) && near(a.1[1], b.1[1]),
+            // a new sheet is no other
+            (None, Some(b)) => !self.shapes.contains_key(&b.0),
+            (was, _) => was.is_none(),
+        };
+        relief
+            && (self.shapes.iter().filter(|(id, _)| Some(**id) != changed)).all(|(id, was)| {
+                after.shapes.get(id).is_some_and(|now| {
+                    was.len() == now.len()
+                        && (was.iter()).all(|(ops, a)| now.get(ops).is_some_and(|b| same(a, b)))
+                })
+            })
+    }
+
+    /// Whether all that was cut from sheet `id` still is, in its place; more may be.
+    pub(crate) fn still_on(&self, id: ObjectId, after: &Self) -> bool {
+        let on = |c: &Self| c.relief.filter(|p| p.0 == id);
+        let relief = match (on(self), on(after)) {
+            (Some(a), Some(b)) => (0..2).all(|i| (a.1[i] - b.1[i]).abs() <= NEAR),
+            (was, _) => was.is_none(),
+        };
+        let now = after.shapes.get(&id);
+        relief
+            && (self.shapes.get(&id).into_iter().flatten())
+                .all(|(ops, a)| now.and_then(|n| n.get(ops)).is_some_and(|b| within(a, b)))
+    }
+}
+
+/// Whether two lists, each from left to right, hold the same boxes.
+fn same(a: &[[i64; 4]], b: &[[i64; 4]]) -> bool {
+    a.len() == b.len() && within(a, b)
+}
+
+/// Whether `b` has a box for each of `a`, both from left to right.
+fn within(a: &[[i64; 4]], b: &[[i64; 4]]) -> bool {
+    let mut used = vec![false; b.len()];
+    let mut from = 0;
+    a.iter().all(|p| {
+        while b.get(from).is_some_and(|q| q[0] < p[0] - NEAR) {
+            from += 1;
+        }
+        let reach = (from..b.len()).take_while(|j| b[*j][0] <= p[0] + NEAR);
+        let found = (reach.filter(|j| !used[*j]))
+            .find(|j| p.iter().zip(&b[*j]).all(|(p, q)| (p - q).abs() <= NEAR));
+        found.map(|j| used[j] = true).is_some()
+    })
 }

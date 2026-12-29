@@ -279,8 +279,8 @@ impl App {
     pub fn move_to_next_sheet(&mut self) {
         let d = self.doc.data();
         let all = sheets::all(d);
-        let next = match sheets::of_selection(d, self.doc.selection(), self.active_sheet()) {
-            Some(on) => sheets::index_of(d, on).map_or(0, |k| (k + 1) % all.len()),
+        let next = match sheets::holding(d, self.doc.selection()).first() {
+            Some(on) => sheets::index_of(d, *on).map_or(0, |k| (k + 1) % all.len()),
             // it waits beside the sheets
             None => sheets::index_of(d, self.active_sheet()).unwrap_or(0),
         };

@@ -13,9 +13,10 @@ use crate::model::{Clamp, ProjectData, Sheet, Stock};
 use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::linked::Feature;
-use crate::sheets::divided::{self, Homes};
+use crate::sheets::divided::{self, Home, Homes};
+use crate::sheets::effects::Cuts;
 use crate::sheets::effects::Standings;
-use crate::sheets::{all, index_of, layout, of_plug, Effects, Places, SheetError};
+use crate::sheets::{all, index_of, layout, of_plug, Effects, SheetError};
 use crate::{expand, parts, shapes};
 
 /// A sheet a command made.
@@ -77,6 +78,15 @@ fn push(
 fn room(d: &ProjectData, like: usize) -> Result<[f64; 2], SheetError> {
     let s = *all(d).get(like).ok_or(SheetError::Missing)?;
     layout::room_for(d, s.stock.w, s.stock.h)
+}
+
+/// [`room`] for a copy of sheet `like`, with what sticks out over its edges.
+fn room_for_copy(d: &ProjectData, like: usize) -> Result<[f64; 2], SheetError> {
+    let s = *all(d).get(like).ok_or(SheetError::Missing)?;
+    let r = s.rect();
+    let b = Homes::of(d).reach(like).unwrap_or(r);
+    let over = [r[0] - b[0], r[1] - b[1], b[2] - r[2], b[3] - r[3]].map(|v| v.max(0.0));
+    layout::room_with(d, [s.stock.w, s.stock.h], over)
 }
 
 /// Adds a sheet with the size, material and zero of sheet `like`, clear of everything drawn, so nothing lies on it. With the second
@@ -153,25 +163,22 @@ struct Content {
 
 fn content(d: &ProjectData, k: usize) -> Content {
     let homes = Homes::of(d);
-    let here = |b: Option<[f64; 4]>| b.and_then(|b| homes.at(b)) == Some(k);
+    let here = |h: Option<Home>| h == Some(Home::On(k));
     let mut things: Selection = (d.loops.iter())
-        .filter(|l| here(shapes::bbox(l)))
+        .filter(|l| here(homes.of_shape(l.id, None)))
         .map(|l| l.id)
         .collect();
     // the array, whether something of the copy lies on the sheet and whether all of it does
     let mut copies: Vec<(i64, bool, bool)> = (expand::shape_copies(d).iter())
-        .map(|c| (c.array, here(shapes::bbox(&c.shape))))
+        .map(|c| (c, Some((c.array, c.cell.col, c.cell.row))))
+        .map(|(c, cell)| (c.array, here(homes.of_shape(c.src, cell))))
         .map(|(array, on)| (array, on, on))
         .collect();
     let mut parted = vec![];
     for (i, cell) in expand::placements(d) {
-        let (some, whole) = match homes.spread.get(&(i.id, cell)) {
-            Some(on) => (on.contains(&Some(k)), on.iter().all(|s| *s == Some(k))),
-            None => {
-                let on = here(parts::part_bbox(d, &i));
-                (on, on)
-            }
-        };
+        let of = homes.groups.get(&(i.id, cell)).map_or(&[][..], |v| v);
+        let some = of.iter().any(|h| here(Some(*h)));
+        let whole = some && of.iter().all(|h| here(Some(*h)));
         match cell {
             Some((array, ..)) => copies.push((array, some, whole)),
             None if whole => {
@@ -211,12 +218,18 @@ fn content(d: &ProjectData, k: usize) -> Content {
 pub fn duplicate(doc: &mut Document, id: ObjectId) -> Result<Outcome<NewSheet>, EditError> {
     // refused before the step: this one also sets the selection
     index(doc.data(), id)
-        .and_then(|k| room(doc.data(), k))
+        .and_then(|k| room_for_copy(doc.data(), k))
         .map_err(EditError::Sheets)?;
     let o = run_selecting(
         doc,
         Some(tr("Duplicate sheet")),
-        |d| copy_sheet(d, id),
+        |d| {
+            // left alone when it is refused
+            let mut w = d.clone();
+            let made = copy_sheet(&mut w, id)?;
+            *d = w;
+            Ok(made)
+        },
         |made| made.as_ref().ok().map(|m| m.copies.clone()),
     )?;
     Ok(Outcome {
@@ -227,9 +240,9 @@ pub fn duplicate(doc: &mut Document, id: ObjectId) -> Result<Outcome<NewSheet>, 
 }
 
 fn copy_sheet(d: &mut ProjectData, id: ObjectId) -> Result<NewSheet, SheetError> {
-    let was = Standings::of(d);
+    let (was, cuts) = (Standings::of(d), Cuts::of(d));
     let k = index(d, id)?;
-    let at = room(d, k)?;
+    let at = room_for_copy(d, k)?;
     let own = match k {
         0 => None,
         _ => d.sheets.get(k - 1).and_then(|s| s.clamps.clone()),
@@ -277,6 +290,15 @@ fn copy_sheet(d: &mut ProjectData, id: ObjectId) -> Result<NewSheet, SheetError>
         for p in &mut t.path {
             *p = [p[0] + dx, p[1] + dy];
         }
+    }
+    // with the second sheet, what lies beside the first is no longer cut, which the effects say
+    let now = Cuts::of(d);
+    let kept = match d.sheets.len() {
+        1 => now.still_on(ObjectId::NONE, &cuts),
+        _ => cuts.kept(&now, None),
+    };
+    if !kept {
+        return Err(SheetError::Disturbs);
     }
     Ok(NewSheet {
         id,
@@ -329,8 +351,8 @@ pub struct Reboard {
 }
 
 /// Sheet `id` gets the size, thickness, material and zero of `stock` (and its name). Sheets that a larger one would reach move away with
-/// everything on them, each part of a group on its own unless the group has linked copies or an inlay, so nothing on another sheet is cut
-/// differently. The finger joints and boxes on it that follow the
+/// everything on them, each part of a group on its own. It is refused when that cannot be done without cutting another sheet differently
+/// (`SheetError::Disturbs`). The finger joints and boxes on it that follow the
 /// thickness do so in the same step (`commands::project::set_stock`).
 pub fn set_stock(
     doc: &mut Document,
@@ -429,7 +451,12 @@ pub fn move_to_sheet(
     let sheets = all(d);
     let changes = match (parts::selection_bbox(d, sel), sheets.get(k)) {
         (Some(b), Some(to)) => {
-            let from = Places::new(d).of(b).and_then(|i| sheets.get(i));
+            // of a group with parts on several, the one with the most of it
+            let most = crate::sheets::holding(d, sel).first().copied();
+            let from = match sheets.len() {
+                1 => sheets.first(),
+                _ => most.and_then(|id| sheets.iter().find(|s| s.id == id)),
+            };
             let by = |axis: usize, corner: f64, size: f64, from: Option<f64>| {
                 let side = b[axis + 2] - b[axis];
                 // with one sheet or on its own already: where it is

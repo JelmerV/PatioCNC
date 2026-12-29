@@ -336,10 +336,7 @@ fn output(ui: &mut Ui, doc: &mut Document, export_split: &mut Split, can_split: 
     let mut system = d.wcs_name().to_owned();
     let splits = crate::exportui::OPTIONS.map(|(mode, label, _)| (mode.id(), label));
     let mut split = export_split.id().to_owned();
-    let about = crate::exportui::OPTIONS
-        .iter()
-        .find(|(mode, _, _)| mode == export_split)
-        .map_or("", |(_, _, about)| tr(about));
+    let about = crate::exportui::about(d, *export_split);
     let mut rows = Section::new("job_output");
     if systems > 1 {
         rows = rows

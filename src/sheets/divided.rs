@@ -1,28 +1,115 @@
 //! What belongs to which sheet, for what is done to one of them. Each shape goes with the sheet it lies on, whatever group it is in: *Nest*
-//! over sheets leaves groups with parts on several. What lies on none, such as a hole in the part of a plate that sticks out over an
-//! edge, goes with what it lies in or on ([`Homes`]).
-use std::collections::{BTreeMap, HashMap, HashSet};
+//! over sheets leaves groups with parts on several. What lies on none is judged with what it overlaps ([`Homes`]), so that a hole in the
+//! part of a plate that sticks out over an edge goes with the plate.
+use std::cmp::Reverse;
+use std::collections::{HashMap, HashSet};
 
+use super::layout::{join, Box4};
 use super::{shared, Places};
 use crate::expand::{self, CellId};
 use crate::i18n::tr_f;
 use crate::ids::ObjectId;
 use crate::model::{PartInstance, ProjectData};
-use crate::nesting::{reachable_from, Defs};
+use crate::nesting::reachable_from;
 use crate::parts::{self, lift, regroup};
 use crate::selection::Selection;
 use crate::shapes::{self, linked};
 
-/// The sheets (places in `sheets::all`) each placed group and each of its array copies has shapes on, cut or not; `None` is on no sheet
-/// and in nothing that is on one.
-type Spread = HashMap<(ObjectId, Option<CellId>), HashSet<Option<usize>>>;
+/// What a shape goes with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Home {
+    /// The sheet with this place in `sheets::all`.
+    On(usize),
+    /// No sheet: it lies beside them with everything in this box (mm).
+    Beside(Box4),
+}
 
-/// Which sheet the things of a drawing go with.
+/// Which sheet the things of a drawing go with, cut or not.
 pub(crate) struct Homes {
-    places: Places,
-    /// The shapes that lie on a sheet: their boxes, and which sheet.
-    on: Vec<([i64; 4], usize)>,
-    pub spread: Spread,
+    /// Of each shape outside groups and each of its array copies.
+    loose: HashMap<(ObjectId, Option<CellId>), Home>,
+    /// Of each placed group and each of its array copies: those of its shapes.
+    pub groups: HashMap<(ObjectId, Option<CellId>), Vec<Home>>,
+    /// The box round what goes with each sheet.
+    reach: HashMap<usize, Box4>,
+}
+
+/// One shape in [`Homes::of`].
+struct Item {
+    bbox: Box4,
+    solid: [i64; 4],
+    on: Option<usize>,
+    /// It is an outline that touches its own sheet and no other, so what overlaps it beside the sheets is part of it. A frame round
+    /// everything, or a line through it, says nothing about what lies in it.
+    holds: bool,
+}
+
+/// Which shapes beside the sheets are judged as one, and the best shape on a sheet that each overlaps: most covered, then smallest.
+struct Clusters {
+    root: Vec<usize>,
+    best: Vec<Option<(Reverse<i128>, i128, usize)>>,
+}
+
+impl Clusters {
+    fn find(&mut self, mut i: usize) -> usize {
+        while self.root[i] != i {
+            self.root[i] = self.root[self.root[i]];
+            i = self.root[i];
+        }
+        i
+    }
+
+    fn tie(&mut self, a: usize, b: usize) {
+        let (a, b) = (self.find(a), self.find(b));
+        if a != b {
+            self.root[b] = a;
+            let other = self.best[b];
+            self.held(a, other);
+        }
+    }
+
+    fn held(&mut self, i: usize, by: Option<(Reverse<i128>, i128, usize)>) {
+        let i = self.find(i);
+        self.best[i] = self.best[i].into_iter().chain(by).min();
+    }
+
+    /// From left to right over what lies beside the sheets and what may hold it, so that a drawing of thousands of shapes is quick.
+    fn of(items: &[Item]) -> Self {
+        let mut out = Self {
+            root: (0..items.len()).collect(),
+            best: vec![None; items.len()],
+        };
+        if items.iter().all(|i| i.on.is_some()) {
+            return out;
+        }
+        let mut order: Vec<usize> = (0..items.len())
+            .filter(|i| items[*i].on.is_none() || items[*i].holds)
+            .collect();
+        order.sort_by_key(|i| items[*i].solid[0]);
+        let mut open: Vec<usize> = vec![];
+        for i in order {
+            let new = &items[i];
+            open.retain(|o| items[*o].solid[2] > new.solid[0]);
+            for &o in &open {
+                let old = &items[o];
+                if new.on.is_some() && old.on.is_some() {
+                    continue;
+                }
+                let area = shared(&old.solid, &new.solid);
+                if area <= 0 {
+                    continue;
+                }
+                let by = |h: &Item| h.on.map(|k| (Reverse(area), shared(&h.solid, &h.solid), k));
+                match (old.on, new.on) {
+                    (None, None) => out.tie(o, i),
+                    (None, _) => out.held(o, by(new)),
+                    (_, _) => out.held(i, by(old)),
+                }
+            }
+            open.push(i);
+        }
+        out
+    }
 }
 
 impl Homes {
@@ -35,75 +122,105 @@ impl Homes {
             i.skip = false;
         }
         let x = expand::for_cutting(&all);
-        let boxes: Vec<_> = (x.data.loops.iter().zip(&x.provenance))
-            .filter_map(|(l, from)| Some((shapes::bbox(l)?, from)))
-            .collect();
-        let mut out = Self {
-            on: (boxes.iter())
-                .filter_map(|(b, _)| Some((Places::solid(*b), places.of(*b)?)))
-                .collect(),
-            places,
-            spread: Spread::new(),
+        let (items, from): (Vec<Item>, Vec<&expand::ShapeRef>) =
+            (x.data.loops.iter().zip(&x.provenance))
+                .filter_map(|(l, from)| {
+                    let bbox = shapes::bbox(l)?;
+                    let on = places.of(bbox);
+                    let holds = on.is_some() && l.closed() && places.touched(bbox) == 1;
+                    let solid = Places::solid(bbox);
+                    Some((
+                        Item {
+                            bbox,
+                            solid,
+                            on,
+                            holds,
+                        },
+                        from,
+                    ))
+                })
+                .unzip();
+        let mut c = Clusters::of(&items);
+        let sheet = |c: &mut Clusters, i: usize| {
+            let r = c.find(i);
+            items[i].on.or(c.best[r].map(|b| b.2))
         };
-        for (b, from) in boxes {
-            if let Some(i) = from.instance {
-                let home = out.at(b);
-                let on = out.spread.entry((i, from.cell)).or_default();
-                on.insert(home);
+        // a group that lies wholly beside the sheets stays together
+        let mut whole: HashMap<(ObjectId, Option<CellId>), Option<usize>> = HashMap::new();
+        for (i, f) in from.iter().enumerate() {
+            if let Some(g) = f.instance {
+                let first = whole.entry((g, f.cell)).or_insert(Some(i));
+                *first = first.filter(|_| sheet(&mut c, i).is_none());
+            }
+        }
+        for (i, f) in from.iter().enumerate() {
+            let first = f.instance.and_then(|g| *whole.get(&(g, f.cell))?);
+            if let Some(first) = first {
+                c.tie(first, i);
+            }
+        }
+        let mut boxes: HashMap<usize, Box4> = HashMap::new();
+        for (i, item) in items.iter().enumerate().filter(|(_, i)| i.on.is_none()) {
+            let b = boxes.entry(c.find(i)).or_insert(item.bbox);
+            *b = join(*b, item.bbox);
+        }
+        let mut out = Self {
+            loose: HashMap::new(),
+            groups: HashMap::new(),
+            reach: HashMap::new(),
+        };
+        for (i, f) in from.iter().enumerate() {
+            let bbox = items[i].bbox;
+            let home = match sheet(&mut c, i) {
+                Some(k) => {
+                    let r = out.reach.entry(k).or_insert(bbox);
+                    *r = join(*r, bbox);
+                    Home::On(k)
+                }
+                None => Home::Beside(boxes.get(&c.find(i)).copied().unwrap_or(bbox)),
+            };
+            match f.instance {
+                Some(g) => out.groups.entry((g, f.cell)).or_default().push(home),
+                None => {
+                    out.loose.insert((f.shape, f.cell), home);
+                }
             }
         }
         out
     }
 
-    /// The sheet a thing with this box (mm) goes with: the one it lies on, or else that of the shape that covers most of it, the
-    /// smallest of equals.
-    pub(crate) fn at(&self, bbox: [f64; 4]) -> Option<usize> {
-        self.places.of(bbox).or_else(|| {
-            let b = Places::solid(bbox);
-            let over = (self.on.iter()).map(|(o, k)| (shared(o, &b), shared(o, o), *k));
-            over.filter(|o| o.0 > 0)
-                .min_by_key(|(covers, size, _)| (std::cmp::Reverse(*covers), *size))
-                .map(|(.., k)| k)
-        })
+    /// Of shape `id` outside groups, or of its array copy `cell`.
+    pub(crate) fn of_shape(&self, id: ObjectId, cell: Option<CellId>) -> Option<Home> {
+        self.loose.get(&(id, cell)).copied()
     }
 
-    /// The sheets that placed group `id` has shapes on.
-    pub(crate) fn sheets(&self, id: ObjectId) -> HashSet<usize> {
-        let on = self.spread.get(&(id, None));
-        on.into_iter().flatten().filter_map(|k| *k).collect()
+    /// Of the shapes of placed group `id`.
+    pub(crate) fn of_group(&self, id: ObjectId) -> &[Home] {
+        self.groups.get(&(id, None)).map_or(&[], |v| v)
+    }
+
+    /// The box (mm) round everything that goes with sheet `k`.
+    pub(crate) fn reach(&self, k: usize) -> Option<Box4> {
+        self.reach.get(&k).copied()
     }
 }
 
-/// How many shapes placed group `id` has on each sheet, hidden ones too.
-pub(crate) fn shapes_on(d: &ProjectData, i: &PartInstance) -> BTreeMap<usize, usize> {
-    let places = Places::new(d);
-    let defs = Defs::new(d);
-    let mut out = BTreeMap::new();
-    for level in defs.levels(i) {
-        let placed = (level.part.loops.iter()).map(|l| parts::shape_world(&level.place, l));
-        for k in placed.filter_map(|l| places.of(shapes::bbox(&l)?)) {
-            *out.entry(k).or_default() += 1;
-        }
-    }
-    out
-}
-
-/// The placed groups with shapes on more than one sheet: those of which each shape can be moved on its own, and those that move as a
-/// whole because they have linked copies or are in a live array. A group with an inlay is in neither: its plug has a place of its own
-/// (`plugs::move_in_groups`).
-pub(crate) fn over_sheets(d: &ProjectData) -> (Selection, Selection) {
-    if d.instances.is_empty() {
-        return Default::default();
-    }
-    let homes = Homes::of(d);
+/// The placed groups that have to be taken apart for a move that not all their shapes make (`goes`), as far as they can be: not one with
+/// linked copies or in a live array, and not one with an inlay, whose plug has a place of its own (`plugs::move_in_groups`).
+pub(crate) fn torn(d: &ProjectData, homes: &Homes, goes: impl Fn(&Home) -> bool) -> Selection {
+    let mixed = |i: &&PartInstance| {
+        let of = homes.of_group(i.id);
+        of.iter().any(&goes) && !of.iter().all(&goes)
+    };
     let inlay = |i: &PartInstance| {
         let mut held = reachable_from(d, [i.part]).into_iter();
         held.any(|p| (d.parts.iter()).any(|q| q.id == p && linked::has_inlay(q)))
     };
-    (d.instances.iter())
-        .filter(|i| homes.sheets(i.id).len() > 1 && !inlay(i))
+    (d.instances.iter().filter(mixed))
+        .filter(|i| !inlay(i))
         .map(|i| i.id)
-        .partition(|id| lift::lift(d, &Selection::from([*id])).is_ok())
+        .filter(|id| lift::lift(d, &Selection::from([*id])).is_ok())
+        .collect()
 }
 
 /// A copy of placed group `id`, in the same place, with only the shapes that go with sheet `k`. It is a group of its own, linked to
@@ -160,7 +277,7 @@ fn own_definitions(d: &mut ProjectData, part: ObjectId) -> ObjectId {
 /// shapes. Returns those that stay.
 fn keep_on(d: &mut ProjectData, shapes: &Selection, k: usize) -> Selection {
     let homes = Homes::of(d);
-    let on = |l: &crate::model::LoopData| shapes::bbox(l).and_then(|b| homes.at(b)) == Some(k);
+    let on = |l: &crate::model::LoopData| homes.of_shape(l.id, None) == Some(Home::On(k));
     let left: Selection = (d.loops.iter())
         .filter(|l| shapes.contains(&l.id) && on(l))
         .map(|l| l.id)

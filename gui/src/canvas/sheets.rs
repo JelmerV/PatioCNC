@@ -138,12 +138,12 @@ pub(super) fn move_to(ctx: &egui::Context, ui: &mut Ui, app: &mut App) -> bool {
     chosen.is_some()
 }
 
-/// What has an operation and lies on none of several sheets.
+/// What has an operation and lies on none of several sheets, the relief included.
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct Waiting {
     /// Round the parts, one box for those that lie together, mm.
     pub boxes: Vec<[f64; 4]>,
-    /// How many shapes and groups there are.
+    /// How many shapes and groups there are, and one for the relief.
     pub objects: usize,
 }
 
@@ -154,7 +154,8 @@ const MAX_BOXES: usize = 40;
 
 impl Waiting {
     pub fn of(d: &ProjectData) -> Self {
-        let all = sheets::waiting(d);
+        let shapes = sheets::waiting(d).into_iter().map(|(_, b)| b);
+        let all: Vec<[f64; 4]> = shapes.chain(sheets::relief_beside(d)).collect();
         let near = |a: &[f64; 4], b: &[f64; 4]| {
             let apart = |i: usize| (a[i] - b[i + 2]).max(b[i] - a[i + 2]);
             apart(0).max(apart(1)) < TOGETHER
@@ -168,7 +169,7 @@ impl Waiting {
             ]
         };
         let mut boxes: Vec<[f64; 4]> = vec![];
-        for (_, mut b) in all.iter().copied() {
+        for mut b in all.iter().copied() {
             // a box that grew can reach others
             while let Some(i) = boxes.iter().position(|o| near(o, &b)) {
                 b = join(b, boxes.swap_remove(i));

@@ -57,16 +57,14 @@ pub(super) fn inspect(d: &ProjectData) -> Vec<Finding> {
     // a line of text is one thing, as in the lists
     let seen = |shapes: &[usize]| d.unit_count_of(shapes.iter().map(|&i| &d.loops[i]));
     let mut out = Vec::new();
-    let beside = bounds::shapes_beside_sheets(d);
-    if let Some(&first) = beside.first() {
-        let n = seen(&beside);
-        out.push(finding(
-            Kind::BesideSheets,
-            None,
-            mm(&d.loops[first]),
-            n,
-            sheets::beside_text(n),
-        ));
+    let shapes = bounds::shapes_beside_sheets(d);
+    let mut beside = sheets::Beside::relief(d);
+    beside.shapes = seen(&shapes);
+    if let Some(said) = beside.text() {
+        let first = shapes.first().map(|&i| mm(&d.loops[i]));
+        let relief = || d.relief.as_ref().map(|r| [r.x, r.y, 0.0]);
+        let at = first.or_else(relief).unwrap_or_default();
+        out.push(finding(Kind::BesideSheets, None, at, beside.count(), said));
     }
     let two = bounds::shapes_on_two_sheets(d);
     if let Some(&first) = two.first() {

@@ -699,7 +699,7 @@ fn a_group_of_several_parts_is_divided_over_sheets_and_stays_a_group() {
     // every sheet cuts its own plate and hole
     for job in sheets::jobs(after) {
         assert_eq!(job.data.loops.len(), 2);
-        assert_eq!(job.beside, 0);
+        assert_eq!(job.beside, sheets::Beside::default());
     }
     let whole = Over {
         keep_groups: true,

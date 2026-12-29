@@ -271,8 +271,7 @@ pub fn generate_files_with(
     cancel: &Cancel,
     progress: &mut dyn FnMut(usize, usize),
 ) -> Result<Vec<SplitFile>, GenError> {
-    crate::shapes::linked::check_cutting(data)
-        .map_err(|e| GenError::failed(crate::toolpath::NoteCode::LinkedShape, e))?;
+    crate::sheets::check_cutting(data)?;
     let mut sheets = sheets(data, mode);
     sheets.retain(|s| only.is_none_or(|only| only.contains(&s.job.index)));
     let total = sheets.iter().map(|s| s.groups.len()).sum();
@@ -340,7 +339,7 @@ impl Sheet<'_> {
         out.notes
             .retain(|x| x.code != crate::toolpath::NoteCode::NoShapes);
         if before.is_none() {
-            crate::sheets::say_beside(&mut out, self.job.beside);
+            crate::sheets::say_beside(&mut out, &self.job.beside);
         }
         // a file without the Drill does not know that its points are drilled in another one
         crate::toolpath::settle_left_out(&mut out.notes, main);

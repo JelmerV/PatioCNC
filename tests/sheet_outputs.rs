@@ -585,3 +585,87 @@ fn the_command_line_makes_one_sheets_program() {
     let said = |n: &&patiocnc_core::toolpath::Note| n.code == NoteCode::BesideSheets;
     assert_eq!(made.out.notes.iter().filter(said).count(), 1);
 }
+
+/// A relief, or a picture for a photo carve, that lies beside the sheets is not carved. Everything that speaks of the job says so, and
+/// nothing says that its operation has no shapes.
+#[test]
+fn a_relief_beside_the_sheets_is_said_everywhere() {
+    for (kind, why) in [
+        (
+            OpKind::Relief,
+            "The relief lies on no sheet, so it is not carved.",
+        ),
+        (
+            OpKind::Photo,
+            "The picture lies on no sheet, so it is not carved.",
+        ),
+    ] {
+        let mut d = blank();
+        rect(&mut d, 0, 0, [20.0, 20.0, 50.0, 50.0]);
+        d.ops[2].p.kind = kind;
+        let stock = board("Lid", 12.0, &d.stock);
+        d.sheets.push(Sheet {
+            id: ObjectId::NONE,
+            x: APART,
+            y: 0.0,
+            stock,
+            clamps: None,
+        });
+        ids::normalize(&mut d);
+        d.relief = Some(patiocnc_core::model::Relief {
+            name: "Hill".into(),
+            nx: 30,
+            ny: 20,
+            res: 1.0,
+            zmax: 5.0,
+            hm: "".into(),
+            x: 40.0,
+            y: 400.0,
+            scale: 1.0,
+            edge: false,
+        });
+        let said = |d: &ProjectData| -> Vec<(usize, [f64; 3], String)> {
+            let of = checks::drawing(d).into_iter();
+            let of = of.filter(|f| f.kind == Kind::BesideSheets);
+            of.map(|f| (f.count, f.at, f.msg)).collect()
+        };
+        assert_eq!(said(&d), [(1, [40.0, 400.0, 0.0], why.to_owned())]);
+        assert_eq!(sheets::relief_beside(&d), Some([40.0, 400.0, 70.0, 420.0]));
+
+        let notes = |out: &patiocnc_core::toolpath::Output| -> Vec<(NoteCode, String)> {
+            let of = out.notes.iter();
+            let of = of.filter(|n| n.op != Some(1) && n.code != NoteCode::StockExceedsMachine);
+            of.map(|n| (n.code, n.sentence())).collect()
+        };
+        let one = [(NoteCode::BesideSheets, why.to_owned())];
+        let made = sheets::generate(&d, Units::Metric).unwrap();
+        assert_eq!(made.len(), 1);
+        assert_eq!(notes(&made[0].out), one, "{kind:?}");
+        for mode in [Split::PerTool, Split::PerOperation] {
+            let files = split::generate_files(&d, Units::Metric, mode).unwrap();
+            assert_eq!(notes(&files[0].out), one, "{kind:?} {mode:?}");
+        }
+        assert!(setup_sheet(&d).contains(why), "{kind:?}");
+
+        // shapes there too: one line says both
+        rect(&mut d, 0, 0, [0.0, 600.0, 20.0, 20.0]);
+        let [(2, _, both)] = &said(&d)[..] else {
+            panic!("{:?}", said(&d))
+        };
+        assert!(
+            both.starts_with("1 shape ") && both.ends_with(why),
+            "{both}"
+        );
+        // on a sheet, and with nothing to carve it, there is nothing to say of it
+        let mut on = d.clone();
+        on.relief.as_mut().unwrap().y = 20.0;
+        let mut idle = d.clone();
+        idle.ops[2].p.kind = OpKind::Online;
+        for d in [on, idle] {
+            assert!(said(&d)
+                .iter()
+                .all(|(n, _, msg)| *n == 1 && !msg.contains(why)));
+            assert_eq!(sheets::relief_beside(&d), None);
+        }
+    }
+}

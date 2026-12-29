@@ -46,6 +46,31 @@ fn parts_beside_the_sheets_are_framed_together() {
     assert_eq!(w.text(), "4 objects lie on no sheet: they are not cut");
 }
 
+/// The relief is framed as the shapes are, when something carves it.
+#[test]
+fn a_relief_beside_the_sheets_is_framed() {
+    let mut d = project(&[[10.0, 10.0, 20.0, 20.0]]);
+    d.relief = Some(patiocnc_core::model::Relief {
+        name: "Hill".into(),
+        nx: 30,
+        ny: 20,
+        res: 1.0,
+        zmax: 5.0,
+        hm: "".into(),
+        x: 40.0,
+        y: 400.0,
+        scale: 1.0,
+        edge: false,
+    });
+    assert_eq!(Waiting::of(&d), Waiting::default());
+    let mut carve = d.ops[0].clone();
+    carve.id = patiocnc_core::ids::OperationId::from_wire(9).unwrap();
+    carve.p.kind = patiocnc_core::opkind::OpKind::Relief;
+    d.ops.push(carve);
+    let w = Waiting::of(&d);
+    assert_eq!((w.objects, w.boxes), (1, vec![[40.0, 400.0, 70.0, 420.0]]));
+}
+
 #[test]
 fn many_places_are_framed_as_one() {
     let parts: Vec<_> = (0..60)

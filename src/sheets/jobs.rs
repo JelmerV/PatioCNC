@@ -248,7 +248,18 @@ fn generate_one(
     if !alone && !job.cuts() {
         return Ok(None);
     }
-    let mut out = toolpath::generate_cached(&job.data, units, cache, cancel)?;
+    let made = toolpath::generate_cached(&job.data, units, cache, cancel);
+    let mut out = made.map_err(|e| match e {
+        GenError::Failed(mut n) if !alone && n.code == NoteCode::NoToolpath => {
+            n.text = format!(
+                "{}: {}",
+                names::with_number(job.index, &job.data.stock.name),
+                n.text
+            );
+            GenError::Failed(n)
+        }
+        e => e,
+    })?;
     if !alone {
         out.notes.retain(|n| {
             let Some(op) = n.op.filter(|_| n.code == NoteCode::NoShapes) else {

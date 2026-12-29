@@ -706,7 +706,7 @@ mod matrix {
     //
     // The matrix forces the fixed machine's line numbers, start/end code, spin-up and work offset onto every project, and
     // none of its projects pauses, draws with a pen, uses a Corners tool, cuts trochoidal loops, carves a photo or has a
-    // plug on a separate piece. These cases close that gap. Every
+    // plug on a sheet of its own. These cases close that gap. Every
     // dialect; metric only unless the units change text the matrix does not show (see tests/golden/README.md).
 
     /// One option case: a small project, the machine options it runs with, and the units and arcs settings it is written in.

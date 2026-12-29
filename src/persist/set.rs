@@ -1,6 +1,6 @@
 //! Several files that belong together: all of them are written, or none is changed.
 use super::{create_temp, dir_of, name_of, replace_file, resolve_target};
-use crate::i18n::tr_f;
+use crate::i18n::{tr, tr_f};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,7 +12,14 @@ pub struct SetError {
     pub file: PathBuf,
     pub error: io::Error,
     /// The files that are new and could not be put back as they were. Nearly always none.
-    pub changed: Vec<PathBuf>,
+    pub changed: Vec<Changed>,
+}
+
+#[derive(Debug)]
+pub struct Changed {
+    pub file: PathBuf,
+    /// Where its old content is; none when there was no such file.
+    pub old: Option<PathBuf>,
 }
 
 impl SetError {
@@ -25,11 +32,21 @@ impl SetError {
                 &[("file", &file), ("e", &self.error)],
             );
         }
-        let names: Vec<_> = self.changed.iter().map(|p| name_of(p)).collect();
-        tr_f(
+        let names: Vec<_> = self.changed.iter().map(|c| name_of(&c.file)).collect();
+        let new = tr_f(
             "{file}: {e}. These files are new and could not be put back, so do not use them with the others: {names}.",
             &[("file", &file), ("e", &self.error), ("names", &names.join(", "))],
-        )
+        );
+        let old = self.changed.iter().filter_map(|c| c.old.as_ref());
+        let old: Vec<_> = old.map(|p| p.display().to_string()).collect();
+        if old.is_empty() {
+            return new;
+        }
+        let kept = tr_f(
+            "What was in them before is kept in: {files}.",
+            &[("files", &old.join(", "))],
+        );
+        format!("{new} {kept}")
     }
 }
 
@@ -68,7 +85,7 @@ pub fn write_all<T>(
         if let Some(old) = &s.old {
             // the only copy of a file that could not be put back stays
             let stuck =
-                (done.as_ref().err()).is_some_and(|e| e.changed.iter().any(|p| p == s.path));
+                (done.as_ref().err()).is_some_and(|e| e.changed.iter().any(|c| c.file == s.path));
             if !stuck {
                 let _ = fs::remove_file(old);
             }
@@ -77,7 +94,7 @@ pub fn write_all<T>(
     done
 }
 
-fn failed(path: &Path, error: io::Error, changed: Vec<PathBuf>) -> SetError {
+fn failed(path: &Path, error: io::Error, changed: Vec<Changed>) -> SetError {
     SetError {
         file: path.to_path_buf(),
         error,
@@ -87,6 +104,10 @@ fn failed(path: &Path, error: io::Error, changed: Vec<PathBuf>) -> SetError {
 
 fn stage(path: &Path, write: impl FnOnce(&mut File) -> io::Result<()>) -> io::Result<Staged<'_>> {
     let target = resolve_target(path)?;
+    if target.is_dir() {
+        let why = tr("there is a folder with this name");
+        return Err(io::Error::new(io::ErrorKind::IsADirectory, why));
+    }
     let (new, mut file) = create_temp(dir_of(&target), &name_of(&target))?;
     let written = (|| {
         if let Ok(old) = fs::metadata(&target) {
@@ -140,7 +161,11 @@ fn place(staged: &[Staged]) -> Result<(), SetError> {
                 };
                 back.is_err()
             });
-            let changed = stuck.map(|s| s.path.to_path_buf()).collect();
+            let changed = stuck.map(|s| Changed {
+                file: s.path.to_path_buf(),
+                old: s.old.clone(),
+            });
+            let changed = changed.collect();
             return Err(failed(s.path, error, changed));
         }
     }
@@ -206,9 +231,29 @@ mod tests {
                 let e = all(&d, &names).unwrap_err();
                 assert_eq!((name_of(&e.file).as_str(), e.changed.len()), (bad, 0));
                 assert!(e.note().contains(bad) && e.note().contains("No file was written"));
+                assert_eq!(e.note().contains("a folder with this name"), bad == "taken");
                 assert_eq!(content(&d), before, "{names:?}");
             }
         }
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// A file that cannot be put back keeps what was in it under another name, and the message says which.
+    #[test]
+    fn what_was_in_a_file_that_is_stuck_can_be_found() {
+        let d = folder("stuck");
+        let changed = |file: &str, old: Option<&str>| Changed {
+            file: d.join(file),
+            old: old.map(|n| d.join(n)),
+        };
+        let mut e = failed(&d.join("c"), io::Error::other("stopped"), vec![]);
+        e.changed = vec![changed("a", Some("a.old")), changed("b", None)];
+        let note = e.note();
+        assert!(note.contains("others: a, b."), "{note}");
+        let kept = format!("before is kept in: {}.", d.join("a.old").display());
+        assert!(note.ends_with(&kept), "{note}");
+        e.changed.remove(0);
+        assert!(!e.note().contains("kept in"), "{}", e.note());
         fs::remove_dir_all(&d).unwrap();
     }
 

@@ -899,6 +899,31 @@ fn only_the_ticked_sheets_are_written() {
     }
 }
 
+/// A split that writes one file says so in the singular.
+#[test]
+fn one_file_of_a_split_is_one_file() {
+    let mut a = sheets();
+    let second = patiocnc_core::sheets::all(a.doc.data())[1].rect();
+    a.edit(None, |d| {
+        let op = d.ops[0].id;
+        d.loops.retain(|l| {
+            let b = patiocnc_core::shapes::bbox(l).unwrap();
+            b[0] < second[0] || b[0] > second[2] || l.uses_operation(op)
+        });
+    });
+    a.regenerate();
+    a.finish_checks();
+    let ids: Vec<_> = (patiocnc_core::sheets::all(a.doc.data()).iter())
+        .map(|s| s.id)
+        .collect();
+    untick(&mut a, [ids[0], ids[2]]);
+    a.ui.export_split = Split::PerOperation;
+    let files = written(&mut a, "one-of-a-split");
+    assert_eq!(files.len(), 1, "{:?}", files.keys());
+    let said = a.ui.error.clone().expect("a message");
+    assert!(said.starts_with("Saved job-sheet-2-copy"), "{said}");
+}
+
 /// Without a tick there is nothing to export, and the ticks are back when the window opens again.
 #[test]
 fn an_export_of_no_sheet_says_to_tick_one() {

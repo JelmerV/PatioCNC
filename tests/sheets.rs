@@ -223,6 +223,15 @@ fn nothing_on_any_sheet_is_an_error_and_one_program_refuses_several_sheets() {
     assert!(e.contains("lies on a sheet"), "{e}");
     rect(&mut d, 0.0, 0.0, 20.0, 20.0);
     assert!(sheets::generate(&d, Units::Metric).is_ok());
+    // what cannot be cut says on which sheet it lies
+    let own = d.clone();
+    d.ops[0].p.kind = OpKind::Pocket;
+    d.sheets[0].stock.name = "Shelves".into();
+    let narrow = rect(&mut d, 260.0, 10.0, 60.0, 1.0);
+    let e = sheets::generate(&d, Units::Metric).unwrap_err();
+    assert!(e.starts_with("Sheet 2: Shelves: No toolpath"), "{e}");
+    d = own;
+    assert!(d.loops.iter().all(|l| l.id != narrow));
     // what would cut everything as one job from sheet 1's stock
     assert!(patiocnc_core::generate(&d, Units::Metric).is_err());
 }

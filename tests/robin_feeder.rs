@@ -424,3 +424,25 @@ fn it_takes_over_the_workshop_of_an_older_copy() {
     let trough = new.ops.iter().find(|o| o.name == "Trough").unwrap();
     assert_eq!(trough.p.pass_depth, Some(3.5));
 }
+
+/// The sheet of the red wood makes room for a wide board, with what is on it, and the file opens.
+#[test]
+fn a_wide_board_moves_the_red_wood_along() {
+    let was = project().data;
+    let mut yours = on_a_machine();
+    yours.stock.w = was.sheets[0].x + 200.0;
+    let mut new = project();
+    workshop::take_over(&mut new.data, &yours);
+    assert_eq!(new.data.stock.w, yours.stock.w);
+    assert!(new.data.sheets[0].x > yours.stock.w);
+    let file = persistence::to_wire(&new, "wide").unwrap();
+    let opened = persistence::load_project_with_report(&file).unwrap().0.data;
+    let cut = |d: &ProjectData| {
+        let parts = sheets::generate(d, Units::Metric).unwrap();
+        parts
+            .iter()
+            .map(|p| p.out.cut_len_mm.round())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(cut(&opened), cut(&on_a_machine()));
+}

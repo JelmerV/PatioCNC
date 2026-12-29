@@ -503,6 +503,7 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                         app.doc.sel_mut().extend(sib);
                     }
                 } else if app.doc.selection().contains(&h) && !cycle_pick {
+                    app.go_to_sheet_of(h);
                     // clicking a selected shape again swaps the resize handles for rotate handles and back
                     // resize handles are for real shapes only: never for a locked drawing, and a selection of
                     // only drill points has none (a point keeps its size); a placed Part is turned, not resized

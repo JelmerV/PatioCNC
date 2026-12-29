@@ -39,7 +39,9 @@ pub(super) fn sheet_label(ctx: &egui::Context, app: &App, at: egui::Pos2, room: 
         return;
     };
     let name = patiocnc_core::sheets::numbered(d, k);
-    let none = !app.gen_stale() && app.tp.state.of_sheet(app.active_sheet()).is_none();
+    // (after a failed generation it is not known)
+    let made = !app.gen_stale() && app.tp.state.output.is_some();
+    let none = made && app.tp.state.of_sheet(app.active_sheet()).is_none();
     egui::Area::new(egui::Id::unique("v3_sheet"))
         .order(crate::notices::layer().order)
         .pivot(egui::Align2::LEFT_BOTTOM)

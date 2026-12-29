@@ -866,7 +866,11 @@ impl App {
             ),
             Ok(done) if done.split => {
                 self.ui.error = None;
-                let mut said = tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]);
+                let names = done.names.join(", ");
+                let mut said = match done.names.len() {
+                    1 => tr_f("Saved {names}.", &[("names", &names)]),
+                    n => tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &n), ("names", &names)]),
+                };
                 let level = match done.warnings.is_empty() {
                     true => Level::Info,
                     false => Level::Warning,

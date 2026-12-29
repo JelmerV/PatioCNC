@@ -37,6 +37,8 @@ pub struct TextTool {
     pub focus: bool,
     /// Where the first line starts (baseline, left), mm.
     pub pos: Option<[f64; 2]>,
+    /// The sheet that was active when a text was placed: the next one starts there too, but not on another sheet.
+    pub placed_on: Option<ObjectId>,
     pub content: String,
     pub size: f64,
     /// Space between letters and extra space at word gaps, as a percentage of the height; and whether the font's kerning pairs apply.
@@ -166,6 +168,7 @@ impl Default for TextTool {
             open: false,
             focus: false,
             pos: None,
+            placed_on: None,
             content: String::new(),
             size: 10.0,
             letter_pct: 0.0,
@@ -664,6 +667,7 @@ pub fn place(app: &mut App) {
         );
         app.command(r);
     }
+    app.tools.text.placed_on = Some(app.active_sheet());
     app.tools.text.open = false;
     app.tools.text.content.clear();
     app.tools.text.key.clear();
@@ -1002,6 +1006,11 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         }
     }
     // text starts at the XY zero until a position is clicked or typed
+    let sheet = app.active_sheet();
+    let last = app.tools.text.placed_on.take();
+    if last.is_some_and(|on| on != sheet) && app.tools.text.edit.is_none() {
+        app.tools.text.pos = None;
+    }
     if app.tools.text.pos.is_none() {
         let (zx, zy) = app.sheet().work_zero();
         app.tools.text.pos = Some([zx, zy]);

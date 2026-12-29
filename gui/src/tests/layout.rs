@@ -111,6 +111,7 @@ fn run_language(code: &str) {
             None,
             Some(Kind::NamePlate),
             Some(Kind::Box),
+            Some(Kind::TwoSheets),
             Some(Kind::Relief),
             Some(Kind::ShapedRelief),
             Some(Kind::Oval),

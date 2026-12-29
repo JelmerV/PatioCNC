@@ -1,6 +1,6 @@
 //! Small shared widgets.
 pub mod number;
-mod typed;
+pub(crate) mod typed;
 use eframe::egui::{
     self,
     text::{CCursor, CCursorRange},

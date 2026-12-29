@@ -388,6 +388,7 @@ fn precision_input_waits_for_the_panel_to_close() {
         focus: true,
         diam: false,
         inch: false,
+        on: Default::default(),
         pos: egui::pos2(150., 260.),
     });
     rig.settle();

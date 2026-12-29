@@ -49,7 +49,7 @@ fn project(stop: Option<bool>) -> ProjectData {
     d
 }
 
-/// The program as `patio-gcode -o` writes it: one part, no plug piece.
+/// The program as `patio-gcode -o` writes it: one part, no plug sheet.
 fn output(d: &ProjectData) -> Output {
     let mut parts =
         patiocnc_core::sheets::generate(d, Units::Metric).unwrap_or_else(|e| panic!("{e}"));

@@ -21,10 +21,15 @@ pub fn label(d: &ProjectData, k: usize) -> String {
 
 /// Sheet `k` with its number, for where the sheets are listed or told apart: "Sheet 2", or "Sheet 2: Shelves".
 pub fn numbered(d: &ProjectData, k: usize) -> String {
+    with_number(k, all(d).get(k).map_or("", |s| &s.stock.name))
+}
+
+/// [`numbered`] of a sheet by its name.
+pub(super) fn with_number(k: usize, name: &str) -> String {
     let number = tr_f("Sheet {n}", &[("n", &(k + 1))]);
-    match all(d).get(k).map(|s| s.stock.name.trim()) {
-        Some(name) if !name.is_empty() => format!("{number}: {name}"),
-        _ => number,
+    match name.trim() {
+        "" => number,
+        name => format!("{number}: {name}"),
     }
 }
 

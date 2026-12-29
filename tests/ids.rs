@@ -254,6 +254,7 @@ fn samples_and_example_projects_round_trip_with_exact_ids() {
     for kind in [
         sample::Kind::NamePlate,
         sample::Kind::Box,
+        sample::Kind::TwoSheets,
         sample::Kind::Relief,
         sample::Kind::ShapedRelief,
         sample::Kind::Oval,

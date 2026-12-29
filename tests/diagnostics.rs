@@ -4,7 +4,7 @@ use patiocnc_core::opkind::Setting;
 use patiocnc_core::toolpath::{
     generate_cached, Cache, Cancel, GenError, Note, NoteCode, NoteLevel, Remedy,
 };
-use patiocnc_core::{load_project, ProjectData, Units};
+use patiocnc_core::{load_project, sample::Kind, ProjectData, Units};
 use std::path::PathBuf;
 
 fn project(name: &str) -> ProjectData {
@@ -40,8 +40,12 @@ fn failure(d: &ProjectData) -> Note {
 /// the same diagnostics, context included.
 #[test]
 fn notes_name_their_operation_by_position_and_id_deterministically() {
-    for name in FIXTURES {
-        let d = project(name);
+    let mut all: Vec<(&str, ProjectData)> = FIXTURES.iter().map(|n| (*n, project(n))).collect();
+    let mut f = shapes::blank_project();
+    patiocnc_core::sample::fill_kind(&mut f.data, false, Kind::TwoSheets).unwrap();
+    let jobs = patiocnc_core::sheets::jobs(&f.data).into_iter();
+    all.extend(jobs.map(|job| ("a sheet of the box", job.data.into_owned())));
+    for (name, d) in all {
         let a = generate_cached(&d, Units::Metric, &Cache::new(), &Cancel::never())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let b = generate_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap();

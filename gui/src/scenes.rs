@@ -868,6 +868,7 @@ impl App {
                 focus: true,
                 diam: false,
                 inch: a.ui.disp_in,
+                on: a.active_sheet(),
                 pos: eframe::egui::pos2(x, y),
             });
         }

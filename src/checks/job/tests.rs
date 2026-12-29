@@ -121,6 +121,41 @@ fn a_line_about_the_whole_job_is_said_once() {
         said(&found(&d, made(&d), &both(post)), "no pauses").len(),
         1
     );
+    // a sheet that does not have it is not one it is said of
+    let mut three = d.clone();
+    let mut last = d.sheets[0].clone();
+    (last.id, last.x) = (crate::ids::ObjectId::NONE, last.x + last.stock.w + 500.);
+    let mut cut = d.loops[0].clone();
+    crate::shapes::translate(&mut cut, last.x, 0.);
+    three.sheets.push(last);
+    three.loops.push(cut);
+    normalize(&mut three);
+    let parts = made(&three);
+    assert_eq!(parts.len(), 3);
+    let op = three
+        .ops
+        .iter()
+        .position(|o| three.loops[0].uses_operation(o.id));
+    let of = |notes: &[usize], op: Option<usize>| {
+        let note = |k: &usize| {
+            let n = Note::warning("⚠ held").code(NoteCode::CustomFeedsHeld);
+            (*k, op.map_or(n.clone(), |op| n.op(op)))
+        };
+        let notes: Vec<_> = notes.iter().map(note).collect();
+        let said = said(&found(&three, parts.clone(), &notes), "held");
+        said.iter().map(|(_, f)| f.sheet).collect::<Vec<_>>()
+    };
+    // the first operation cuts on the first and the last sheet
+    assert_eq!(of(&[0, 2], op), [None]);
+    assert_eq!(of(&[2], op), [Some(2)]);
+    let machine = Note::warning("⚠ limits").code(NoteCode::MachineLimits);
+    let on = |parts_: &[usize]| {
+        let notes: Vec<_> = parts_.iter().map(|k| (*k, machine.clone())).collect();
+        let said = said(&found(&three, parts.clone(), &notes), "limits");
+        said.iter().map(|(_, f)| f.sheet).collect::<Vec<_>>()
+    };
+    assert_eq!(on(&[0, 1, 2]), [None]);
+    assert_eq!(on(&[0, 2]), [Some(0), Some(2)]);
     // of an operation, it goes with the program that cuts it
     let feeds = Note::warning("⚠ held")
         .code(NoteCode::CustomFeedsHeld)

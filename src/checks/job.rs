@@ -319,7 +319,7 @@ fn collect(made: &ProjectData, programs: &[Program<'_>], check: bool) -> Found {
     let (outside, too_large) = (drawn(Kind::OutsideStock), drawn(Kind::StockExceedsMachine));
     let beside = drawn(Kind::BesideSheets);
     let several = sheets::several(made);
-    let mut found: Found = vec![];
+    let mut all: Vec<(usize, Finding, bool)> = vec![];
     for (part, program) in programs.iter().enumerate() {
         let Program { index, data, out } = *program;
         let mut checked = if check {
@@ -363,17 +363,8 @@ fn collect(made: &ProjectData, programs: &[Program<'_>], check: bool) -> Found {
             !cuts(data) && programs.iter().any(|p| cuts(p.data))
         };
         let mut add = |mut f: Finding, shared: bool| {
-            let same = |g: &Finding| {
-                (g.kind, g.op, g.at, g.count, &g.msg) == (f.kind, f.op, f.at, f.count, &f.msg)
-            };
-            match found.iter_mut().find(|(_, g)| shared && same(g)) {
-                Some((from, g)) if *from != part => g.sheet = None,
-                Some(_) => {}
-                None => {
-                    f.sheet = several.then_some(index);
-                    found.push((part, f));
-                }
-            }
+            f.sheet = several.then_some(index);
+            all.push((part, f, shared));
         };
         for f in checked {
             let shared = f.op.is_none() && f.mv.is_none() && f.kind != Kind::ZeroMismatch;
@@ -407,6 +398,7 @@ fn collect(made: &ProjectData, programs: &[Program<'_>], check: bool) -> Found {
             add(f, false);
         }
     }
+    let mut found = shared_once(all, programs);
     once_each(&mut found, &drawing);
     let post = crate::post::for_machine(&made.machine_or_default());
     if post.is_ok_and(|p| p.caps.tool_change == ToolChangeMode::Atc) {
@@ -414,6 +406,38 @@ fn collect(made: &ProjectData, programs: &[Program<'_>], check: bool) -> Found {
         found.extend(clash.map(|msg| (0, finding(Kind::ToolNumbers, None, msg))));
     }
     found
+}
+
+/// Makes one line of what is `shared` by every program it can be said of, without a sheet. What only some of them have stays a line for
+/// each, with its sheet.
+fn shared_once(all: Vec<(usize, Finding, bool)>, programs: &[Program<'_>]) -> Found {
+    let same = |f: &Finding, g: &Finding| {
+        (g.kind, g.op, g.at, g.count, &g.msg) == (f.kind, f.op, f.at, f.count, &f.msg)
+    };
+    let mut found: Vec<(usize, Finding, bool)> = Vec::with_capacity(all.len());
+    for (part, f, shared) in all {
+        let twin = |(p, g, s): &&(usize, Finding, bool)| *p == part && *s && same(&f, g);
+        if !shared || !found.iter().any(|g| twin(&g)) {
+            found.push((part, f, shared));
+        }
+    }
+    let mut out: Found = Vec::with_capacity(found.len());
+    let mut said: Vec<Finding> = vec![];
+    for (part, f, shared) in &found {
+        if *shared && said.iter().any(|g| same(f, g)) {
+            continue;
+        }
+        let has = |k: usize| found.iter().any(|(p, g, s)| *p == k && *s && same(f, g));
+        let can = |p: &Program<'_>| f.op.is_none_or(|k| sheets::cuts_with(p.data, k));
+        let every = programs.iter().enumerate().all(|(k, p)| has(k) || !can(p));
+        let mut f = f.clone();
+        if *shared && every && (0..programs.len()).any(|k| k != *part && has(k)) {
+            said.push(f.clone());
+            f.sheet = None;
+        }
+        out.push((*part, f));
+    }
+    out
 }
 
 /// Leaves out what the list says twice of one operation in the same words: once in one program, and not again when the check of the

@@ -473,7 +473,7 @@ pub(super) fn paint(
         }
     }
     if let Some(p) = typed_at {
-        if let Some(all) = crate::dynin::preview(app, p, zero) {
+        if let Some(all) = crate::dynin::preview(app, p) {
             for v in all {
                 painter.add(egui::Shape::line(
                     v.iter().map(|q| to_s(*q)).collect(),

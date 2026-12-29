@@ -175,6 +175,8 @@ impl App {
         } else {
             timing.as_ref()
         };
+        // worked out, and nothing is cut from this sheet
+        let bare = several && timing.is_some() && own.is_none();
         let footer = totals.size().y + ui.spacing().item_spacing.y;
         egui::ScrollArea::vertical()
             .id_salt("navigator_operations")
@@ -185,6 +187,7 @@ impl App {
                 let mut rows = Vec::with_capacity(d.ops.len());
                 for (i, op) in d.ops.iter().enumerate() {
                     let time = (shown.and_then(|t| t.ops.get(i))).map(|t| t.total());
+                    let time = time.or(bare.then_some(0.0));
                     let here = Here {
                         cuts: &cuts,
                         cut: cuts.on(i, on),

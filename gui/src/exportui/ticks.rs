@@ -113,6 +113,25 @@ mod tests {
         }
     }
 
+    /// The question before the export lies over the window: a removal and its undo there show the same second sheet again, and the ticks
+    /// still go, with the word for it.
+    #[test]
+    fn ticks_do_not_go_silently_under_the_question() {
+        let mut a = sheets();
+        without(&mut a, 0);
+        a.ui.win.export_warn = true;
+        a.set_active_sheet(ObjectId::NONE);
+        a.remove_sheet();
+        worked_out(&mut a);
+        drawn(&mut a);
+        a.run_action(&Default::default(), ActionId::Undo);
+        worked_out(&mut a);
+        drawn(&mut a);
+        a.ui.win.export_warn = false;
+        assert_eq!(exported(&a), [0, 1, 2]);
+        assert!(drawn(&mut a).iter().any(|t| t == tr(AGAIN)));
+    }
+
     /// A sheet after the second one goes or comes: the first is still the first, so the ticks stay.
     #[test]
     fn ticks_stay_when_a_later_sheet_is_removed() {

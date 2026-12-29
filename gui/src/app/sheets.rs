@@ -69,6 +69,14 @@ impl App {
         }
     }
 
+    /// Makes the sheet that `id` is cut from the active one: a click on what is selected already, after another sheet was picked.
+    pub(crate) fn go_to_sheet_of(&mut self, id: ObjectId) {
+        let one = Selection::from([id]);
+        if let Some(on) = sheets::of_selection(self.doc.data(), &one, self.active_sheet()) {
+            self.set_active_sheet(on);
+        }
+    }
+
     /// A shape that is started on a sheet is of that sheet: it becomes the active one.
     pub(crate) fn draw_on_sheet(&mut self, f: &ToolFrame, events: &[CanvasEvent]) {
         let draws = !matches!(

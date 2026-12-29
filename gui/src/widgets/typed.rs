@@ -50,6 +50,11 @@ struct TypedFirst {
     lets_go: Option<Id>,
 }
 
+/// Whether something is in the queue, so that what comes now is given to the window later.
+pub(crate) fn waiting(ctx: &egui::Context) -> bool {
+    ctx.with_plugin(|p: &mut TypedFirst| !p.queue.is_empty()) == Some(true)
+}
+
 /// The number in the field `rect` is being typed in this frame.
 pub(super) fn typing(ui: &egui::Ui, id: Id, rect: Rect) {
     let ctx = ui.ctx();
@@ -100,10 +105,11 @@ impl egui::Plugin for TypedFirst {
 
     fn input_hook(&mut self, ctx: &egui::Context, input: &mut egui::RawInput) {
         let now = ctx.cumulative_frame_nr();
+        let late = !self.queue.is_empty();
         self.queue.push_back(std::mem::take(&mut input.events));
         if now > self.until {
             input.events = self.next();
-            // it waits once, also when the field takes the keyboard again
+            // it waits once. That is only a safeguard, for a field that would take the keyboard again by itself
             let waited = usize::from(std::mem::take(&mut self.waited));
             if let Some(typing) = self.typing_in(ctx, now) {
                 let ends = |e: &Event| typing.ended_by(ctx, e);
@@ -114,6 +120,9 @@ impl egui::Plugin for TypedFirst {
                     self.until = now + 2;
                     self.lets_go = Some(typing.id);
                 }
+            }
+            if late {
+                crate::csd::tab_keys(ctx, input);
             }
         }
         if !self.queue.is_empty() {

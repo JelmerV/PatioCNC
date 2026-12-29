@@ -161,8 +161,7 @@ fn typed_values_draw_the_same_curve_shapes() {
         r.frame(vec![Event::PointerMoved(at(10.0, 10.0))]);
         r.type_values(&values);
         // what is shown while typing is the shape Enter makes
-        let zero = r.app.doc.data().stock.work_zero_xy();
-        let shown = crate::dynin::preview(&r.app, [10.0, 10.0], zero).expect("shown");
+        let shown = crate::dynin::preview(&r.app, [10.0, 10.0]).expect("shown");
         let mut made = shapes::points(&drawing.shape().expect("draws"));
         made.push(made[0]);
         assert_eq!(shown, vec![made], "{mode:?}");
@@ -509,5 +508,61 @@ fn a_typed_length_that_is_too_large_is_named() {
         let open = r.app.canvas.dyn_in.as_ref().expect("the values stay");
         assert_eq!(open.vals.len(), values.len());
         assert!(open.vals[open.active].contains("9000000"));
+    }
+}
+
+/// A 200 × 100 sheet at the origin and one at 250.
+fn with_a_second_sheet(r: &mut Rig) -> patiocnc_core::ids::ObjectId {
+    r.app.edit(None, |d| {
+        (d.stock.w, d.stock.h) = (200.0, 100.0);
+        d.sheets.push(patiocnc_core::model::Sheet {
+            id: Default::default(),
+            x: 250.0,
+            y: 0.0,
+            stock: d.stock.clone(),
+            clamps: None,
+        });
+        patiocnc_core::ids::normalize(d);
+    });
+    r.app.canvas.fit_pending = false;
+    r.app.doc.data().sheets[0].id
+}
+
+/// Typed values that are not entered yet keep counting from the sheet they were typed for.
+#[test]
+fn typed_values_stay_with_the_sheet_they_were_typed_for() {
+    let mut r = Rig::tool(Mode::Rect);
+    let on = with_a_second_sheet(&mut r);
+    r.frame(vec![Event::PointerMoved(at(10.0, 10.0))]);
+    r.type_values(&["20", "30", "60", "40"]);
+    let shown = crate::dynin::preview(&r.app, [10.0, 10.0]);
+    r.app.set_active_sheet(on);
+    assert_eq!(crate::dynin::preview(&r.app, [10.0, 10.0]), shown);
+    r.key(Key::Enter);
+    assert_eq!(shapes::bbox(r.one()), Some([20.0, 30.0, 80.0, 70.0]));
+}
+
+/// A click on what is selected already shows its sheet again after another one was picked.
+#[test]
+fn a_click_on_the_selected_shape_goes_back_to_its_sheet() {
+    for step in [Step::Design, Step::Operations] {
+        let mut r = Rig::tool(Mode::Rect);
+        r.app.edit(None, |d| {
+            d.loops
+                .push(shapes::new_rect([20.0, 20.0], [60.0, 60.0], 0.0, None));
+            patiocnc_core::ids::normalize(d);
+        });
+        let on = with_a_second_sheet(&mut r);
+        r.app.canvas.mode = Mode::Select;
+        r.app.ui.step = step;
+        let id = r.one().id;
+        r.app.doc.set_selection(Selection::from([id]));
+        r.app.follow_selection();
+        r.app.set_active_sheet(on);
+        r.app.follow_selection();
+        assert_eq!(r.app.active_sheet(), on);
+        r.click(at(20.0, 40.0));
+        assert!(r.app.doc.selection().contains(&id));
+        assert!(r.app.active_sheet().is_none(), "{step:?}");
     }
 }

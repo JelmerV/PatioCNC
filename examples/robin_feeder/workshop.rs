@@ -1,6 +1,10 @@
 //! The same feeder for a workshop that has cut it before: what the maker set in their own copy, on the new shapes.
-use patiocnc_core::model::{OpParams, ProjectData, Tool};
+use patiocnc_core::commands;
+use patiocnc_core::document::Document;
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::model::{OpParams, ProjectData, ProjectFile, Stock, Tool};
 use patiocnc_core::opkind::OpKind;
+use patiocnc_core::shapes::blank_project;
 
 /// Takes over the machine, the job settings, the tools of the same kind and size, the pass depths of operations with the same name,
 /// how deep a V-carve may go, the thickness of the red wood, and the board if every part fits on it.
@@ -40,6 +44,21 @@ pub fn take_over(new: &mut ProjectData, yours: &ProjectData) {
         }
     }
     if yours.stock.w >= new.stock.w && yours.stock.h >= new.stock.h {
-        (new.stock.w, new.stock.h) = (yours.stock.w, yours.stock.h);
+        // the sheet of the red wood makes room for it
+        let board = Stock {
+            w: yours.stock.w,
+            h: yours.stock.h,
+            ..new.stock.clone()
+        };
+        let mut doc = Document::new(
+            ProjectFile {
+                data: new.clone(),
+                ..blank_project()
+            },
+            String::new(),
+        );
+        if commands::sheets::set_stock(&mut doc, ObjectId::NONE, board).is_ok() {
+            new.clone_from(doc.data());
+        }
     }
 }

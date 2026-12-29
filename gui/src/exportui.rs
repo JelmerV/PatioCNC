@@ -358,10 +358,12 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         app.cancel_export();
     }
     // the question before the export stands in its place
+    if app.ui.win.export {
+        app.ui.export_ticks.renew(app.doc.data());
+    }
     if !app.ui.win.export || app.ui.win.export_warn {
         return;
     }
-    app.ui.export_ticks.renew(app.doc.data());
     let question = app.export_question();
     let name = app.file_stem("output");
     let (mut close, mut go) = (false, false);

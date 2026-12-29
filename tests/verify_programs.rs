@@ -207,6 +207,21 @@ fn the_fluted_column_is_clean_in_every_variant() {
     }
 }
 
+/// Each sheet of the box is a program of its own.
+#[test]
+fn the_box_on_two_sheets_is_clean_in_every_variant() {
+    use patiocnc_core::sample::{fill_kind, Kind};
+    let mut f = shapes::blank_project();
+    fill_kind(&mut f.data, false, Kind::TwoSheets).unwrap();
+    for (v, d) in variants(&f.data) {
+        let jobs = patiocnc_core::sheets::jobs(&d);
+        assert_eq!(jobs.len(), 2);
+        for job in jobs {
+            check(&format!("sheet {}/{v}", job.index + 1), &job.data);
+        }
+    }
+}
+
 #[test]
 fn a_plug_on_another_sheet_is_clean() {
     use patiocnc_core::opkind::OpKind;

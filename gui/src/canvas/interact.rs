@@ -77,7 +77,6 @@ impl App {
     ) -> InteractOut {
         let app = self;
         let rect = frame.rect;
-        let zero = frame.zero;
         let view = frame.view;
         let hover_w = frame.hover_w;
         let input = &frame.input;
@@ -213,7 +212,7 @@ impl App {
         // Preserve precision input without letting its foreground form paint over
         // a panel or consume the panel's Tab and Enter keys.
         if app.ui.overlay().is_none() {
-            crate::dynin::drive(ctx, app, resp.hovered(), typed_at, zero, rect);
+            crate::dynin::drive(ctx, app, resp.hovered(), typed_at, rect);
         } else if let Some(input) = app.canvas.dyn_in.as_mut() {
             input.focus = true;
         }

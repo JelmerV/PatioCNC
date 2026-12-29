@@ -272,3 +272,34 @@ fn a_first_number_can_be_undone_at_once() {
     assert_eq!(rig.app.doc.history().redo_len(), 1);
     assert_eq!(sizes(&rig), before);
 }
+
+/// Tab soon after the click that ends a number goes on from the clicked field, also while that click still waits.
+#[test]
+fn tab_after_the_click_goes_on_from_the_clicked_field() {
+    for fps in [60., 30., 20., 10.] {
+        for after in [60., 100., 150., 200., 400.] {
+            let mut rig = rig(1, 1.);
+            rig.type_over("w", "170");
+            let h = field(&rig, "h");
+            let step = 1000. / fps;
+            // (a clicked field takes what comes from the second frame on, also without anything that waits)
+            let tab = 80. + f64::max(after, 2.2 * step);
+            let events = [
+                (1., Event::PointerMoved(h)),
+                (20., button(h, true)),
+                (80., button(h, false)),
+                (tab, key(egui::Key::Tab)),
+                (tab + 2.2 * step + 60., text("23")),
+                (tab + 2.2 * step + 120., key(egui::Key::Enter)),
+            ];
+            play(&mut rig, step, &events);
+            let t = rig.app.doc.data().stock.t;
+            let got = (sizes(&rig), t);
+            assert_eq!(
+                got,
+                (vec![(170., 100.)], 23.),
+                "{fps} per second, {after} ms"
+            );
+        }
+    }
+}

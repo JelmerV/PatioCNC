@@ -672,7 +672,7 @@ fn the_spindle_stop_property_comes_from_the_machine() {
     );
     let o = generate(&d, Units::Metric).unwrap();
     assert!(o.lines.contains(&"M06T5".to_string()) && o.lines.contains(&"G43H5".to_string()));
-    // and the whole program, its split files and its plug pieces all write with it
+    // and the whole program, its split files and the programs of its plug sheets all write with it
     assert!(
         patiocnc_core::sheets::generate(&d, Units::Metric).unwrap()[0]
             .out

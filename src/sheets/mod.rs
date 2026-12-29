@@ -321,7 +321,7 @@ pub fn under_the_relief(d: &ProjectData) -> Option<ObjectId> {
     all(d).get(k).map(|s| s.id)
 }
 
-/// The sheets that something of the selection lies on, each thing as a whole, the one with the most first. Empty with one sheet, and
+/// The sheets that shapes of the selection lie on, those in groups included, the one with the most first. Empty with one sheet, and
 /// when nothing selected lies on one.
 pub fn holding(d: &ProjectData, sel: &Selection) -> Vec<ObjectId> {
     if !several(d) || sel.is_empty() {
@@ -329,12 +329,13 @@ pub fn holding(d: &ProjectData, sel: &Selection) -> Vec<ObjectId> {
     }
     let (sheets, places) = (all(d), Places::new(d));
     let mut on: Vec<(usize, ObjectId)> = sheets.iter().map(|s| (0, s.id)).collect();
-    let shapes = (d.loops.iter().filter(|l| sel.contains(&l.id))).map(crate::shapes::bbox);
+    let shapes = (d.loops.iter().filter(|l| sel.contains(&l.id)))
+        .filter_map(|l| Some((places.of(crate::shapes::bbox(l)?)?, 1)));
     let groups =
-        (d.instances.iter().filter(|i| sel.contains(&i.id))).map(|i| crate::parts::part_bbox(d, i));
-    for k in (shapes.chain(groups).flatten()).filter_map(|b| places.of(b)) {
-        if let Some(n) = on.get_mut(k) {
-            n.0 += 1;
+        (d.instances.iter().filter(|i| sel.contains(&i.id))).flat_map(|i| divided::shapes_on(d, i));
+    for (k, n) in shapes.chain(groups) {
+        if let Some(on) = on.get_mut(k) {
+            on.0 += n;
         }
     }
     on.retain(|n| n.0 > 0);

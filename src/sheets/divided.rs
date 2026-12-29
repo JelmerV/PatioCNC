@@ -1,55 +1,112 @@
-//! Groups with parts on several sheets, as *Nest* over sheets leaves them. A shape is cut from the sheet it lies on, whatever group it
-//! is in, so what is done to one sheet reaches only the parts that lie there.
-use std::collections::{HashMap, HashSet};
+//! What belongs to which sheet, for what is done to one of them. Each shape goes with the sheet it lies on, whatever group it is in: *Nest*
+//! over sheets leaves groups with parts on several. What lies on none, such as a hole in the part of a plate that sticks out over an
+//! edge, goes with what it lies in or on ([`Homes`]).
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use super::Places;
+use super::{shared, Places};
 use crate::expand::{self, CellId};
 use crate::i18n::tr_f;
 use crate::ids::ObjectId;
-use crate::model::ProjectData;
-use crate::nesting::reachable_from;
+use crate::model::{PartInstance, ProjectData};
+use crate::nesting::{reachable_from, Defs};
 use crate::parts::{self, lift, regroup};
 use crate::selection::Selection;
 use crate::shapes::{self, linked};
 
-/// The sheets (places in `sheets::all`) each placed group and each of its array copies has cut shapes on; `None` is on no sheet. A
-/// group of which nothing is cut is not in it.
-pub(crate) type Spread = HashMap<(ObjectId, Option<CellId>), HashSet<Option<usize>>>;
+/// The sheets (places in `sheets::all`) each placed group and each of its array copies has shapes on, cut or not; `None` is on no sheet
+/// and in nothing that is on one.
+type Spread = HashMap<(ObjectId, Option<CellId>), HashSet<Option<usize>>>;
 
-pub(crate) fn spread(d: &ProjectData) -> Spread {
-    let places = Places::new(d);
-    let cut = expand::for_cutting(d);
-    let mut out = Spread::new();
-    for (l, from) in cut.data.loops.iter().zip(&cut.provenance) {
-        let (Some(i), Some(b)) = (from.instance, shapes::bbox(l)) else {
-            continue;
+/// Which sheet the things of a drawing go with.
+pub(crate) struct Homes {
+    places: Places,
+    /// The shapes that lie on a sheet: their boxes, and which sheet.
+    on: Vec<([i64; 4], usize)>,
+    pub spread: Spread,
+}
+
+impl Homes {
+    pub(crate) fn of(d: &ProjectData) -> Self {
+        let places = Places::new(d);
+        // what is not cut has its place too
+        let mut all = d.clone();
+        let nested = all.parts.iter_mut().flat_map(|p| &mut p.children);
+        for i in all.instances.iter_mut().chain(nested) {
+            i.skip = false;
+        }
+        let x = expand::for_cutting(&all);
+        let boxes: Vec<_> = (x.data.loops.iter().zip(&x.provenance))
+            .filter_map(|(l, from)| Some((shapes::bbox(l)?, from)))
+            .collect();
+        let mut out = Self {
+            on: (boxes.iter())
+                .filter_map(|(b, _)| Some((Places::solid(*b), places.of(*b)?)))
+                .collect(),
+            places,
+            spread: Spread::new(),
         };
-        if !l.ops.is_empty() {
-            out.entry((i, from.cell)).or_default().insert(places.of(b));
+        for (b, from) in boxes {
+            if let Some(i) = from.instance {
+                let home = out.at(b);
+                let on = out.spread.entry((i, from.cell)).or_default();
+                on.insert(home);
+            }
+        }
+        out
+    }
+
+    /// The sheet a thing with this box (mm) goes with: the one it lies on, or else that of the shape that covers most of it, the
+    /// smallest of equals.
+    pub(crate) fn at(&self, bbox: [f64; 4]) -> Option<usize> {
+        self.places.of(bbox).or_else(|| {
+            let b = Places::solid(bbox);
+            let over = (self.on.iter()).map(|(o, k)| (shared(o, &b), shared(o, o), *k));
+            over.filter(|o| o.0 > 0)
+                .min_by_key(|(covers, size, _)| (std::cmp::Reverse(*covers), *size))
+                .map(|(.., k)| k)
+        })
+    }
+
+    /// The sheets that placed group `id` has shapes on.
+    pub(crate) fn sheets(&self, id: ObjectId) -> HashSet<usize> {
+        let on = self.spread.get(&(id, None));
+        on.into_iter().flatten().filter_map(|k| *k).collect()
+    }
+}
+
+/// How many shapes placed group `id` has on each sheet, hidden ones too.
+pub(crate) fn shapes_on(d: &ProjectData, i: &PartInstance) -> BTreeMap<usize, usize> {
+    let places = Places::new(d);
+    let defs = Defs::new(d);
+    let mut out = BTreeMap::new();
+    for level in defs.levels(i) {
+        let placed = (level.part.loops.iter()).map(|l| parts::shape_world(&level.place, l));
+        for k in placed.filter_map(|l| places.of(shapes::bbox(&l)?)) {
+            *out.entry(k).or_default() += 1;
         }
     }
     out
 }
 
-/// The placed groups with parts on more than one sheet, or beside one, whose parts can be moved each on its own. One with linked copies or
-/// in a live array moves as a whole, and so does one with an inlay, whose plug has a place of its own (`plugs::move_in_groups`).
-pub(crate) fn movable(d: &ProjectData) -> Selection {
-    let mut ids: Selection = (spread(d).into_iter())
-        .filter(|(_, on)| on.len() > 1)
-        .map(|((id, _), _)| id)
-        .collect();
-    let inlay = |i: &crate::model::PartInstance| {
+/// The placed groups with shapes on more than one sheet: those of which each shape can be moved on its own, and those that move as a
+/// whole because they have linked copies or are in a live array. A group with an inlay is in neither: its plug has a place of its own
+/// (`plugs::move_in_groups`).
+pub(crate) fn over_sheets(d: &ProjectData) -> (Selection, Selection) {
+    if d.instances.is_empty() {
+        return Default::default();
+    }
+    let homes = Homes::of(d);
+    let inlay = |i: &PartInstance| {
         let mut held = reachable_from(d, [i.part]).into_iter();
         held.any(|p| (d.parts.iter()).any(|q| q.id == p && linked::has_inlay(q)))
     };
-    ids.retain(|id| {
-        parts::instance(d, *id).is_some_and(|i| !inlay(i))
-            && lift::lift(d, &Selection::from([*id])).is_ok()
-    });
-    ids
+    (d.instances.iter())
+        .filter(|i| homes.sheets(i.id).len() > 1 && !inlay(i))
+        .map(|i| i.id)
+        .partition(|id| lift::lift(d, &Selection::from([*id])).is_ok())
 }
 
-/// A copy of placed group `id`, in the same place, with only the shapes that lie on sheet `k`. It is a group of its own, linked to
+/// A copy of placed group `id`, in the same place, with only the shapes that go with sheet `k`. It is a group of its own, linked to
 /// nothing. Returns what it is made of: the group, or loose shapes when they cannot go back into one.
 pub(crate) fn copy_on(d: &mut ProjectData, id: ObjectId, k: usize) -> Selection {
     let Some(copy) = parts::duplicate_instance(d, id, 0.0, 0.0) else {
@@ -99,11 +156,11 @@ fn own_definitions(d: &mut ProjectData, part: ObjectId) -> ObjectId {
     own
 }
 
-/// Takes the shapes of `shapes` that do not lie on sheet `k` out of the drawing. A linked feature that is not there whole becomes plain
+/// Takes the shapes of `shapes` that do not go with sheet `k` out of the drawing. A linked feature that is not there whole becomes plain
 /// shapes. Returns those that stay.
 fn keep_on(d: &mut ProjectData, shapes: &Selection, k: usize) -> Selection {
-    let places = Places::new(d);
-    let on = |l: &crate::model::LoopData| shapes::bbox(l).and_then(|b| places.of(b)) == Some(k);
+    let homes = Homes::of(d);
+    let on = |l: &crate::model::LoopData| shapes::bbox(l).and_then(|b| homes.at(b)) == Some(k);
     let left: Selection = (d.loops.iter())
         .filter(|l| shapes.contains(&l.id) && on(l))
         .map(|l| l.id)

@@ -127,6 +127,32 @@ fn a_dragged_part_shows_its_sheet_and_takes_it_along() {
     assert_eq!(r.app.active_sheet(), ObjectId::NONE);
 }
 
+/// Of a group with parts on several sheets, a click or a press makes the sheet of the part under it the active one.
+#[test]
+fn a_part_of_a_group_leads_to_its_own_sheet() {
+    let (mut r, second) = rig();
+    let shapes = [
+        r.rect([20.0, 20.0], [60.0, 60.0]),
+        r.rect([270.0, 20.0], [310.0, 60.0]),
+    ];
+    r.app.edit(None, |d| {
+        patiocnc_core::parts::make_part(d, &shapes.into(), "Set");
+    });
+    r.app.doc.set_selection(Default::default());
+    for (x, sheet) in [
+        (20.0, ObjectId::NONE),
+        (270.0, second),
+        (20.0, ObjectId::NONE),
+    ] {
+        r.click(at(x, 40.0));
+        r.app.follow_selection();
+        assert_eq!(r.app.active_sheet(), sheet, "{x}");
+    }
+    r.app.doc.set_selection(Default::default());
+    let _ = r.drag_to(at(270.0, 40.0), at(290.0, 40.0));
+    assert_eq!(r.app.active_sheet(), second);
+}
+
 /// The relief marks the sheet it would go to as a part does, and waits no more once it lies on one.
 #[test]
 fn a_dragged_relief_shows_its_sheet() {

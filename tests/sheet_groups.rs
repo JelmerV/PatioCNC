@@ -1,4 +1,5 @@
-//! Groups with parts on several sheets, as *Nest* leaves them: what is done to one sheet reaches only the parts that lie on it.
+//! What is done to one sheet reaches only the parts that lie on it: of groups with parts on several, as *Nest* leaves them, and with what
+//! sticks out over an edge.
 use std::collections::BTreeMap;
 
 use patiocnc_core::commands::{sheets as cmd, tools::commit};
@@ -223,4 +224,119 @@ fn sheets_of_nested_groups_are_copied_and_resized_alone() {
     assert_eq!((d.instances.len(), d.loops.len()), (2, 0));
     assert!(!d.sheets.is_empty());
     each_sheet_alone(d);
+}
+
+/// A hole in the part of a plate that sticks out over an edge lies on no sheet itself. It stays with its plate: in the copy of the
+/// sheet, and on a sheet that grows until the plate fits.
+#[test]
+fn a_hole_beyond_the_edge_stays_with_its_plate() {
+    // how the plate and its hole are drawn: loose, a group, a group with a linked copy elsewhere
+    for how in 0..3 {
+        for top in [false, true] {
+            let mut d = row::<2>(300.0, 300.0);
+            if top {
+                (d.sheets[0].x, d.sheets[0].y) = (0.0, 350.0);
+            }
+            let mut add = |x: f64, w: f64| {
+                if top {
+                    part(&mut d, 50.0 + x / 100.0, x, w, w)
+                } else {
+                    part(&mut d, x, 50.0 + x / 100.0, w, w)
+                }
+            };
+            let both = Selection::from([add(220.0, 120.0), add(310.0, 20.0)]);
+            if how > 0 {
+                let g = parts::make_part(&mut d, &both, "Plate").unwrap();
+                if how == 2 {
+                    parts::duplicate_instance(&mut d, g, 0.0, 2000.0);
+                }
+            }
+            let drawn = cut(&d)[&ObjectId::NONE].clone();
+            assert_eq!(drawn.len(), 1, "the hole is beside the sheet");
+
+            let mut e = doc(d.clone());
+            let grown = cmd::set_stock(&mut e, ObjectId::NONE, {
+                let mut s = d.stock.clone();
+                (s.w, s.h) = (400.0, 400.0);
+                s
+            });
+            assert!(grown.unwrap().value.effects.shifted.is_empty());
+            let at = |d: &ProjectData| -> Vec<[f64; 4]> {
+                let x = patiocnc_core::expand::for_cutting(d);
+                (x.data.loops.iter().filter_map(shapes::bbox)).collect()
+            };
+            assert_eq!(at(e.data())[..2], at(&d)[..2], "nothing moves: {how} {top}");
+            assert_eq!(cut(e.data())[&ObjectId::NONE].len(), 2);
+
+            let mut e = doc(d.clone());
+            let made = cmd::duplicate(&mut e, ObjectId::NONE).unwrap();
+            assert_eq!(made.value.left_out, 0);
+            let last = e.data().sheets.last().unwrap().clone();
+            let copied = at(e.data());
+            let offset =
+                |b: &[f64; 4]| [b[0] + last.x, b[1] + last.y, b[2] + last.x, b[3] + last.y];
+            for b in at(&d).iter().take(2) {
+                assert!(
+                    copied.contains(&offset(b)),
+                    "{how} {top}: {b:?} in {copied:?}"
+                );
+            }
+        }
+    }
+}
+
+/// Shapes without an operation go with their sheet too, so that a group that is nested first and given its operations after is no
+/// exception.
+#[test]
+fn shapes_without_an_operation_go_with_their_sheet() {
+    let mut d = row::<2>(300.0, 300.0);
+    let ids = [
+        part(&mut d, 20.0, 20.0, 100.0, 100.0),
+        part(&mut d, 370.0, 20.0, 230.0, 100.0),
+    ];
+    parts::make_part(&mut d, &Selection::from(ids), "Set").unwrap();
+    let with = |d: &ProjectData, o: Option<OperationId>| {
+        let mut d = d.clone();
+        let nested = d.parts.iter_mut().flat_map(|p| &mut p.loops);
+        for l in d.loops.iter_mut().chain(nested) {
+            l.ops = o.into_iter().collect();
+        }
+        d
+    };
+    let before = cut(&d);
+    let bare = with(&d, None);
+    let mut e = doc(bare.clone());
+    let mut s = d.stock.clone();
+    s.w = 400.0;
+    cmd::set_stock(&mut e, ObjectId::NONE, s).unwrap();
+    assert_eq!(cut(&with(e.data(), Some(op()))), before);
+    for id in sheets::all(&d).iter().map(|s| s.id) {
+        let mut e = doc(bare.clone());
+        let new = cmd::duplicate(&mut e, id).unwrap().value.id;
+        let after = cut(&with(e.data(), Some(op())));
+        assert_eq!(after[&new], before[&id]);
+        assert!(before.iter().all(|(k, v)| after[k] == *v));
+    }
+}
+
+/// A group that cannot be moved part by part goes as a whole when a sheet beside it grows, and the inspector says so.
+#[test]
+fn a_group_that_moves_as_a_whole_is_told() {
+    use patiocnc_core::commands::panel::{Intent, Note};
+    let mut d = row::<3>(200.0, 200.0);
+    let ids = [
+        part(&mut d, 10.0, 10.0, 50.0, 50.0),
+        part(&mut d, 510.0, 10.0, 50.0, 50.0),
+    ];
+    let g = parts::make_part(&mut d, &Selection::from(ids), "Set").unwrap();
+    let mut s = d.stock.clone();
+    s.w = 240.0;
+    let intent = Intent::Stock(s);
+    assert_eq!(intent.apply_to(&mut d.clone()), None);
+    parts::duplicate_instance(&mut d, g, 0.0, 1000.0);
+    let note = intent.apply_to(&mut d);
+    assert!(
+        matches!(&note, Some(Note::Fingers(m)) if m.starts_with("1 group with parts on several sheets moved")),
+        "{note:?}"
+    );
 }

@@ -141,6 +141,7 @@ fn press(app: &mut App, f: &ToolFrame) {
                         app.doc.sel_mut().clear();
                     }
                     app.doc.sel_mut().extend(sib);
+                    app.go_to_sheet_of(h, w);
                 }
                 // before the drag, during which the active sheet stays
                 app.follow_selection();
@@ -503,7 +504,7 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                         app.doc.sel_mut().extend(sib);
                     }
                 } else if app.doc.selection().contains(&h) && !cycle_pick {
-                    app.go_to_sheet_of(h);
+                    app.go_to_sheet_of(h, w);
                     // clicking a selected shape again swaps the resize handles for rotate handles and back
                     // resize handles are for real shapes only: never for a locked drawing, and a selection of
                     // only drill points has none (a point keeps its size); a placed Part is turned, not resized
@@ -523,6 +524,7 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                 } else {
                     app.doc
                         .set_selection(app.text_siblings(h).into_iter().collect());
+                    app.go_to_sheet_of(h, w);
                 }
             }
             None => {

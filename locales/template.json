@@ -3446,6 +3446,7 @@
   "{n} groups had lost their place in the drawing: {names}. They are now in the middle of the stock and are not cut.": "",
   "{n} groups of this PutiaCNC project could not be made here, so their shapes are loose now. They are cut as before.": "",
   "{n} groups selected.": "",
+  "{n} groups with parts on several sheets moved as a whole, because they have linked copies or a live array repeats them: check where their parts lie.": "",
   "{n} hidden objects": "",
   "{n} joint features could not be fitted and keep their drawn shape.": "",
   "{n} layers": "",

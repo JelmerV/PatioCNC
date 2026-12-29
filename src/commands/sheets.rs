@@ -13,8 +13,9 @@ use crate::model::{Clamp, ProjectData, Sheet, Stock};
 use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::linked::Feature;
+use crate::sheets::divided::{self, Homes};
 use crate::sheets::effects::Standings;
-use crate::sheets::{all, divided, index_of, layout, of_plug, Effects, Places, SheetError};
+use crate::sheets::{all, index_of, layout, of_plug, Effects, Places, SheetError};
 use crate::{expand, parts, shapes};
 
 /// A sheet a command made.
@@ -151,8 +152,8 @@ struct Content {
 }
 
 fn content(d: &ProjectData, k: usize) -> Content {
-    let places = Places::new(d);
-    let here = |b: Option<[f64; 4]>| b.and_then(|b| places.of(b)) == Some(k);
+    let homes = Homes::of(d);
+    let here = |b: Option<[f64; 4]>| b.and_then(|b| homes.at(b)) == Some(k);
     let mut things: Selection = (d.loops.iter())
         .filter(|l| here(shapes::bbox(l)))
         .map(|l| l.id)
@@ -162,10 +163,9 @@ fn content(d: &ProjectData, k: usize) -> Content {
         .map(|c| (c.array, here(shapes::bbox(&c.shape))))
         .map(|(array, on)| (array, on, on))
         .collect();
-    let spread = divided::spread(d);
     let mut parted = vec![];
     for (i, cell) in expand::placements(d) {
-        let (some, whole) = match spread.get(&(i.id, cell)) {
+        let (some, whole) = match homes.spread.get(&(i.id, cell)) {
             Some(on) => (on.contains(&Some(k)), on.iter().all(|s| *s == Some(k))),
             None => {
                 let on = here(parts::part_bbox(d, &i));

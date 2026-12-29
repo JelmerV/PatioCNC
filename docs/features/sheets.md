@@ -8,7 +8,7 @@ A project can have more than one sheet: boards side by side in the drawing, each
 - Drag a part to another sheet, or use *Move to sheet* (right-click, or Edit → Sheet), which keeps its place on the sheet. While it is dragged, the sheet it would be cut from has a coloured edge.
 - What has an operation but lies on no sheet is framed and labelled as not cut. When it all lies beside the only sheet, *Add a sheet here* in the Checks list puts one under it.
 - A sheet's clamps are those of the first sheet, at the same places from its corner, until *Clamps of its own* is ticked.
-- A removed sheet leaves its parts in the drawing, where they are no longer cut. When one sheet is left, everything is cut from that one, also what lies beside it. The message about it has an *Undo* button. Sheets that grow push their neighbours and what lies on them aside.
+- A removed sheet leaves its parts in the drawing, where they are no longer cut. When one sheet is left, everything is cut from that one, also what lies beside it. The message about it has an *Undo* button. Sheets that grow push their neighbours and what lies on them aside. What sticks out over an edge, with the holes in it, stays with its own sheet. A group with parts on several sheets moves part by part; one with linked copies, or in a live array, moves as a whole, and a message says so.
 
 ## Nesting over sheets
 

@@ -31,6 +31,13 @@ impl App {
     }
 }
 
+/// Whether nothing is cut from the active sheet of several, as its label says. After a failed generation it is not known.
+pub(super) fn uncut(app: &App) -> bool {
+    let made = !app.gen_stale() && app.tp.state.output.is_some();
+    let several = patiocnc_core::sheets::several(app.doc.data());
+    several && made && app.tp.state.of_sheet(app.active_sheet()).is_none()
+}
+
 /// With several sheets, the name of the one the view shows at `at`, no wider than `room`. Under every window.
 pub(super) fn sheet_label(ctx: &egui::Context, app: &App, at: egui::Pos2, room: f32) {
     let d = app.doc.data();
@@ -39,9 +46,7 @@ pub(super) fn sheet_label(ctx: &egui::Context, app: &App, at: egui::Pos2, room: 
         return;
     };
     let name = patiocnc_core::sheets::numbered(d, k);
-    // (after a failed generation it is not known)
-    let made = !app.gen_stale() && app.tp.state.output.is_some();
-    let none = made && app.tp.state.of_sheet(app.active_sheet()).is_none();
+    let none = uncut(app);
     egui::Area::new(egui::Id::unique("v3_sheet"))
         .order(crate::notices::layer().order)
         .pivot(egui::Align2::LEFT_BOTTOM)

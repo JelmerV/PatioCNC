@@ -1638,7 +1638,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         );
         painter.circle_filled(c + Vec2::new(0.0, 4.0), 1.1, Color32::WHITE);
         painter.galley(r.left_top() + Vec2::new(36.0, 10.0), g, col);
-    } else if rp_arc.moves.is_empty() {
+    } else if rp_arc.moves.is_empty() && !sheet::uncut(app) {
         painter.text(
             clear.center_top() + Vec2::new(0.0, 14.0),
             egui::Align2::CENTER_TOP,

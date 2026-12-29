@@ -69,10 +69,14 @@ impl App {
         }
     }
 
-    /// Makes the sheet that `id` is cut from the active one: a click on what is selected already, after another sheet was picked.
-    pub(crate) fn go_to_sheet_of(&mut self, id: ObjectId) {
+    /// Makes the sheet that `id` is cut from the active one, after a click on it at `at`: of a group with parts on several sheets the
+    /// one that was clicked.
+    pub(crate) fn go_to_sheet_of(&mut self, id: ObjectId, at: [f64; 2]) {
         let one = Selection::from([id]);
-        if let Some(on) = sheets::of_selection(self.doc.data(), &one, self.active_sheet()) {
+        let under = sheets::under_point(self.doc.data(), at);
+        if let Some(on) = under.filter(|on| sheets::holding(self.doc.data(), &one).contains(on)) {
+            self.set_active_sheet(on);
+        } else if let Some(on) = sheets::of_selection(self.doc.data(), &one, self.active_sheet()) {
             self.set_active_sheet(on);
         }
     }

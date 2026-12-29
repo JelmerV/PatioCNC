@@ -524,3 +524,84 @@ fn nested_again_every_part_keeps_what_is_worked_into_it() {
     }
     assert!(in_holes > 10, "{in_holes} in holes");
 }
+
+/// How far each of `ids` moves when everything is nested without turning, over sheets and on the one.
+fn moved(d: &ProjectData, ids: &[ObjectId]) -> [Vec<[f64; 2]>; 2] {
+    let mut p = params();
+    p.angles = vec![0.0];
+    let (_, over) = nested(d, &everything(d), &p, &all(d));
+    let mut one = document(d.clone());
+    one.set_selection(everything(d));
+    let still = [(
+        patiocnc_core::tools::nest::STEP,
+        patiocnc_core::settings::FieldValue::Choice(patiocnc_core::tools::nest::STEP_NONE),
+    )];
+    let planned = tool_plan(&one, &NEST, &still, FIRST);
+    commit(&mut one, &planned).unwrap();
+    [over, one].map(|doc| {
+        let (was, now) = (placed(d), placed(doc.data()));
+        let by = |id| {
+            let (a, b) = (bbox(&was[id]), bbox(&now[id]));
+            [b[0] - a[0], b[1] - a[1]].map(|v| (v * 100.0).round() / 100.0)
+        };
+        ids.iter().map(by).collect()
+    })
+}
+
+/// A mark that comes a little over the common edge of two plates is of the plate that most of it lies in, whichever was drawn first. So
+/// is a rabbet along an edge with a notch in it, which counts as a part too.
+#[test]
+fn what_is_worked_into_two_parts_goes_with_the_one_that_holds_most() {
+    for (line, op) in [(true, 3), (true, 0), (false, 3)] {
+        for at in [0, 1] {
+            let mut d = with_pocket();
+            d.ops[2].p.kind = if line { OpKind::Online } else { OpKind::Pocket };
+            let plates =
+                [0.0, 100.0].map(|x| add(&mut d, rect(1000.0 + x, 1000.0, 100.0, 80.0), 2));
+            // 0.05 mm over the common edge
+            let x = [1000.0, 1099.95][at];
+            let mark = match line {
+                true => poly(
+                    [x, 1040.0],
+                    &[[0.0, 0.0], [60.0, 0.0], [100.05, 0.0]],
+                    false,
+                ),
+                false => rect(x, 1035.0, 100.05, 10.0),
+            };
+            let mark = add(&mut d, mark, op);
+            for by in moved(&d, &[mark, plates[at], plates[1 - at]]) {
+                assert_eq!(by[0], by[1], "{line} {op}: plate {at}");
+                assert_ne!(by[0], by[2]);
+            }
+        }
+    }
+    let mut d = with_pocket();
+    let notch = add(&mut d, rect(1080.0, 990.0, 20.0, 20.0), 2);
+    let plate = add(&mut d, rect(1000.0, 1000.0, 200.0, 100.0), 2);
+    let rabbet = add(&mut d, rect(995.0, 995.0, 210.0, 15.0), 3);
+    for by in moved(&d, &[rabbet, plate, notch]) {
+        assert_eq!(by[0], by[1]);
+        assert_ne!(by[0], by[2]);
+    }
+}
+
+/// A pocket or an engraved line around a part in a hole is of that part, and does not tie it to the frame that the hole is in.
+#[test]
+fn what_goes_round_a_part_in_a_hole_is_of_that_part() {
+    for kind in [OpKind::Pocket, OpKind::Online] {
+        let mut d = with_pocket();
+        d.ops[2].p.kind = kind;
+        let frame = add(&mut d, rect(1000.0, 1000.0, 200.0, 150.0), 2);
+        let hole = add(&mut d, rect(1030.0, 1030.0, 140.0, 90.0), 2);
+        let part = add(&mut d, rect(1070.0, 1050.0, 50.0, 40.0), 2);
+        let round = add(&mut d, rect(1060.0, 1045.0, 70.0, 50.0), 3);
+        let wider = add(&mut d, rect(1055.0, 1040.0, 80.0, 60.0), 3);
+        // what is worked in the hole beside it is still of the frame
+        let slot = add(&mut d, rect(1035.0, 1035.0, 8.0, 8.0), 3);
+        for by in moved(&d, &[frame, hole, slot, part, round, wider]) {
+            assert_eq!([by[1], by[2]], [by[0]; 2], "{kind:?}");
+            assert_eq!([by[4], by[5]], [by[3]; 2], "{kind:?}");
+            assert_ne!(by[0], by[3], "{kind:?}");
+        }
+    }
+}

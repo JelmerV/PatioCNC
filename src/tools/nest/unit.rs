@@ -196,6 +196,38 @@ impl Shape {
         }
     }
 
+    /// How much of `o` lies in it, square units of the drawing.
+    pub(super) fn area_of(&self, o: &Shape) -> f64 {
+        let common = clip::boolean(clip::BoolKind::Intersect, &self.region, &o.region);
+        common.iter().map(|p| clip::area(p)).sum::<f64>().abs()
+    }
+
+    /// How much of a line lies in it, mm.
+    pub(super) fn length_of(&self, line: &[[f64; 2]]) -> f64 {
+        let q = &self.poly;
+        let in_it = |s: &[[f64; 2]]| {
+            let (a, by) = (s[0], [s[1][0] - s[0][0], s[1][1] - s[0][1]]);
+            let at = |t: f64| [a[0] + t * by[0], a[1] + t * by[1]];
+            // from one edge of the outline to the next
+            let mut cuts: Vec<f64> = (0..q.len())
+                .filter_map(|i| {
+                    let (c, e) = (q[i], q[(i + 1) % q.len()]);
+                    let along = [e[0] - c[0], e[1] - c[1]];
+                    let across = by[0] * along[1] - by[1] * along[0];
+                    let t = ((c[0] - a[0]) * along[1] - (c[1] - a[1]) * along[0]) / across;
+                    (across != 0.0 && t > 0.0 && t < 1.0).then_some(t)
+                })
+                .chain([0.0, 1.0])
+                .collect();
+            cuts.sort_by(f64::total_cmp);
+            let inside = cuts
+                .windows(2)
+                .filter(|c| encircles(q, at((c[0] + c[1]) / 2.0)));
+            inside.map(|c| c[1] - c[0]).sum::<f64>() * by[0].hypot(by[1])
+        };
+        line.windows(2).map(in_it).sum()
+    }
+
     /// Whether the two have some area in common.
     fn meets(&self, o: &Shape) -> bool {
         let (a, b) = (self.bbox, o.bbox);

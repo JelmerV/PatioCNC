@@ -390,9 +390,15 @@ impl Outlines {
                 return None;
             }
         }
-        let crossed = |kind| self.crossed(unit, of, on, &within, kind).next();
+        let crossed = |kind| self.crossed(unit, of, on, &within, kind);
         // the part in a hole comes before the part that the hole is in
-        let mut k = crossed(Kind::Part).or_else(|| around(false));
+        let mut k = self.most_of(of, crossed(Kind::Part));
+        if k.is_none() {
+            k = around(false);
+            if k.is_some_and(|hole| self.is_round_a_part_in(hole, unit, of, on)) {
+                return None;
+            }
+        }
         // a line may end at the edge of its part
         let touched = |k: &usize| {
             self.unit[*k] != unit
@@ -403,10 +409,41 @@ impl Outlines {
         k = k.or_else(|| around(true));
         if !own {
             // a line, or a detail of what has no operation yet
-            k = k.or_else(|| crossed(Kind::Bare));
-            k = k.or_else(|| crossed(Kind::Detail).filter(|k| !on.spread[*k]));
+            k = k.or_else(|| self.most_of(of, crossed(Kind::Bare)));
+            k = k.or_else(|| crossed(Kind::Detail).next().filter(|k| !on.spread[*k]));
         }
         k.map(|k| self.unit[k])
+    }
+
+    /// Whether `of` lies around a part in `hole`, which is cut right out: that part goes with it, and neither with what the hole is in.
+    fn is_round_a_part_in(&self, hole: usize, unit: usize, of: &Drawn, on: &Lying) -> bool {
+        let round = |p: usize| {
+            let goes = |&j: &usize| !on.spread[j] && on.goes_round(j, p, self.clears[j]);
+            self.unit[p] != unit && of.closed.iter().any(goes)
+        };
+        on.cut_out[hole]
+            && (0..self.shapes.len())
+                .any(|p| on.home[p] == Some(hole) && on.is_part(self, p) && round(p))
+    }
+
+    /// Which of these outlines holds the most of `of`: the first of equal ones.
+    fn most_of(&self, of: &Drawn, these: impl Iterator<Item = usize>) -> Option<usize> {
+        let mut these: Vec<usize> = these.collect();
+        if these.len() < 2 {
+            return these.pop();
+        }
+        let held = |k: usize| {
+            let shape = &self.shapes[k];
+            let areas = of.closed.iter().map(|j| shape.area_of(&self.shapes[*j]));
+            let lengths = of.open.iter().map(|l| shape.length_of(l));
+            (areas.sum::<f64>(), lengths.sum::<f64>())
+        };
+        let held: Vec<(usize, (f64, f64))> = these.into_iter().map(|k| (k, held(k))).collect();
+        let most = held.iter().min_by(|(_, a), (_, b)| {
+            let areas = b.0.total_cmp(&a.0);
+            areas.then(b.1.total_cmp(&a.1))
+        });
+        most.map(|(k, _)| *k)
     }
 
     /// The outlines of this kind, of another unit, that `of` is partly in. Of the edges of a part only the outer ones, and what nothing

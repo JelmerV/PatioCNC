@@ -77,8 +77,9 @@ impl App {
         // of the last plan: a button that goes while the next one is looked for would move the form on every value typed
         let state = self.tool_ctx(&nest::DESCRIPTOR).state();
         let host = &self.tools.host;
+        // after Apply it is the one that was applied: what did not fit still has no place
         let rests = host.searching().is_some_and(|s| s.is_applied());
-        let plan = host.plan.as_ref().filter(|p| !rests && p.key.doc == state);
+        let plan = host.plan.as_ref().filter(|p| rests || p.key.doc == state);
         if plan.is_some_and(|p| on_sheets::left_some(&p.notes)) {
             let add = ui.button(tr("Add sheets for them"));
             if add

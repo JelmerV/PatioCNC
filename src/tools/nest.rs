@@ -48,6 +48,8 @@ pub const COPIES: &str = "nest.copies";
 pub const BORDER: &str = "nest.border";
 /// Something is worked into several parts, and goes with one of them at most.
 pub const SHARED: &str = "nest.shared";
+/// None of the parts that did not fit would fit on an empty sheet either.
+pub const TOO_LARGE: &str = "nest.too_large";
 /// Holes that are cut out took no part, as it would be cut on the wrong side of its line or after the hole has come loose.
 pub const HOLES_NOT_USED: &str = "nest.holes_not_used";
 
@@ -500,8 +502,12 @@ fn boxes(d: &ProjectData, units: &[Vec<ObjectId>]) -> Option<Vec<[f64; 4]>> {
     boxes.filter(|b| !b.is_empty())
 }
 
-fn nothing() -> ToolNote {
-    ToolNote::warning(NOTHING, tr("Nothing to nest."))
+/// Why nothing is nested when there is no part to nest. `stays`: something of the selection stays where it is.
+fn nothing(stays: bool) -> ToolNote {
+    match stays {
+        true => ToolNote::warning(STAYS, on_sheets::stays_text()),
+        false => ToolNote::warning(NOTHING, tr("Nothing to nest.")),
+    }
 }
 
 /// What of `sheet` is inside the margin, if there is any.
@@ -534,12 +540,7 @@ fn room(
     // what is selected and stays is never nested over
     let only = (!p.clear).then_some(&parts.stays);
     let Some(boxes) = boxes(d, units) else {
-        return Err(if stays {
-            // nothing else is done, so it is why
-            ToolNote::warning(STAYS, on_sheets::stays_text())
-        } else {
-            nothing()
-        });
+        return Err(nothing(stays));
     };
     let Some(sheet) = inside_margin(on, p) else {
         return Err(ToolNote::warning(
@@ -763,6 +764,42 @@ fn border_note<'a>(
     ))
 }
 
+/// Says that the parts that did not fit, `left_out`, are all larger than any sheet, however they may turn: more sheets would not help.
+fn too_large_note<'a>(
+    d: &ProjectData,
+    p: &Params,
+    left_out: impl IntoIterator<Item = &'a Vec<LoopData>>,
+) -> Option<ToolNote> {
+    let all = sheets::all(d);
+    let rooms: Vec<[f64; 2]> = (all.iter())
+        .filter_map(|s| inside_margin(s, p))
+        .map(|b| [b[2] - b[0] + 1e-6, b[3] - b[1] + 1e-6])
+        .collect();
+    let fits = |points: &[[f64; 2]], angle: f64| {
+        let (sin, cos) = angle.to_radians().sin_cos();
+        let long = |x: f64, y: f64| {
+            let at = points.iter().map(|q| q[0] * x + q[1] * y);
+            let none = (f64::INFINITY, f64::NEG_INFINITY);
+            let (from, to) = at.fold(none, |(a, b), v| (a.min(v), b.max(v)));
+            to - from
+        };
+        let size = [long(cos, -sin), long(sin, cos)];
+        rooms.iter().any(|r| size[0] <= r[0] && size[1] <= r[1])
+    };
+    let mut left_out = left_out.into_iter().peekable();
+    left_out.peek()?;
+    let large = left_out.all(|ls| {
+        let points: Vec<[f64; 2]> = ls.iter().flat_map(shapes::points).collect();
+        !p.angles.iter().any(|a| fits(&points, *a))
+    });
+    large.then(|| {
+        ToolNote::info(
+            TOO_LARGE,
+            tr("What did not fit is larger than a sheet inside its margin: more sheets would not help."),
+        )
+    })
+}
+
 fn shared_note(n: usize) -> Option<ToolNote> {
     let text = || {
         tr_n(
@@ -801,8 +838,9 @@ fn placed(
         };
         let mut none = Planned::nothing(ToolNote::warning(NONE_FITS, why));
         none.notes.extend(holes_note);
-        none.notes
-            .extend(border_note(d, left_out.iter().map(|k| &room.drawn[*k])));
+        let left = || left_out.iter().map(|k| &room.drawn[*k]);
+        none.notes.extend(border_note(d, left()));
+        none.notes.extend(too_large_note(d, p, left()));
         return none;
     }
     let place = |item: usize, angle: f64, at: [f64; 2]| Placement {
@@ -846,6 +884,11 @@ fn placed(
                 ),
             ));
         }
+        notes.extend(too_large_note(
+            d,
+            p,
+            left_out.iter().map(|k| &room.drawn[*k]),
+        ));
     }
     let edits = moves.into_iter().map(PlanEdit::Place).collect();
     Planned {

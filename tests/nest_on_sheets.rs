@@ -15,8 +15,8 @@ use patiocnc_core::settings::{FieldValue, Values};
 use patiocnc_core::sheets;
 use patiocnc_core::tools::nest::on_sheets::{content, left_some, ALL, LOCKED, MORE, SHEETS, THIS};
 use patiocnc_core::tools::nest::over::STAYS;
-use patiocnc_core::tools::nest::{self, NEST};
-use patiocnc_core::tools::{ShapeTool, StopFlag, ToolContext, ToolPlan};
+use patiocnc_core::tools::nest::{self, NEST, TOO_LARGE};
+use patiocnc_core::tools::{NoteLevel, ShapeTool, StopFlag, ToolContext, ToolPlan};
 
 pub(crate) fn fill(how: &'static str) -> [(&'static str, FieldValue); 1] {
     [(SHEETS, FieldValue::Choice(how))]
@@ -151,6 +151,48 @@ fn a_locked_sheet_is_left_alone() {
     both.stock.nest_lock = true;
     let (made, _) = run(&both, ALL, FIRST);
     assert_eq!(made.note_ids(), [LOCKED]);
+}
+
+/// When all that is selected stays, that is the only thing said, on one sheet as over several.
+#[test]
+fn when_everything_stays_one_note_says_why() {
+    let mut d = project(&vec![board(300.0, 200.0, 18.0); 2], 18.0);
+    add(&mut d, rect(420.0, 20.0, 60.0, 60.0), 2);
+    let second = d.sheets[0].id;
+    let mut doc = document(d);
+    sheet_cmd::set_nest_lock(&mut doc, second, true).unwrap();
+    for how in [THIS, ALL, MORE] {
+        let (made, _) = run(doc.data(), how, FIRST);
+        assert_eq!(made.note_ids(), [STAYS], "{how}");
+        assert_eq!(made.notes[0].level, NoteLevel::Warning, "{how}");
+    }
+}
+
+/// More sheets are offered only when they would hold some of what did not fit, turned as it may be.
+#[test]
+fn more_sheets_are_not_offered_for_a_part_larger_than_a_sheet() {
+    let still = (nest::STEP, FieldValue::Choice(nest::STEP_NONE));
+    let rows = (nest::OUTLINES, FieldValue::Bool(false));
+    // plates of which four go on a sheet, and one more part: whether it is said to be too large, and whether sheets are offered
+    let (long, high) = ([310.0, 100.0], [100.0, 250.0]);
+    for (n, sheets, size, set, large, offered) in [
+        (0, 1, long, None, true, false),
+        (1, 1, long, None, true, false),
+        (1, 1, long, Some(&rows), true, false),
+        (1, 2, long, None, true, false),
+        (8, 1, long, None, false, true),
+        (0, 1, high, None, false, false),
+        (0, 1, high, Some(&still), true, false),
+        (0, 1, high, Some(&rows), false, false),
+        (4, 1, high, None, false, true),
+    ] {
+        let (mut d, _) = plates(n, sheets);
+        add(&mut d, rect(3000.0, 0.0, size[0], size[1]), 2);
+        let values: Vec<_> = fill(ALL).into_iter().chain(set.cloned()).collect();
+        let (made, _) = run_with(&d, &values, FIRST);
+        let got = (made.note_ids().contains(&TOO_LARGE), left_some(&made.notes));
+        assert_eq!(got, (large, offered), "{n} {sheets} {size:?} {set:?}");
+    }
 }
 
 /// The lock goes with the sheets: one that is left alone has none, as nothing could take it away.

@@ -88,7 +88,7 @@ pub fn offered(d: &ProjectData, fill: &str) -> bool {
 /// Whether some of the parts found no place in a plan with these notes, so that more sheets could help.
 pub fn left_some(notes: &[ToolNote]) -> bool {
     let left = [super::LEFT_OUT, super::PUT_ASIDE, super::NONE_FITS];
-    notes.iter().any(|n| left.contains(&n.id))
+    notes.iter().any(|n| left.contains(&n.id)) && notes.iter().all(|n| n.id != super::TOO_LARGE)
 }
 
 /// What to nest over, when it is not just the active sheet.
@@ -160,7 +160,7 @@ pub(super) fn stays_note() -> ToolNote {
 }
 
 pub(super) fn stays_text() -> &'static str {
-    tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet, with what is cut around it or in it. When a sheet is locked, live arrays stay too.")
+    tr("What lies on a locked sheet stays where it is, and so does an inlay’s plug that was put on a sheet, with what is cut around it or in it and every part that shares a pocket or a groove with it. When a sheet is locked, live arrays stay too.")
 }
 
 /// The shapes and groups that lie on sheet `id`, also what is hidden or locked: it belongs to a part as the rest does, and the tool says

@@ -444,7 +444,7 @@ fn nest_says_why_nothing_moves_and_refuses_a_locked_selection() {
     let p = nest::NEST
         .plan(&ToolContext::of(&big), &values(&nest::NEST, &[]))
         .unwrap();
-    assert!(p.edits.is_empty() && p.note_ids() == [nest::NONE_FITS]);
+    assert!(p.edits.is_empty() && p.note_ids() == [nest::NONE_FITS, nest::TOO_LARGE]);
     assert!(commit(&mut big, &p).is_ok());
     assert_eq!(big.history().undo_len(), 0);
     // nothing selected keeps the window shut; a locked shape is refused in it

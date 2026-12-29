@@ -311,13 +311,13 @@ fn planned(
         mut stays,
     } = whole::parts(d, &sel, &plugs, |b| lies_on(b).stock.t, stop)?;
     stays.extend(super::on_sheets::leave_locked(d, &mut units, &over.locked));
+    let Some(boxes) = boxes(d, &units) else {
+        out.notes.push(nothing(!stays.is_empty()));
+        return Some(out);
+    };
     if !stays.is_empty() {
         out.notes.push(super::on_sheets::stays_note());
     }
-    let Some(boxes) = boxes(d, &units) else {
-        out.notes.push(nothing());
-        return Some(out);
-    };
     let drawn: Vec<Vec<LoopData>> = units.iter().map(|u| unit_shapes(d, u)).collect();
     let mut kinds: Vec<Kind> = vec![];
     for (k, b) in boxes.iter().enumerate() {
@@ -426,6 +426,8 @@ fn planned(
     };
     out.notes
         .extend(border_note(d, left_out.iter().map(|k| &drawn[*k])));
+    let too_large =
+        |left_out: &[usize]| super::too_large_note(d, p, left_out.iter().map(|k| &drawn[*k]));
     if refused {
         out.notes
             .push(ToolNote::warning(HOLES_NOT_USED, super::holes_not_used()));
@@ -436,6 +438,7 @@ fn planned(
             NONE_FITS,
             tr("None of the parts fits on a sheet of its thickness and material. Try a smaller gap or margin, or allow turning."),
         ));
+        out.notes.extend(too_large(&left_out));
         return Some(out);
     }
     let shared = shared
@@ -463,6 +466,7 @@ fn planned(
         &left_out,
         p.gap.max(0.0),
     );
+    out.notes.extend(too_large(&left_out));
     // a group that nothing moves in is left as it is
     let moved: Selection = (out.moves.iter().flat_map(|m| &m.unit)).copied().collect();
     for (group, _) in held.iter().filter(|(_, own)| own.is_disjoint(&moved)) {

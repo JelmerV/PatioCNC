@@ -86,6 +86,22 @@ fn what_does_not_fit_can_get_sheets_that_are_shown_before_apply() {
     }
 }
 
+/// After Apply too, as what did not fit still has no place; but not for parts that no sheet could hold.
+#[test]
+fn sheets_are_offered_after_apply_and_only_where_they_help() {
+    let mut rig = open(1, 90., 1.);
+    assert!(rig.app.apply_shape_tool(nest::ID));
+    rig.settle();
+    let more = text(&rig, "Add sheets for them").expect("the offer stays");
+    rig.click(more);
+    found(&mut rig);
+    assert!(rig.app.apply_shape_tool(nest::ID));
+    rig.settle();
+    assert_eq!(rig.app.doc.data().sheets.len(), 1);
+    let rig = open(1, 210., 1.);
+    assert!(text(&rig, "Add sheets for them").is_none());
+}
+
 /// Another selection on one sheet starts without the wish for more sheets.
 #[test]
 fn more_sheets_are_asked_for_once() {

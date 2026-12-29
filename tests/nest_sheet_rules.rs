@@ -14,7 +14,7 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes;
 use patiocnc_core::sheets::PlugPlace;
 use patiocnc_core::tools::nest::over::{plan, Over, BESIDE, STAYS};
-use patiocnc_core::tools::nest::{BORDER, LEFT_OUT, NEST, NONE_FITS, SHARED};
+use patiocnc_core::tools::nest::{BORDER, LEFT_OUT, NEST, NONE_FITS, SHARED, TOO_LARGE};
 use patiocnc_core::tools::{StopFlag, ToolNote};
 
 /// A project of one large sheet with a Pocket (3), 5 mm deep, besides the two profiles.
@@ -123,7 +123,7 @@ fn a_border_around_the_parts_leaves_them_to_be_nested() {
     let mut doc = document(d.clone());
     doc.set_selection(everything(&d));
     let one = tool_plan(&doc, &NEST, &[], FIRST);
-    assert_eq!(one.note_ids(), [LEFT_OUT]);
+    assert_eq!(one.note_ids(), [LEFT_OUT, TOO_LARGE]);
 }
 
 /// Without operations nothing tells a border from a plate with holes: it all moves as one, and when that does not fit it is said why.
@@ -139,10 +139,10 @@ fn a_border_around_shapes_without_operations_is_pointed_out() {
     let mut doc = document(d.clone());
     doc.set_selection(everything(&d));
     let one = tool_plan(&doc, &NEST, &[], FIRST);
-    assert_eq!(one.note_ids(), [NONE_FITS, BORDER]);
+    assert_eq!(one.note_ids(), [NONE_FITS, BORDER, TOO_LARGE]);
     let (over, _) = nested(&d, &everything(&d), &params(), &all(&d));
     let ids: Vec<_> = over.notes.iter().map(|n| n.id).collect();
-    assert_eq!(ids, [BORDER, NONE_FITS]);
+    assert_eq!(ids, [BORDER, NONE_FITS, TOO_LARGE]);
 }
 
 /// From the second sheet on a shape beside the sheets is not cut. The step that adds that sheet says so, and which.
@@ -332,7 +332,7 @@ fn a_pocket_over_several_parts_holds_none_and_that_is_said() {
     doc.set_selection(everything(&d));
     assert_eq!(
         tool_plan(&doc, &NEST, &[], FIRST).note_ids(),
-        [SHARED, LEFT_OUT]
+        [SHARED, LEFT_OUT, TOO_LARGE]
     );
     let (one, _) = plates(1);
     let (made, _) = nested(&one, &everything(&one), &params(), &all(&one));

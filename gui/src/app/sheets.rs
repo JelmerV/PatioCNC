@@ -5,7 +5,7 @@ use crate::canvas::tools::{CanvasEvent, ToolFrame};
 use eframe::egui;
 use patiocnc_core::commands::{sheets as commands, Outcome};
 use patiocnc_core::document::edit::EditError;
-use patiocnc_core::i18n::{n_, tr, tr_n, tr_nf};
+use patiocnc_core::i18n::{tr, tr_n, tr_nf};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::sheets::{self, Effects, SheetView};
@@ -99,14 +99,16 @@ impl App {
 
     /// The sheets other than the active one that what is dragged would be cut from if it were let go now.
     pub fn drop_sheets(&self) -> Vec<ObjectId> {
-        let moves = matches!(
-            self.canvas.drag,
-            Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. }
-        );
-        if !moves {
-            return vec![];
-        }
-        let mut on = sheets::holding(self.doc.data(), self.doc.selection());
+        let d = self.doc.data();
+        let mut on = match self.canvas.drag {
+            Drag::Move { .. } | Drag::Resize { .. } | Drag::Rotate { .. } => {
+                sheets::holding(d, self.doc.selection())
+            }
+            Drag::Relief { .. } if sheets::several(d) => {
+                sheets::under_the_relief(d).into_iter().collect()
+            }
+            _ => return vec![],
+        };
         on.retain(|id| *id != self.active_sheet());
         on
     }
@@ -197,7 +199,7 @@ impl App {
                 "With a second sheet, {n} objects beside the sheets are no longer cut.",
             ));
         }
-        say.extend(relief_note(&made.effects));
+        say.extend(relief_note(self.doc.data(), &made.effects));
         if made.left_out > 0 {
             say.push(tr_n(made.left_out as u64, "{n} copy of a grid array is not on the new sheet, because the array also reaches beyond this one.", "{n} copies of a grid array are not on the new sheet, because the array also reaches beyond this one."));
         }
@@ -259,7 +261,7 @@ impl App {
         } else if n > 0 {
             say.push(tr_nf(n as u64, "{sheet} is removed. With one sheet everything is cut, so {n} object beside it is cut too.", "{sheet} is removed. With one sheet everything is cut, so {n} objects beside it are cut too.", &[("sheet", &name)]));
         }
-        say.extend(relief_note(&effects));
+        say.extend(relief_note(self.doc.data(), &effects));
         self.say_of_sheets(say);
     }
 
@@ -325,13 +327,13 @@ fn moved_note(e: &Effects) -> Option<String> {
     (n > 0).then(|| tr_n(n, one, "{n} objects are now cut from another sheet."))
 }
 
-fn relief_note(e: &Effects) -> Option<String> {
+fn relief_note(d: &patiocnc_core::model::ProjectData, e: &Effects) -> Option<String> {
     let why = match (e.relief_stopped, e.relief_shifted) {
-        (true, _) => n_("The relief lies on no sheet, so it is not carved."),
-        (_, true) => n_("The relief is now carved from another place."),
+        (true, _) => sheets::relief_not_carved(d),
+        (_, true) => tr("The relief is now carved from another place."),
         _ => return None,
     };
-    Some(tr(why).into())
+    Some(why.into())
 }
 
 #[cfg(test)]

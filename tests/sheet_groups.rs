@@ -1,0 +1,226 @@
+//! Groups with parts on several sheets, as *Nest* leaves them: what is done to one sheet reaches only the parts that lie on it.
+use std::collections::BTreeMap;
+
+use patiocnc_core::commands::{sheets as cmd, tools::commit};
+use patiocnc_core::document::Document;
+use patiocnc_core::history::Scope;
+use patiocnc_core::ids::{self, ObjectId, OperationId};
+use patiocnc_core::model::{GridArray, Operation, PartInstance, ProjectData, Sheet};
+use patiocnc_core::opkind::OpKind;
+use patiocnc_core::selection::Selection;
+use patiocnc_core::settings::Values;
+use patiocnc_core::tools::nest::over::{plan, Over};
+use patiocnc_core::tools::nest::{self, on_sheets::Fill, Params};
+use patiocnc_core::tools::{AfterSelect, PlanEdit, StopFlag, ToolContext, ToolPlan};
+use patiocnc_core::{parts, shapes, sheets};
+
+fn op() -> OperationId {
+    OperationId::from_wire(1).unwrap()
+}
+
+/// Sheets of `w` × `h` mm in a row, 50 mm apart, and one profile.
+fn row<const N: usize>(w: f64, h: f64) -> ProjectData {
+    let mut d = shapes::blank_project().data;
+    d.loops.clear();
+    d.ops.clear();
+    (d.stock.w, d.stock.h, d.stock.t) = (w, h, 12.0);
+    let mut p = shapes::default_op_params(&d.tools[0].id);
+    (p.kind, p.depth) = (OpKind::Outside, 12.0);
+    d.ops.push(Operation {
+        id: op(),
+        name: "Cut".into(),
+        p,
+    });
+    d.oid = 1;
+    for k in 1..N {
+        d.sheets.push(Sheet {
+            id: ObjectId::NONE,
+            x: k as f64 * (w + 50.0),
+            y: 0.0,
+            stock: d.stock.clone(),
+            clamps: None,
+        });
+    }
+    ids::normalize(&mut d);
+    d
+}
+
+/// A part of `w` × `h` mm at (x, y).
+fn part(d: &mut ProjectData, x: f64, y: f64, w: f64, h: f64) -> ObjectId {
+    d.loops
+        .push(shapes::new_rect([x, y], [x + w, y + h], 0.0, Some(op())));
+    ids::normalize(d);
+    d.loops.last().unwrap().id
+}
+
+fn doc(d: ProjectData) -> Document {
+    let mut f = shapes::blank_project();
+    f.data = d;
+    Document::new(f, String::new())
+}
+
+/// The boxes of what each sheet cuts, from its own corner, in µm.
+fn cut(d: &ProjectData) -> BTreeMap<ObjectId, Vec<[i64; 4]>> {
+    let um = |v: f64| (v * 1000.0).round() as i64;
+    let of = |j: &sheets::Job| {
+        let mut v: Vec<_> = (j.data.loops.iter())
+            .map(|l| shapes::bbox(l).unwrap().map(um))
+            .collect();
+        v.sort_unstable();
+        (j.id, v)
+    };
+    sheets::jobs(d).iter().map(of).collect()
+}
+
+/// Every sheet, duplicated and resized in turn: the others stay as they are, and the copy has what its original has.
+fn each_sheet_alone(d: &ProjectData) {
+    let before = cut(d);
+    for (id, own) in &before {
+        let mut doc = doc(d.clone());
+        let made = cmd::duplicate(&mut doc, *id).unwrap().value;
+        let mut now = cut(doc.data());
+        assert_eq!(now.remove(&made.id).as_ref(), Some(own), "the copy");
+        assert_eq!(now, before, "the other sheets");
+        assert_eq!(doc.selection(), &made.copies);
+        doc.undo(Scope::All).unwrap();
+        assert_eq!(cut(doc.data()), before);
+
+        for (dw, dh) in [(100.0, 0.0), (0.0, 80.0)] {
+            let mut stock = sheets::or_first(d, *id).stock.clone();
+            (stock.w, stock.h) = (stock.w + dw, stock.h + dh);
+            let made = cmd::set_stock(&mut doc, *id, stock).unwrap().value;
+            assert_eq!(cut(doc.data()), before, "a larger sheet");
+            assert_eq!(made.effects, sheets::Effects::default());
+            doc.undo(Scope::All).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_sheet_is_copied_and_resized_with_its_part_of_a_group() {
+    let mut d = row::<3>(200.0, 150.0);
+    part(&mut d, 20.0, 20.0, 50.0, 50.0);
+    let two = [
+        part(&mut d, 370.0, 20.0, 60.0, 60.0),
+        part(&mut d, 520.0, 20.0, 140.0, 100.0),
+    ];
+    let id = parts::make_part(&mut d, &two.into(), "Box").unwrap();
+    each_sheet_alone(&d);
+
+    // the copy is a group of its own, with the one part
+    let third = d.sheets[1].id;
+    let mut doc = doc(d);
+    let made = cmd::duplicate(&mut doc, third).unwrap().value;
+    let d = doc.data();
+    let copy = parts::instance(d, *made.copies.first().unwrap()).unwrap();
+    let old = parts::instance(d, id).unwrap();
+    assert_ne!(copy.part, old.part);
+    let held = |i: &PartInstance| parts::part_of(d, i).unwrap().loops.len();
+    assert_eq!((held(copy), held(old)), (1, 2));
+}
+
+/// Groups in the group, one of them there twice, each time on another sheet.
+#[test]
+fn groups_inside_a_divided_group_are_copied_too() {
+    let mut d = row::<2>(300.0, 200.0);
+    let inner = part(&mut d, 20.0, 20.0, 40.0, 30.0);
+    let inner = parts::make_part(&mut d, &[inner].into(), "Foot").unwrap();
+    let there = parts::duplicate_instance(&mut d, inner, 400.0, 60.0).unwrap();
+    let own = [
+        part(&mut d, 100.0, 20.0, 50.0, 50.0),
+        part(&mut d, 500.0, 20.0, 50.0, 80.0),
+    ];
+    let all: Selection = own.into_iter().chain([inner, there]).collect();
+    let mut doc = doc(d);
+    patiocnc_core::commands::groups::group(&mut doc, &all).unwrap();
+    let d = doc.data().clone();
+    assert_eq!(d.instances.len(), 1, "one group with two in it");
+    let before = cut(&d);
+    assert_eq!(before.values().map(Vec::len).collect::<Vec<_>>(), [2, 2]);
+    for (id, own) in &before {
+        cmd::duplicate(&mut doc, *id).unwrap();
+        let mut now = cut(doc.data());
+        now.retain(|k, _| !before.contains_key(k));
+        assert_eq!(now.into_values().collect::<Vec<_>>(), vec![own.clone()]);
+        doc.undo(Scope::All).unwrap();
+    }
+}
+
+/// A live array of a group that lies over an edge between sheets: its copies stay with it, and the parts on the sheet are copied.
+#[test]
+fn a_divided_group_in_an_array_leaves_the_array_alone() {
+    let mut d = row::<2>(300.0, 200.0);
+    let two = [
+        part(&mut d, 20.0, 20.0, 40.0, 30.0),
+        part(&mut d, 370.0, 20.0, 40.0, 30.0),
+    ];
+    let id = parts::make_part(&mut d, &two.into(), "Pair").unwrap();
+    d.arrays.push(GridArray {
+        id: 1,
+        cols: 1,
+        rows: 2,
+        ..GridArray::default()
+    });
+    for i in d.instances.iter_mut().filter(|i| i.id == id) {
+        i.arr = Some(1);
+    }
+    let before = cut(&d);
+    let mut doc = doc(d);
+    let made = cmd::duplicate(&mut doc, ObjectId::NONE).unwrap().value;
+    assert_eq!((made.left_out, made.copies.len()), (1, 1));
+    let mut now = cut(doc.data());
+    assert_eq!(now.remove(&made.id).unwrap().len(), 1);
+    assert_eq!(now, before);
+}
+
+/// Boxes of six panels, nested over as many sheets as they need.
+#[test]
+fn sheets_of_nested_groups_are_copied_and_resized_alone() {
+    let mut d = row::<1>(600.0, 400.0);
+    for (g, (w, h, t)) in [(260.0, 180.0, 120.0), (170.0, 210.0, 90.0)]
+        .into_iter()
+        .enumerate()
+    {
+        let sizes = [(w, h), (w, h), (w, t), (w, t), (t, h), (t, h)];
+        let own: Selection = (sizes.into_iter().enumerate())
+            .map(|(k, (a, b))| {
+                let at = (k as f64 * 320.0, 1000.0 + 300.0 * g as f64);
+                part(&mut d, at.0, at.1, a, b)
+            })
+            .collect();
+        parts::make_part(&mut d, &own, "Box").unwrap();
+    }
+    let mut doc = doc(d);
+    let sel: Selection = doc.data().instances.iter().map(|i| i.id).collect();
+    let over = Over {
+        sheets: vec![ObjectId::NONE],
+        add: true,
+        ..Over::default()
+    };
+    let params = Params {
+        gap: 5.0,
+        margin: 5.0,
+        outlines: true,
+        holes: true,
+        angles: vec![0.0, 90.0],
+        clear: true,
+        fill: Fill::More,
+        keep_groups: false,
+    };
+    let made = plan(doc.data(), &sel, &params, &over, &StopFlag::default()).unwrap();
+    let step = ToolPlan {
+        key: ToolContext::of(&doc).key(nest::ID, &Values::defaults(nest::DESCRIPTOR.fields)),
+        label: "Nest",
+        edits: vec![PlanEdit::Nest(Box::new(made))],
+        notes: vec![],
+        select: AfterSelect::Keep,
+        to_polyline: vec![],
+        kept_native: vec![],
+        lifted: None,
+    };
+    commit(&mut doc, &step).unwrap();
+    let d = doc.data();
+    assert_eq!((d.instances.len(), d.loops.len()), (2, 0));
+    assert!(!d.sheets.is_empty());
+    each_sheet_alone(d);
+}

@@ -145,6 +145,8 @@ pub(crate) struct Waiting {
     pub boxes: Vec<[f64; 4]>,
     /// How many shapes and groups there are, and one for the relief.
     pub objects: usize,
+    /// It is the relief alone, which cannot be selected.
+    relief_only: bool,
 }
 
 /// Parts nearer to each other than this lie together, mm.
@@ -154,8 +156,10 @@ const MAX_BOXES: usize = 40;
 
 impl Waiting {
     pub fn of(d: &ProjectData) -> Self {
-        let shapes = sheets::waiting(d).into_iter().map(|(_, b)| b);
-        let all: Vec<[f64; 4]> = shapes.chain(sheets::relief_beside(d)).collect();
+        let mut all: Vec<[f64; 4]> = sheets::waiting(d).into_iter().map(|(_, b)| b).collect();
+        let relief = sheets::relief_beside(d);
+        let relief_only = all.is_empty() && relief.is_some();
+        all.extend(relief);
         let near = |a: &[f64; 4], b: &[f64; 4]| {
             let apart = |i: usize| (a[i] - b[i + 2]).max(b[i] - a[i + 2]);
             apart(0).max(apart(1)) < TOGETHER
@@ -182,6 +186,7 @@ impl Waiting {
         Self {
             boxes,
             objects: all.len(),
+            relief_only,
         }
     }
 
@@ -194,7 +199,10 @@ impl Waiting {
     }
 
     pub fn advice(&self) -> &'static str {
-        tr("Drag them onto a sheet, or right-click > Move to sheet")
+        match self.relief_only {
+            true => tr("Drag it onto a sheet in Design"),
+            false => tr("Drag them onto a sheet, or right-click > Move to sheet"),
+        }
     }
 }
 

@@ -17,6 +17,7 @@ use crate::selection::Selection;
 use crate::shapes::S;
 
 mod boards;
+pub(crate) mod divided;
 pub(crate) mod effects;
 mod jobs;
 pub(crate) use jobs::cuts_with;
@@ -30,7 +31,7 @@ pub use boards::{list as thickness_list, under, under_relief, Boards, Cuts, Unde
 pub use effects::{waiting, Effects};
 pub use jobs::{
     bare, generate, generate_cached, generate_job, generate_sheet, jobs, prepare, relief_beside,
-    Beside, Job, SheetOutput,
+    relief_not_carved, Beside, Job, SheetOutput,
 };
 pub(crate) use jobs::{beside_text, check_cutting, say_beside, some_cut};
 pub use layout::room_here;
@@ -312,6 +313,12 @@ pub fn under_point(d: &ProjectData, p: [f64; 2]) -> Option<ObjectId> {
     let sheets = all(d);
     let on = sheets.iter().find(|s| sheets.len() > 1 && s.holds(p));
     on.map(|s| s.id)
+}
+
+/// The sheet the relief lies on; `None` without one, or when it lies on none.
+pub fn under_the_relief(d: &ProjectData) -> Option<ObjectId> {
+    let k = Places::new(d).of(layout::relief_box(d)?)?;
+    all(d).get(k).map(|s| s.id)
 }
 
 /// The sheets that something of the selection lies on, each thing as a whole, the one with the most first. Empty with one sheet, and

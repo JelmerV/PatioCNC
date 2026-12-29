@@ -126,6 +126,7 @@ mod safe_cuts;
 mod save_tools;
 mod selection_routes;
 mod shared_geometry;
+mod sheet_groups;
 mod sheet_moves;
 mod sheet_outputs;
 mod sheet_room;

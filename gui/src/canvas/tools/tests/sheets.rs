@@ -127,6 +127,40 @@ fn a_dragged_part_shows_its_sheet_and_takes_it_along() {
     assert_eq!(r.app.active_sheet(), ObjectId::NONE);
 }
 
+/// The relief marks the sheet it would go to as a part does, and waits no more once it lies on one.
+#[test]
+fn a_dragged_relief_shows_its_sheet() {
+    let (mut r, second) = rig();
+    r.app.edit(None, |d| {
+        d.relief = Some(patiocnc_core::model::Relief {
+            name: "Hill".into(),
+            nx: 30,
+            ny: 20,
+            res: 1.0,
+            zmax: 5.0,
+            hm: "".into(),
+            x: 20.0,
+            y: 110.0,
+            scale: 1.0,
+            edge: false,
+        });
+        let mut p = patiocnc_core::shapes::default_op_params(&d.tools[0].id);
+        p.kind = patiocnc_core::opkind::OpKind::Relief;
+        d.ops.push(patiocnc_core::model::Operation {
+            id: patiocnc_core::ids::OperationId::from_wire(1).unwrap(),
+            name: String::new(),
+            p,
+        });
+    });
+    assert_eq!(r.app.waiting_parts().objects, 1);
+    let to = at(310.0, 40.0);
+    let _ = r.drag_to(at(30.0, 120.0), to);
+    assert_eq!(r.app.drop_sheets(), [second]);
+    r.release(to);
+    assert!(r.app.drop_sheets().is_empty());
+    assert_eq!(r.app.waiting_parts().objects, 0);
+}
+
 /// The clamps of a sheet are kept from its corner; those that the sheets share move on both.
 #[test]
 fn a_clamp_is_dragged_on_its_own_sheet() {

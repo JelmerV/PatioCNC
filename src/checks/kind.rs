@@ -140,7 +140,7 @@ impl Kind {
             Kind::NoToolpath => tr("Nothing is cut"),
             Kind::Unchecked => tr("Checks did not run"),
             Kind::OutsideStock => tr("Shapes outside the stock"),
-            Kind::BesideSheets => tr("Shapes beside the sheets"),
+            Kind::BesideSheets => tr("Beside the sheets"),
             Kind::OnTwoSheets => tr("Shapes on two sheets"),
             Kind::StockExceedsMachine => tr("Stock larger than the machine"),
             Kind::NoOperation => tr("Shapes without an operation"),

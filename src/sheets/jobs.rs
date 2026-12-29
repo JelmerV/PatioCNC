@@ -81,6 +81,12 @@ fn relief_text(picture: bool) -> &'static str {
     }
 }
 
+/// That the relief, or the picture when only photo carves use it, is not carved, because it lies on none of several sheets.
+pub fn relief_not_carved(d: &ProjectData) -> &'static str {
+    let mut on = (d.ops.iter().map(|o| o.p.kind)).filter(|k| reads_relief(*k));
+    relief_text(on.next().is_some_and(OpKind::is_photo) && on.all(OpKind::is_photo))
+}
+
 /// The box round the relief, mm, when it lies on none of several sheets and an operation is to carve it.
 pub fn relief_beside(d: &ProjectData) -> Option<[f64; 4]> {
     let there = !Beside::relief(d).carving.is_empty();
@@ -358,7 +364,10 @@ pub(crate) fn some_cut(jobs: &[&Job<'_>]) -> Result<(), GenError> {
     if jobs.len() < 2 || jobs.iter().any(|j| j.cuts()) {
         return Ok(());
     }
-    let why = tr("No toolpath: no shape with an operation lies on a sheet.");
+    let mut why = tr("No toolpath: no shape with an operation lies on a sheet.").to_owned();
+    if let Some(j) = jobs.first().filter(|j| !j.beside.carving.is_empty()) {
+        why = format!("{why} {}", relief_text(j.beside.picture));
+    }
     Err(GenError::failed(NoteCode::NoToolpath, why))
 }
 

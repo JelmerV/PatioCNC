@@ -5,14 +5,15 @@
 //! The copies of a live array follow their originals: when those are on another sheet, the copies stay behind (`Effects` says so).
 use std::collections::HashMap;
 
-use super::{all, check, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
+use super::{all, check, divided, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
 use crate::generators::relief;
 use crate::ids::{self, ObjectId, OperationId};
 use crate::model::{
     Clamp, Generated, LoopData, Operation, PartInstance, ProjectData, Sheet, Stock,
 };
 use crate::nesting::Defs;
-use crate::parts;
+use crate::parts::{self, lift};
+use crate::selection::Selection;
 use crate::shapes::linked::Feature;
 use crate::shapes::{self, tile_fill::Pattern};
 
@@ -576,19 +577,30 @@ fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut B
     }
     let mut by = [0.0; 2];
     by[axis] = short.ceil();
-    let places = Places::new(d);
-    let moves = Parcels::of(d).moves(|b| {
-        let goes = match places.of(b) {
-            Some(i) => beyond.get(i).copied().unwrap_or(false),
-            None => um(b[axis]) >= um(was),
-        };
-        if goes {
-            by
-        } else {
-            [0.0; 2]
-        }
-    });
-    shift(d, &moves);
+    let away = |d: &mut ProjectData| {
+        let places = Places::new(d);
+        let moves = Parcels::of(d).moves(|b| {
+            let goes = match places.of(b) {
+                Some(i) => beyond.get(i).copied().unwrap_or(false),
+                None => um(b[axis]) >= um(was),
+            };
+            if goes {
+                by
+            } else {
+                [0.0; 2]
+            }
+        });
+        shift(d, &moves);
+    };
+    // each part of a group over several sheets goes with the sheet it lies on
+    let apart = divided::movable(d);
+    let each = |d: &mut ProjectData, sel: &Selection| {
+        away(d);
+        Ok((sel.clone(), lift::Made::new()))
+    };
+    if apart.is_empty() || lift::through(d, &apart, each, &apart).is_err() {
+        away(d);
+    }
     for (s, _) in (d.sheets.iter_mut().zip(beyond.iter().skip(1))).filter(|(_, b)| **b) {
         s.x += by[0];
         s.y += by[1];

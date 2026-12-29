@@ -647,6 +647,13 @@ fn a_relief_beside_the_sheets_is_said_everywhere() {
         }
         assert!(setup_sheet(&d).contains(why), "{kind:?}");
 
+        // with nothing else to cut there is no program, and the reason names it
+        let mut alone = d.clone();
+        alone.loops.clear();
+        let refused = sheets::generate(&alone, Units::Metric).unwrap_err();
+        assert!(refused.ends_with(why), "{refused}");
+        assert_eq!(sheets::relief_not_carved(&d), why);
+
         // shapes there too: one line says both
         rect(&mut d, 0, 0, [0.0, 600.0, 20.0, 20.0]);
         let [(2, _, both)] = &said(&d)[..] else {

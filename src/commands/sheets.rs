@@ -14,7 +14,7 @@ use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::linked::Feature;
 use crate::sheets::effects::Standings;
-use crate::sheets::{all, index_of, layout, of_plug, Effects, Places, SheetError};
+use crate::sheets::{all, divided, index_of, layout, of_plug, Effects, Places, SheetError};
 use crate::{expand, parts, shapes};
 
 /// A sheet a command made.
@@ -140,6 +140,8 @@ fn one_of_a_kind(d: &ProjectData) -> Selection {
 struct Content {
     /// Its shapes and placed groups.
     things: Selection,
+    /// Placed groups with parts on it and elsewhere too.
+    divided: Vec<ObjectId>,
     /// The live arrays that lie on it whole.
     arrays: Vec<i64>,
     /// How many copies of other arrays lie on it.
@@ -155,31 +157,47 @@ fn content(d: &ProjectData, k: usize) -> Content {
         .filter(|l| here(shapes::bbox(l)))
         .map(|l| l.id)
         .collect();
-    let mut copies: Vec<(i64, bool)> = (expand::shape_copies(d).iter())
+    // the array, whether something of the copy lies on the sheet and whether all of it does
+    let mut copies: Vec<(i64, bool, bool)> = (expand::shape_copies(d).iter())
         .map(|c| (c.array, here(shapes::bbox(&c.shape))))
+        .map(|(array, on)| (array, on, on))
         .collect();
+    let spread = divided::spread(d);
+    let mut parted = vec![];
     for (i, cell) in expand::placements(d) {
-        let on = here(parts::part_bbox(d, &i));
+        let (some, whole) = match spread.get(&(i.id, cell)) {
+            Some(on) => (on.contains(&Some(k)), on.iter().all(|s| *s == Some(k))),
+            None => {
+                let on = here(parts::part_bbox(d, &i));
+                (on, on)
+            }
+        };
         match cell {
-            Some((array, ..)) => copies.push((array, on)),
-            None if on => {
+            Some((array, ..)) => copies.push((array, some, whole)),
+            None if whole => {
                 things.insert(i.id);
             }
+            None if some => parted.push(i.id),
             None => {}
         }
     }
     let single = one_of_a_kind(d);
-    let inlays: Selection = things.intersection(&single).copied().collect();
+    let inlays: Selection = (things.iter().chain(&parted))
+        .filter(|id| single.contains(id))
+        .copied()
+        .collect();
     things.retain(|id| !inlays.contains(id));
-    let beyond: HashSet<i64> = copies.iter().filter(|c| !c.1).map(|c| c.0).collect();
+    parted.retain(|id| !inlays.contains(id));
+    let beyond: HashSet<i64> = copies.iter().filter(|c| !c.2).map(|c| c.0).collect();
     let arrays: Vec<i64> = (d.arrays.iter().map(|a| a.id))
         .filter(|a| !beyond.contains(a) && originals(d, *a).all(|id| things.contains(&id)))
         .collect();
     let left_out = (copies.iter())
-        .filter(|(a, on)| *on && !arrays.contains(a))
+        .filter(|(a, on, _)| *on && !arrays.contains(a))
         .count();
     Content {
         things,
+        divided: parted,
         arrays,
         left_out,
         inlays,
@@ -187,7 +205,8 @@ fn content(d: &ProjectData, k: usize) -> Content {
 }
 
 /// Adds a copy of sheet `id` with copies of everything on it. The copy of a group is linked to the same definition, so a change to one
-/// is a change to both; a live array that lies on the sheet whole is copied as one. The copies become the selection. The relief stays
+/// is a change to both; of a group with parts elsewhere too only what lies on the sheet is copied, as a group of its own. A live array that
+/// lies on the sheet whole is copied as one. The copies become the selection. The relief stays
 /// where it is: a project has one. So does an inlay ([`NewSheet::inlays`]).
 pub fn duplicate(doc: &mut Document, id: ObjectId) -> Result<Outcome<NewSheet>, EditError> {
     // refused before the step: this one also sets the selection
@@ -220,6 +239,7 @@ fn copy_sheet(d: &mut ProjectData, id: ObjectId) -> Result<NewSheet, SheetError>
         .ok_or(SheetError::Missing)?;
     let Content {
         things,
+        divided,
         arrays,
         left_out,
         inlays,
@@ -244,7 +264,10 @@ fn copy_sheet(d: &mut ProjectData, id: ObjectId) -> Result<NewSheet, SheetError>
         }
         d.arrays.push(g);
     }
-    let copies: Selection = made.pairs.into_iter().map(|p| p.1).collect();
+    let mut copies: Selection = made.pairs.into_iter().map(|p| p.1).collect();
+    for id in divided {
+        copies.extend(divided::copy_on(d, id, k));
+    }
     let (dx, dy) = (at[0] - from[0], at[1] - from[1]);
     parts::translate_selection(d, &copies, dx, dy);
     for t in (d.groups.iter_mut())
@@ -306,7 +329,8 @@ pub struct Reboard {
 }
 
 /// Sheet `id` gets the size, thickness, material and zero of `stock` (and its name). Sheets that a larger one would reach move away with
-/// everything on them, so nothing on another sheet is cut differently. The finger joints and boxes on it that follow the
+/// everything on them, each part of a group on its own unless the group has linked copies or an inlay, so nothing on another sheet is cut
+/// differently. The finger joints and boxes on it that follow the
 /// thickness do so in the same step (`commands::project::set_stock`).
 pub fn set_stock(
     doc: &mut Document,

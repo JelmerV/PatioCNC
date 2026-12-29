@@ -68,6 +68,7 @@ fn a_relief_beside_the_sheets_is_framed() {
     carve.p.kind = patiocnc_core::opkind::OpKind::Relief;
     d.ops.push(carve);
     let w = Waiting::of(&d);
+    assert_eq!(w.advice(), "Drag it onto a sheet in Design");
     assert_eq!((w.objects, w.boxes), (1, vec![[40.0, 400.0, 70.0, 420.0]]));
 }
 

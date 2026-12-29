@@ -101,7 +101,7 @@ impl std::error::Error for SheetError {}
 /// Whether no sheet can get another size now: `d` is the drawing of an opened group, and with several sheets it does not show what a
 /// larger one would push away or take in.
 pub fn keep_size(d: &ProjectData) -> bool {
-    (d.opened.as_ref()).is_some_and(|o| o.several || !d.sheets.is_empty())
+    (d.opened.as_ref()).is_some_and(|o| !o.around.sheets.is_empty() || !d.sheets.is_empty())
 }
 
 /// One sheet as everything reads it, the first included.

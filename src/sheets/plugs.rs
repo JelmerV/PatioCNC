@@ -1,14 +1,12 @@
 //! The sheet an inlay's plug is put on. The pocket is cut from one sheet and the plug often from another: another wood, another
 //! thickness. That sheet is an ordinary one. `OpParams::sheet` only says where the inlay commands put the plug, and a linked plug is
 //! placed from that sheet's corner; what is cut from where is decided by where it lies, as for everything else.
-use super::divided::{Home, Homes};
 use super::{all, index_of, layout, Places, SheetError, SheetView};
 use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, Sheet, Stock};
+use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, Stock};
 use crate::nesting::Defs;
 use crate::opkind::OpKind;
 use crate::{i18n::tr, parts, shapes};
-use std::borrow::Cow;
 
 /// Where an inlay command puts the plug.
 #[derive(Clone, Debug, PartialEq)]
@@ -111,63 +109,12 @@ pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec
     notes
 }
 
-/// `sub`, the drawing of the Part editor for the group placed as `inst`, with room in `d` for the sheets made there for plugs. The editor
-/// does not see the rest of the drawing: a sheet that would touch something there gets another place, with everything on it. `write` puts
-/// a drawing of the editor into the project. Without room for a sheet, its plug goes beside the pocket.
-pub(crate) fn settled<'a>(
-    d: &ProjectData,
-    inst: ObjectId,
-    sub: &'a ProjectData,
-    write: impl Fn(&mut ProjectData, &ProjectData),
-) -> Cow<'a, ProjectData> {
-    let mut sub = Cow::Borrowed(sub);
-    let made: Vec<Sheet> = (sub.sheets.iter())
-        .filter(|s| index_of(d, s.id).is_none())
-        .cloned()
-        .collect();
-    let mut placed = vec![];
-    for mut s in made {
-        let put = |o: &&Operation| o.p.sheet == Some(s.id);
-        let Some(op) = sub.ops.iter().find(put).map(|o| o.id) else {
-            continue;
-        };
-        // the project without what lies on the sheet
-        let mut others = d.clone();
-        write(&mut others, &sub);
-        others.sheets.extend_from_slice(&placed);
-        let held = parts::instance(&others, inst).map(|i| i.part);
-        let (homes, k) = (Homes::of(&sub), index_of(&sub, s.id));
-        let on = |h: &Home| matches!(h, Home::On(i) if Some(*i) == k);
-        for p in others.parts.iter_mut().filter(|p| Some(p.id) == held) {
-            p.loops
-                .retain(|l| !homes.of_shape(l.id, None).is_some_and(|h| on(&h)));
-            p.children.retain(|c| !homes.of_group(c.id).iter().all(on));
-        }
-        if !layout::free(&others, op, [s.x, s.y], &s.stock) {
-            match (layout::room_for(&others, s.stock.w, s.stock.h), k) {
-                (Ok(room), Some(k)) => {
-                    layout::carry_sheet(sub.to_mut(), k, room);
-                    [s.x, s.y] = room;
-                }
-                _ => {
-                    let sub = sub.to_mut();
-                    shapes::linked::leave_sheet(sub, op);
-                    sub.sheets.retain(|x| x.id != s.id);
-                    continue;
-                }
-            }
-        }
-        placed.push(s);
-    }
-    sub
-}
-
-/// Brings the sheets that the Part editor made for plugs into the project, whose operations and shapes are in it by now ([`settled`]).
-/// A sheet that a plug left in the editor goes here too when nothing else is cut from it.
+/// Brings the sheets that the Part editor made into the project, whose operations and shapes are in it by now. They were given room that
+/// is free in the project too (`ProjectData::opened`), so nothing moves here. A sheet that a plug left in the editor goes here as well
+/// when nothing else is cut from it.
 pub(crate) fn from_session(d: &mut ProjectData, sub: &ProjectData) {
     for s in &sub.sheets {
-        let used = d.ops.iter().any(|o| o.p.sheet == Some(s.id));
-        if used && index_of(d, s.id).is_none() {
+        if index_of(d, s.id).is_none() {
             d.sheets.push(s.clone());
         }
     }
@@ -199,6 +146,8 @@ pub(crate) fn release(d: &mut ProjectData, id: Option<ObjectId>, plug: Option<Op
     let used = (cut.as_ref().loops.iter())
         .filter(|l| (d.ops.iter()).any(|o| Some(o.id) != plug && l.uses_operation(o.id)))
         .any(|l| shapes::bbox(l).is_some_and(on))
+        || (d.opened.iter().flat_map(|o| &o.around.cut))
+            .any(|(ops, b)| ops.iter().any(|o| Some(*o) != plug) && on(*b))
         || layout::relief_box(d).is_some_and(on);
     if !used {
         d.sheets.remove(k - 1);

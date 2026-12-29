@@ -233,7 +233,7 @@ fn a_plug_and_its_sheet_know_no_lock() {
     assert!(d.sheets.is_empty() && !d.stock.nest_lock);
 }
 
-/// Closing a group does not take the lock of a sheet, though the group had only that sheet left while it was open.
+/// A plug that leaves its sheet in an opened group takes neither the sheet, from which others are cut outside the group, nor a lock.
 #[test]
 fn closing_a_group_keeps_the_locks() {
     use patiocnc_core::{parts, shapes, sheets::PlugPlace};
@@ -251,7 +251,7 @@ fn closing_a_group_keeps_the_locks() {
     add(&mut d, rect(at[0] + 200.0, at[1] + 120.0, 40.0, 40.0), 2);
     let mut sub = parts::edit_session(&d, inst).unwrap();
     shapes::put_plug_on_sheet(&mut sub, inlay, plug, &PlugPlace::BesidePocket).unwrap();
-    assert!(sub.sheets.is_empty() && !sub.stock.nest_lock);
+    assert_eq!((sub.sheets.len(), sub.stock.nest_lock), (1, true));
     assert!(parts::commit_session(&mut d, inst, &sub));
     assert_eq!((d.sheets.len(), d.stock.nest_lock), (1, true));
 }

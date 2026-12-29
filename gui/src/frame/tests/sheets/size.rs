@@ -94,7 +94,8 @@ fn what_a_growing_sheet_takes_in_counts_per_step() {
             third,
             patiocnc_core::model::Stock { w, ..stock },
         );
-        let was = rig.app.doc.edit_ver();
+        let doc = &rig.app.doc;
+        let was = doc.in_continuous().then(|| doc.edit_ver());
         let r = patiocnc_core::commands::panel::apply(&mut rig.app.doc, &intent);
         let note = rig.app.command(r).flatten();
         rig.app.say_of_board(was, &intent, note);
@@ -120,7 +121,11 @@ fn a_sheet_keeps_its_size_while_a_group_is_open() {
     rig.settle();
     enter(&mut rig, "340");
     assert_eq!((rig.widths(), said(&rig)), (vec![200., 200., 200.], ""));
+    // what a refused size said while the group was open goes with it
+    let waits = "Finish editing the group first";
+    rig.app.say(crate::app::Level::Warning, waits.into());
     assert!(rig.app.finish_part_edit());
+    assert_eq!(said(&rig), "");
     rig.settle();
     assert_eq!(rig.app.doc.data(), &before);
     rig.app.doc.sel_mut().clear();

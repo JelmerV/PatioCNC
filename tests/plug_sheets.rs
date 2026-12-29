@@ -617,33 +617,103 @@ fn sheets_changed_in_the_part_editor_stay_changed() {
     assert_eq!(d.sheets, []);
 }
 
-/// A sheet made in the Part editor gets another place where the drawing has something: a group that lies on it goes along.
-#[test]
-fn a_new_sheet_takes_the_groups_on_it_to_its_place() {
+/// The project of an open group: a pocket at the left of the first sheet, its plug and a plate in group "G", and a part right of the
+/// sheet, where the next one would go.
+fn opened() -> (ProjectData, ObjectId, [OperationId; 2]) {
     let mut d = unlinked([60.0, 0.0]);
-    let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+    let ops = [d.ops[0].id, d.ops[1].id];
     let all: Selection = d.loops.iter().map(|l| l.id).collect();
     parts::make_part(&mut d, &all, "G").unwrap();
     let inst = d.instances[0].id;
     let mut there = shapes::new_rect([300.0, 20.0], [330.0, 40.0], 0.0, None);
-    there.id = ObjectId::from_wire(70);
+    there.id = patiocnc_core::ids::fresh(&mut d);
     d.loops.push(there);
+    (d, inst, ops)
+}
 
+fn cut_rect(d: &mut ProjectData, op: OperationId, x: f64, y: f64) -> ObjectId {
+    let mut l = shapes::new_rect([x, y], [x + 10.0, y + 10.0], 0.0, Some(op));
+    l.id = patiocnc_core::ids::fresh(d);
+    d.loops.push(l);
+    d.loops.last().unwrap().id
+}
+
+/// A sheet made while a group is open gets room that is free in the whole project, so closing the group moves nothing: not a group with
+/// the inlay and parts on both sheets either, nor a second new sheet or what sticks out of it.
+#[test]
+fn a_sheet_made_in_the_part_editor_stays_where_it_was_made() {
+    let (mut d, inst, [pocket, plug]) = opened();
     let mut sub = parts::edit_session(&d, inst).unwrap();
     let own = plug_stock(&sub.stock);
     shapes::put_plug_on_sheet(&mut sub, pocket, plug, &PlugPlace::New(own)).unwrap();
     let at = sub.sheets[0].x;
-    assert!(at < 300.0, "the editor does not see what is there");
-    let id = patiocnc_core::ids::fresh(&mut sub);
-    let mut small = shapes::new_rect([at + 5.0, 5.0], [at + 25.0, 15.0], 0.0, Some(plug));
-    small.id = id;
-    sub.loops.push(small);
-    parts::make_part(&mut sub, &[id].into(), "Inner").unwrap();
-    let want = now(&sub);
-    assert_eq!(want.len(), 2);
+    assert!(at > 330.0, "past the shape outside the group");
+    // all of the group, with a part at each end of the new sheet
+    let parts_there = [at - 2.0, at + 185.0].map(|x| cut_rect(&mut sub, plug, x, 5.0));
+    let mut all: Selection = sub.loops.iter().map(|l| l.id).collect();
+    all.extend(parts_there);
+    parts::make_part(&mut sub, &all, "Inner").unwrap();
+
+    // opened in turn, that group sees the same, and gets a third sheet
+    let inner = sub.instances[0].id;
+    let mut deeper = parts::edit_session(&sub, inner).unwrap();
+    let pocket = [cut_rect(&mut deeper, pocket, 150.0, 80.0)].into();
+    let mut deep = doc(deeper);
+    commands::project::add_inlay(&mut deep, &pocket).unwrap();
+    let mut deeper = deep.data().clone();
+    let ops: Vec<OperationId> = deeper.ops.iter().map(|o| o.id).collect();
+    let own = PlugPlace::New(plug_stock(&deeper.stock));
+    shapes::put_plug_on_sheet(&mut deeper, ops[2], ops[3], &own).unwrap();
+    assert_eq!(deeper.sheets.len(), 2);
+    let want = now(&deeper);
+    assert_eq!(want.len(), 3);
+    assert!(parts::commit_session(&mut sub, inner, &deeper));
+    assert_eq!((&sub.sheets, now(&sub)), (&deeper.sheets, want.clone()));
     assert!(parts::commit_session(&mut d, inst, &sub));
-    assert!(d.sheets[0].x > 330.0);
-    assert_eq!(now(&d), want);
+    assert_eq!((&d.sheets, now(&d)), (&deeper.sheets, want));
+}
+
+/// An opened group does not show the parts of others, but its plug keeps off them on a sheet that is there, and the sheet that it leaves
+/// stays when they are cut from it.
+#[test]
+fn a_plug_in_an_opened_group_minds_what_is_outside() {
+    let (mut d, inst, [pocket, plug]) = opened();
+    let own = plug_stock(&d.stock);
+    let id = cmd_add(&mut d, own);
+    let s = d.sheets[0].clone();
+    for (x, y) in [(35.0, 45.0), (150.0, 100.0)] {
+        cut_rect(&mut d, pocket, s.x + x, s.y + y);
+    }
+    let mut sub = parts::edit_session(&d, inst).unwrap();
+    shapes::put_plug_on_sheet(&mut sub, pocket, plug, &PlugPlace::Sheet(id)).unwrap();
+    assert!(parts::commit_session(&mut d, inst, &sub));
+    let boxes: Vec<[f64; 4]> = (patiocnc_core::expand::for_cutting(&d).data.loops.iter())
+        .filter_map(shapes::bbox)
+        .filter(|b| b[0] >= s.x)
+        .collect();
+    assert_eq!(boxes.len(), 3);
+    for (i, a) in boxes.iter().enumerate() {
+        for b in &boxes[..i] {
+            let apart = a[0] >= b[2] || b[0] >= a[2] || a[1] >= b[3] || b[1] >= a[3];
+            assert!(apart, "{a:?} {b:?}");
+        }
+    }
+
+    let before = now(&d).len();
+    let mut sub = parts::edit_session(&d, inst).unwrap();
+    shapes::put_plug_on_sheet(&mut sub, pocket, plug, &PlugPlace::BesidePocket).unwrap();
+    assert_eq!(sub.sheets.len(), 1, "others are cut from it");
+    assert!(parts::commit_session(&mut d, inst, &sub));
+    assert_eq!((d.sheets.len(), now(&d).len(), before), (1, 2, 2));
+}
+
+/// A sheet of `stock` in the first free place.
+fn cmd_add(d: &mut ProjectData, stock: Stock) -> ObjectId {
+    let mut doc = doc(d.clone());
+    let id = cmd::add(&mut doc, ObjectId::NONE).unwrap().value.id;
+    cmd::set_stock(&mut doc, id, stock).unwrap();
+    *d = doc.data().clone();
+    id
 }
 
 /// A thickness typed in the Part editor reaches the finger joints outside the Part, as one typed outside it does.

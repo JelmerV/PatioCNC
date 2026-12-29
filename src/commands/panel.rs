@@ -281,6 +281,10 @@ impl Intent {
     fn reboard(d: &mut ProjectData, id: ObjectId, stock: &Stock) -> Option<Note> {
         let several = !d.sheets.is_empty();
         match super::sheets::restock(d, id, stock.clone()) {
+            // what is made for its thickness could not follow, so it stays as it was
+            Ok(done) if several && crate::sheets::or_first(d, id).stock.t != stock.t => {
+                done.note.map(Note::Sheet)
+            }
             Ok(done) if several => Some(Note::Reboard(done)),
             Ok(done) => done.note.map(Note::Fingers),
             Err(e) => Some(Note::Sheet(e.to_string())),

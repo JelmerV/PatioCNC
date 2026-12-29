@@ -101,8 +101,10 @@ impl Nested {
         self.effects = Standings::of(d).effects(&Standings::of(&after), Some);
         let stopped = self.effects.stopped.len() + usize::from(self.effects.relief_stopped);
         if stopped > 0 {
-            self.notes
-                .push(ToolNote::warning(BESIDE, sheets::beside_text(stopped)));
+            // with what lay there before
+            let all = sheets::jobs(&after).first().and_then(|j| j.beside.text());
+            let text = all.unwrap_or_else(|| sheets::beside_text(stopped));
+            self.notes.push(ToolNote::warning(BESIDE, text));
         }
         Some(self)
     }

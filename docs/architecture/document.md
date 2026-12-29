@@ -40,7 +40,8 @@
   placements composed; cutting, display, picking, boxes and Ungroup use it. `nesting::check` bounds depth and size and
   refuses circles; the loader, every typed edit and generation ask it. A project without nested groups has no such limit.
 - **The group editor** works on a project of its own (`parts::edit_session`), one for each open level. `ProjectData.opened`, which is never
-  saved, says where the group was opened and which definitions have copies outside it: those count as linked (`nesting::elsewhere`).
+  saved, says where the group was opened, which definitions have copies outside it (those count as linked, `nesting::elsewhere`), and what
+  is drawn and cut outside it (`Around`): a new sheet gets room that is free in the whole project, so *Done* moves nothing.
   *Done* (`commands::parts::commit_session`) writes back
   everything the session changed, as one step: the Part, the groups made in it (they become groups inside the Part), and the rest of
   the project, field by field (`parts::session::carry_over` names every field, so a new one does not compile until it is decided on).

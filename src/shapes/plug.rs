@@ -182,6 +182,12 @@ fn taken(d: &ProjectData, plug: OperationId, rect: [f64; 4]) -> Vec<[f64; 4]> {
         .filter(|l| others.iter().any(|id| l.uses_operation(*id)))
         .filter_map(super::bbox)
         .chain(crate::sheets::layout::relief_box(d))
+        .chain(
+            // what an opened group does not show
+            (d.opened.iter().flat_map(|o| &o.around.cut))
+                .filter(|(ops, _)| ops.iter().any(|id| others.contains(id)))
+                .map(|(_, b)| *b),
+        )
         .filter(|b| on(b) && !covers(b))
         .map(|[x0, y0, x1, y1]| [x0 - APART_MM, y0 - APART_MM, x1 + APART_MM, y1 + APART_MM])
         .collect()

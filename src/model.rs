@@ -126,12 +126,23 @@ pub struct OpenedGroup {
     pub at: PartInstance,
     /// The definitions that the project also places outside the opened group: they have linked copies.
     pub outside: std::collections::BTreeSet<ObjectId>,
-    /// The project has several sheets, which keep their size until the group is closed.
-    pub several: bool,
+    /// What it does not show of the project.
+    pub around: std::sync::Arc<Around>,
     /// The operations that cut something outside the opened group.
     pub ops: std::collections::BTreeSet<OperationId>,
     /// The tabs of what is outside the group.
     pub tabs: crate::parts::even_tabs::Memo,
+}
+
+/// What a project has outside the opened group, for what looks for room there or asks what a sheet is for.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Around {
+    /// The sheets after the first.
+    pub sheets: Vec<ObjectId>,
+    /// The boxes of all sheets and of everything drawn, mm.
+    pub drawn: Vec<[f64; 4]>,
+    /// The boxes of the shapes that are cut, each with its operations.
+    pub cut: Vec<(Vec<OperationId>, [f64; 4])>,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array

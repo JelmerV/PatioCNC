@@ -757,22 +757,6 @@ pub(crate) fn write_back(
     sub: &ProjectData,
     tabs: Tabs,
 ) -> Option<()> {
-    let sub = crate::sheets::plugs::settled(d, inst, sub, |d, sub| {
-        let _ = write(d, inst, sub, Tabs::Leave);
-    });
-    let part = write(d, inst, &sub, tabs)?;
-    crate::sheets::plugs::from_session(d, &sub);
-    // found by its id: definitions before it can be gone by now
-    let empty = |p: &PartDef| p.id == part && p.loops.is_empty() && p.children.is_empty();
-    if d.parts.iter().any(empty) {
-        nesting::remove_definition(d, part);
-        crate::arrays::prune(d);
-    }
-    Some(())
-}
-
-/// [`write_back`] without the sheets. Returns the definition it wrote to.
-fn write(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData, tabs: Tabs) -> Option<ObjectId> {
     let i = instance(d, inst)?.clone();
     let k = d.parts.iter().position(|p| p.id == i.part)?;
     // what the session left as it was opened keeps its values in the Part: taken there and back, a turned shape could end up
@@ -887,7 +871,14 @@ fn write(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData, tabs: Tabs) -> 
     d.layers = sub.layers.clone();
     d.active_layer = sub.active_layer;
     d.sid = d.sid.max(sub.sid);
-    Some(i.part)
+    crate::sheets::plugs::from_session(d, sub);
+    // found by its id: definitions before it can be gone by now
+    let empty = |p: &PartDef| p.id == i.part && p.loops.is_empty() && p.children.is_empty();
+    if d.parts.iter().any(empty) {
+        nesting::remove_definition(d, i.part);
+        crate::arrays::prune(d);
+    }
+    Some(())
 }
 
 /// What the canvas shows around an open Part while instance `inst` is edited as `sub`: the rest of the drawing (the top-level

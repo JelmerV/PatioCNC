@@ -11,7 +11,7 @@ use super::{all, check, keep_size, plugs, sized, um, Places, SheetError, MAX_MM,
 use crate::generators::relief;
 use crate::ids::{self, ObjectId, OperationId};
 use crate::model::{
-    Clamp, Generated, LoopData, Operation, PartInstance, ProjectData, Sheet, Stock,
+    Around, Clamp, Generated, LoopData, Operation, PartInstance, ProjectData, Sheet, Stock,
 };
 use crate::nesting::Defs;
 use crate::parts::{self, lift};
@@ -83,15 +83,50 @@ pub(crate) fn relief_box(d: &ProjectData) -> Option<Box4> {
     })
 }
 
-/// The boxes of everything drawn, skipped groups and the copies of arrays included.
+/// The boxes of everything drawn, skipped groups and the copies of arrays included; in the drawing of an opened group also of what the
+/// project has round it.
 fn drawn(d: &ProjectData) -> Vec<Box4> {
+    let mut out = drawn_beside(d, ObjectId::NONE);
+    out.extend(d.opened.iter().flat_map(|o| &o.around.drawn));
+    out
+}
+
+/// [`drawn`] without placed group `group`, and without what is round an opened one.
+fn drawn_beside(d: &ProjectData, group: ObjectId) -> Vec<Box4> {
     let copies = crate::expand::shape_copies(d);
     let groups = crate::expand::placements(d);
     (d.loops.iter().filter_map(shapes::bbox))
         .chain(copies.iter().filter_map(|c| shapes::bbox(&c.shape)))
-        .chain(groups.iter().filter_map(|(i, _)| parts::part_bbox(d, i)))
+        .chain(
+            (groups.iter())
+                .filter(|(i, cell)| i.id != group || cell.is_some())
+                .filter_map(|(i, _)| parts::part_bbox(d, i)),
+        )
         .chain(relief_box(d))
         .collect()
+}
+
+/// What `d` has outside placed group `group`, for the drawing of that group once it is opened.
+pub(crate) fn around(d: &ProjectData, group: ObjectId) -> Around {
+    let mut out = d
+        .opened
+        .as_ref()
+        .map_or_else(Around::default, |o| (*o.around).clone());
+    for s in &d.sheets {
+        if !out.sheets.contains(&s.id) {
+            out.sheets.push(s.id);
+        }
+    }
+    out.drawn.extend(all(d).iter().map(|s| s.rect()));
+    out.drawn.extend(drawn_beside(d, group));
+    let x = crate::expand::for_cutting(d);
+    let outside = (x.data.loops.iter().zip(&x.provenance))
+        .filter(|(l, from)| {
+            !l.ops.is_empty() && (from.instance != Some(group) || from.cell.is_some())
+        })
+        .filter_map(|(l, _)| Some((l.ops.clone(), shapes::bbox(l)?)));
+    out.cut.extend(outside);
+    out
 }
 
 /// The corner of a new `w` × `h` mm sheet: right of the last one in rows of five, each row above the one before, at least [`GAP_MM`]
@@ -107,7 +142,11 @@ pub(crate) fn room_with(
     over: Box4,
 ) -> Result<[f64; 2], SheetError> {
     let sheets = all(d);
-    if sheets.len() >= MAX_SHEETS {
+    // those of the project that the drawing of an opened group has no more
+    let hidden = (d.opened.iter().flat_map(|o| &o.around.sheets))
+        .filter(|id| super::index_of(d, **id).is_none())
+        .count();
+    if sheets.len() + hidden >= MAX_SHEETS {
         return Err(SheetError::TooMany);
     }
     let rects: Vec<Box4> = sheets.iter().map(|s| s.rect()).collect();
@@ -652,22 +691,6 @@ fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut B
         Home::On(i) => beyond.get(*i).copied().unwrap_or(false),
         Home::Beside(b) => um(b[axis]) >= um(was),
     };
-    carry_off(d, by, goes);
-    for (s, _) in (d.sheets.iter_mut().zip(beyond.iter().skip(1))).filter(|(_, b)| **b) {
-        s.x += by[0];
-        s.y += by[1];
-    }
-    if beyond.first() == Some(&true) {
-        let back = by.map(|v| -v);
-        shift_all(d, back);
-        for (i, v) in grown.iter_mut().enumerate() {
-            *v += back[i % 2];
-        }
-    }
-}
-
-/// Moves everything of which `goes` says so by `by` (whole mm), each part of a group on its own.
-fn carry_off(d: &mut ProjectData, by: [f64; 2], goes: impl Fn(&Home) -> bool + Copy) {
     let away = |d: &mut ProjectData| {
         let places = Places::new(d);
         let moves = Parcels::of(d, &Homes::of(d)).moves(|b, homes| {
@@ -693,20 +716,16 @@ fn carry_off(d: &mut ProjectData, by: [f64; 2], goes: impl Fn(&Home) -> bool + C
     if apart.is_empty() || lift::through(d, &apart, each, &apart).is_err() {
         away(d);
     }
-}
-
-/// Moves sheet `k` (not the first) with everything on it to `to`, where nothing is in the way.
-pub(super) fn carry_sheet(d: &mut ProjectData, k: usize, to: [f64; 2]) {
-    let Some(s) = k.checked_sub(1).and_then(|i| d.sheets.get(i)) else {
-        return;
-    };
-    carry_off(
-        d,
-        [to[0] - s.x, to[1] - s.y],
-        |h| matches!(h, Home::On(i) if *i == k),
-    );
-    if let Some(s) = d.sheets.get_mut(k - 1) {
-        [s.x, s.y] = to;
+    for (s, _) in (d.sheets.iter_mut().zip(beyond.iter().skip(1))).filter(|(_, b)| **b) {
+        s.x += by[0];
+        s.y += by[1];
+    }
+    if beyond.first() == Some(&true) {
+        let back = by.map(|v| -v);
+        shift_all(d, back);
+        for (i, v) in grown.iter_mut().enumerate() {
+            *v += back[i % 2];
+        }
     }
 }
 

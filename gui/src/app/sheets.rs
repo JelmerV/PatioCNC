@@ -227,17 +227,16 @@ impl App {
     }
 
     /// Says what a new board did to its sheet, or why it was refused. What the one before it said goes: it is about another size.
-    /// `was`: the edit version before it.
-    pub(crate) fn say_of_board(&mut self, was: u64, intent: &Intent, note: Option<Note>) {
+    /// `was`: the edit version before it, when it went on with the step that made that one.
+    pub(crate) fn say_of_board(&mut self, was: Option<u64>, intent: &Intent, note: Option<Note>) {
         let sheet = match intent {
             Intent::Sheet(id, _) => *id,
             _ => ObjectId::NONE,
         };
-        let step = self.doc.history().undo_len();
         let told = self.ui.board_told.take();
         let mut taken = Selection::default();
         // the frames of one step count together, as one undo takes them all back
-        let same = |t: &&BoardTold| (t.sheet, t.step, t.ver) == (sheet, step, was);
+        let same = |t: &&BoardTold| t.sheet == sheet && Some(t.ver) == was;
         if let Some(t) = told.as_ref().filter(same) {
             taken.clone_from(&t.taken);
         }
@@ -264,7 +263,6 @@ impl App {
         }
         self.ui.board_told = Some(BoardTold {
             sheet,
-            step,
             ver: self.doc.edit_ver(),
             taken,
             text,
@@ -375,8 +373,6 @@ impl App {
 #[derive(Default)]
 pub struct BoardTold {
     sheet: ObjectId,
-    /// The length of the undo list after it.
-    step: usize,
     /// The edit version after it.
     ver: u64,
     /// What the sheet took in during that step.

@@ -7,7 +7,7 @@ use patiocnc_core::i18n::{tr, tr_f};
 
 impl App {
     pub(super) fn apply_panel_intent(&mut self, ui: &mut Ui, intent: &Intent) {
-        let was = self.doc.edit_ver();
+        let was = (self.doc.in_continuous()).then(|| self.doc.edit_ver());
         let r = patiocnc_core::commands::panel::apply(&mut self.doc, intent);
         let note = self.command(r).flatten();
         if let Intent::Stock(_) | Intent::Sheet(..) = intent {

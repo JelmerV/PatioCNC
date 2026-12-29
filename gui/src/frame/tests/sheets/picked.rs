@@ -107,6 +107,7 @@ fn a_sheet_is_not_locked_from_its_menu_while_a_group_is_open() {
     rig.app.enter_part_edit(group);
     assert!(rig.app.part_editing());
     assert_eq!(lock(&mut rig), 0);
+    assert_eq!(count(&rig, "Finish editing the group first"), 1);
     rig.escape();
     assert!(!rig.app.part_editing() || rig.app.finish_part_edit());
     assert_eq!(lock(&mut rig), 1);

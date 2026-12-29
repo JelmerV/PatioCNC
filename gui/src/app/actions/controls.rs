@@ -27,16 +27,16 @@ impl App {
         let mut on = a.checked.map(|checked| checked(self));
         let r = match &mut on {
             Some(on) => {
-                let row =
-                    ui.add_enabled_ui(why.is_none(), |ui| crate::widgets::check(ui, on, &text));
-                row.inner
+                let row = |ui: &mut Ui| crate::widgets::check(ui, on, &text);
+                crate::widgets::why_ui(ui.add_enabled_ui(why.is_none(), row), why.as_deref()).inner
             }
-            None => ui.add_enabled(
-                why.is_none(),
-                egui::Button::new(text).shortcut_text(key_text(a)),
-            ),
+            None => ui
+                .add_enabled(
+                    why.is_none(),
+                    egui::Button::new(text).shortcut_text(key_text(a)),
+                )
+                .on_disabled_hover_text(why.unwrap_or_default()),
         };
-        let r = r.on_disabled_hover_text(why.unwrap_or_default());
         let r = match (a.tip_with, a.tip) {
             (Some(f), _) => r.on_hover_text(f(self)),
             (None, Some(t)) => r.on_hover_text(tr(t)),

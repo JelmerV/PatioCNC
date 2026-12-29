@@ -398,14 +398,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         }
     }
     let [x0, y0, x1, y1] = app.sheet().rect();
-    let on = Some((app.active_sheet(), [x0, y0]));
+    let sheet = app.active_sheet();
+    let on = Some((sheet, [x0, y0]));
     if app.tools.array.centre_on != on {
         let a = &mut app.tools.array;
         match a.centre_on {
             // the sheet made room for another one, and what is on it went along
-            Some((id, [x, y])) if id == app.canvas.sheet => {
-                (a.cx, a.cy) = (a.cx + x0 - x, a.cy + y0 - y)
-            }
+            Some((id, [x, y])) if id == sheet => (a.cx, a.cy) = (a.cx + x0 - x, a.cy + y0 - y),
             _ => (a.cx, a.cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
         }
         a.centre_on = on;

@@ -864,38 +864,12 @@ impl App {
                 crate::app::Level::Error,
                 tr_f("Export failed: {e}", &[("e", &e)]),
             ),
-            Ok(done) if done.split => {
+            Ok(done) => {
                 self.ui.error = None;
-                let names = done.names.join(", ");
-                let mut said = match done.names.len() {
-                    1 => tr_f("Saved {names}.", &[("names", &names)]),
-                    n => tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &n), ("names", &names)]),
-                };
-                let level = match done.warnings.is_empty() {
-                    true => Level::Info,
-                    false => Level::Warning,
-                };
-                for more in left_out(&done).iter().chain(&done.warnings) {
-                    said = format!("{said} {more}");
+                if let Some((level, said)) = said::said(&done) {
+                    self.say(level, said);
                 }
-                self.say(level, said);
             }
-            Ok(done) if done.names.len() > 1 || !done.left_out.is_empty() => {
-                self.ui.error = None;
-                let names = done.names.join(", ");
-                let mut said = match done.names.len() {
-                    1 => tr_f("Saved {names}.", &[("names", &names)]),
-                    n => tr_f(
-                        "Saved {n} files: {names}. Each sheet has its own work zero.",
-                        &[("n", &n), ("names", &names)],
-                    ),
-                };
-                if let Some(more) = left_out(&done) {
-                    said = format!("{said} {more}");
-                }
-                self.say(Level::Info, said);
-            }
-            Ok(_) => self.ui.error = None,
         }
         false
     }
@@ -1175,12 +1149,6 @@ impl App {
 
 pub const NONE_TICKED: &str = n_("Tick a sheet to export");
 
-/// What an export says about the sheets it left out.
-fn left_out(done: &super::ExportDone) -> Option<String> {
-    let sheets = done.left_out.join(", ");
-    (!sheets.is_empty()).then(|| tr_f("Not exported: {sheets}.", &[("sheets", &sheets)]))
-}
-
 fn no_program() -> &'static str {
     tr("Nothing to export: there is no G-code yet.")
 }
@@ -1222,5 +1190,6 @@ fn confirmed_save_path(answer: std::path::PathBuf) -> Result<std::path::PathBuf,
     Ok(path)
 }
 
+mod said;
 #[cfg(test)]
 mod tests;

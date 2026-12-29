@@ -75,3 +75,64 @@ fn a_failed_generation_does_not_say_that_a_sheet_is_empty() {
     assert!(rig.app.tp.state.gen_error.is_some());
     assert_eq!(count(&rig, NOTHING), 0);
 }
+
+/// While a group is edited a sheet cannot be locked, as *Done* would drop that: its row in the menu is off and changes nothing.
+#[test]
+fn a_sheet_is_not_locked_from_its_menu_while_a_group_is_open() {
+    let mut rig = rig(2, 1.);
+    let two = rig.app.doc.data().loops.iter().take(2).map(|l| l.id);
+    let two = two.collect();
+    rig.app.doc.set_selection(two);
+    rig.app.make_part_from_selection();
+    let group = rig.app.doc.data().instances[0].id;
+    let lock = |rig: &mut Rig| {
+        rig.settle();
+        let row = rig.in_navigator("Sheet 2").expect("the row of the sheet");
+        rig.frame(vec![egui::Event::PointerMoved(row)]);
+        for pressed in [true, false] {
+            rig.frame(vec![egui::Event::PointerButton {
+                pos: row,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        rig.settle();
+        let row = rig.labels.iter().find(|l| l.0 == "Lock for nesting");
+        let pos = row.expect("the row of the menu").1;
+        rig.click(pos);
+        rig.settle();
+        sheets::nest_locked(rig.app.doc.data()).len()
+    };
+    rig.app.enter_part_edit(group);
+    assert!(rig.app.part_editing());
+    assert_eq!(lock(&mut rig), 0);
+    rig.escape();
+    assert!(!rig.app.part_editing() || rig.app.finish_part_edit());
+    assert_eq!(lock(&mut rig), 1);
+}
+
+/// The sheet that a centre was typed for is gone: the array starts at the middle of the one that is active now.
+#[test]
+fn the_centre_of_an_array_does_not_go_to_another_sheet() {
+    let mut rig = rig(1, 1.);
+    let part = rig.app.doc.data().loops[0].id;
+    let ctx = rig.ctx.clone();
+    rig.app.run_action(&ctx, A::AddSheet);
+    rig.app.doc.set_selection([part].into_iter().collect());
+    let on = second(&rig);
+    rig.app.tools.array.circular = true;
+    rig.app.open_tool_window(crate::app::ToolWin::Array);
+    rig.settle();
+    rig.app.set_active_sheet(on);
+    rig.settle();
+    assert_eq!(rig.app.active_sheet(), on);
+    rig.app.tools.array.cx += 7.;
+    rig.settle();
+    rig.app.run_action(&ctx, A::Undo);
+    rig.settle();
+    assert_eq!(rig.app.doc.data().sheets.len(), 0);
+    let [x0, y0, x1, y1] = rig.app.sheet().rect();
+    let a = &rig.app.tools.array;
+    assert_eq!((a.cx, a.cy), ((x0 + x1) / 2., (y0 + y1) / 2.));
+}

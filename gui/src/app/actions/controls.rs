@@ -23,21 +23,20 @@ impl App {
             (true, Some(s)) => tr(s).to_string(),
             _ => label(self, a),
         };
-        if let Some(checked) = a.checked {
-            let mut on = checked(self);
-            if crate::widgets::check(ui, &mut on, &text).changed() {
-                crate::usage::action(id, crate::usage::menu_surface(), false);
-                (a.run)(self, ui.ctx());
-            }
-            return false;
-        }
         let why = (a.why)(self);
-        let r = ui
-            .add_enabled(
+        let mut on = a.checked.map(|checked| checked(self));
+        let r = match &mut on {
+            Some(on) => {
+                let row =
+                    ui.add_enabled_ui(why.is_none(), |ui| crate::widgets::check(ui, on, &text));
+                row.inner
+            }
+            None => ui.add_enabled(
                 why.is_none(),
                 egui::Button::new(text).shortcut_text(key_text(a)),
-            )
-            .on_disabled_hover_text(why.unwrap_or_default());
+            ),
+        };
+        let r = r.on_disabled_hover_text(why.unwrap_or_default());
         let r = match (a.tip_with, a.tip) {
             (Some(f), _) => r.on_hover_text(f(self)),
             (None, Some(t)) => r.on_hover_text(tr(t)),
@@ -46,6 +45,14 @@ impl App {
         if self.tried_action(&r, id, crate::usage::menu_surface()) {
             // the menu lies over the message
             ui.close();
+            return false;
+        }
+        if on.is_some() {
+            // the menu stays open, so that the tick is seen to change
+            if r.changed() {
+                crate::usage::action(id, crate::usage::menu_surface(), false);
+                (a.run)(self, ui.ctx());
+            }
             return false;
         }
         if r.clicked() {

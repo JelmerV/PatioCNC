@@ -32,7 +32,7 @@ pub use jobs::{
     bare, generate, generate_cached, generate_job, generate_sheet, jobs, prepare, relief_beside,
     Beside, Job, SheetOutput,
 };
-pub(crate) use jobs::{beside_text, check_cutting, say_beside};
+pub(crate) use jobs::{beside_text, check_cutting, say_beside, some_cut};
 pub use layout::room_here;
 pub(crate) use layout::{beside_all, meets_another, set_first_stock};
 pub use names::{file_suffix, label, listed, numbered};

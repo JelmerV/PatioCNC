@@ -669,3 +669,28 @@ fn a_relief_beside_the_sheets_is_said_everywhere() {
         }
     }
 }
+
+/// A split export refuses what a whole one refuses, with the same words.
+#[test]
+fn a_split_export_refuses_what_a_whole_one_does() {
+    let mut idle = with_sheets(["", "Lid"]);
+    rect(&mut idle, 0, 0, [0.0, 600.0, 20.0, 20.0]);
+    // the pocket of an inlay with a copy
+    let mut twice = with_sheets(["", "Lid"]);
+    rect(&mut twice, 0, 0, POCKET);
+    rect(&mut twice, 0, 2, LINE);
+    twice.ops[0].p.kind = OpKind::Inlay;
+    twice.loops[0].arr = Some(1);
+    twice.arrays.push(patiocnc_core::model::GridArray {
+        id: 1,
+        cols: 2,
+        ..Default::default()
+    });
+    for d in [idle, twice] {
+        let whole = sheets::generate(&d, Units::Metric).err();
+        assert!(whole.is_some());
+        for mode in [Split::PerTool, Split::PerOperation] {
+            assert_eq!(split::generate_files(&d, Units::Metric, mode).err(), whole);
+        }
+    }
+}

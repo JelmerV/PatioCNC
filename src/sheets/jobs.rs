@@ -353,6 +353,15 @@ pub fn generate(data: &ProjectData, units: Units) -> Result<Vec<SheetOutput>, St
     generate_cached(data, units, &Cache::new(), &Cancel::never()).map_err(|e| e.to_string())
 }
 
+/// An error when nothing is cut from any of several sheets.
+pub(crate) fn some_cut(jobs: &[&Job<'_>]) -> Result<(), GenError> {
+    if jobs.len() < 2 || jobs.iter().any(|j| j.cuts()) {
+        return Ok(());
+    }
+    let why = tr("No toolpath: no shape with an operation lies on a sheet.");
+    Err(GenError::failed(NoteCode::NoToolpath, why))
+}
+
 /// The program of sheet `k` alone (its place in `sheets::all`), as [`generate`] makes it; `None` when nothing is cut from it. Its notes
 /// always say what lies on no sheet and which operations cut nothing, because no other program is there to say it.
 pub fn generate_sheet(
@@ -376,12 +385,7 @@ pub fn generate_cached(
     cancel: &Cancel,
 ) -> Result<Vec<SheetOutput>, GenError> {
     let jobs = prepare(data)?;
-    if jobs.len() > 1 && !jobs.iter().any(Job::cuts) {
-        return Err(GenError::failed(
-            NoteCode::NoToolpath,
-            tr("No toolpath: no shape with an operation lies on a sheet."),
-        ));
-    }
+    some_cut(&jobs.iter().collect::<Vec<_>>())?;
     let mut out = Vec::new();
     for k in 0..jobs.len() {
         out.extend(generate_job(&jobs, k, units, cache, cancel)?);

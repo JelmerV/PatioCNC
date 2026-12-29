@@ -273,6 +273,7 @@ pub fn generate_files_with(
 ) -> Result<Vec<SplitFile>, GenError> {
     crate::sheets::check_cutting(data)?;
     let mut sheets = sheets(data, mode);
+    crate::sheets::some_cut(&sheets.iter().map(|s| &s.job).collect::<Vec<_>>())?;
     sheets.retain(|s| only.is_none_or(|only| only.contains(&s.job.index)));
     let total = sheets.iter().map(|s| s.groups.len()).sum();
     let mut files: Vec<SplitFile> = vec![];

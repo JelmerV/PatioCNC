@@ -126,6 +126,8 @@ pub struct OpenedGroup {
     pub at: PartInstance,
     /// The definitions that the project also places outside the opened group: they have linked copies.
     pub outside: std::collections::BTreeSet<ObjectId>,
+    /// The project has several sheets, which keep their size until the group is closed.
+    pub several: bool,
     /// The operations that cut something outside the opened group.
     pub ops: std::collections::BTreeSet<OperationId>,
     /// The tabs of what is outside the group.

@@ -2,14 +2,13 @@
 //!
 //! What moves with a sheet are [`Parcels`]: the drawn things that lie on it, each with what must stay with it (the originals of one live
 //! array, the letters of a text, a linked offset and its source). Everything moves by whole millimetres, so what is cut does not change.
-//! The copies of a live array follow their originals: when those are on another sheet, the copies stay behind (`Effects` says so).
+//! The copies of a live array follow their originals. When something cannot go with its sheet, the change is refused ([`Cuts`]).
 use std::collections::HashMap;
 
 use super::divided::{self, Home, Homes};
-use super::effects::{Cuts, Standings};
-use super::{all, check, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
+use super::effects::{taken_in, Cuts, Effects, Standings};
+use super::{all, check, keep_size, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
 use crate::generators::relief;
-use crate::i18n::tr_n;
 use crate::ids::{self, ObjectId, OperationId};
 use crate::model::{
     Clamp, Generated, LoopData, Operation, PartInstance, ProjectData, Sheet, Stock,
@@ -547,55 +546,58 @@ pub(crate) fn restock(
     d: &mut ProjectData,
     k: usize,
     stock: Stock,
-) -> Result<Option<String>, SheetError> {
-    if k == 0 && d.sheets.is_empty() {
-        let mut w = d.clone();
+) -> Result<(Effects, Option<String>), SheetError> {
+    let was = all(d).get(k).ok_or(SheetError::Missing)?.stock;
+    let (t, size) = (was.t, [was.w, was.h]);
+    if size != [stock.w, stock.h] && keep_size(d) {
+        return Err(SheetError::Opened);
+    }
+    let mut w = d.clone();
+    if d.sheets.is_empty() {
         let note = stock_following(&mut w, stock);
         *d = w;
-        return Ok(note);
+        return Ok((Effects::default(), note));
     }
-    let was = all(d).get(k).ok_or(SheetError::Missing)?.stock.t;
-    let mut w = d.clone();
     set_stock(&mut w, k, stock.clone())?;
-    let started = (Standings::of(d).effects(&Standings::of(&w), Some).started).len();
-    let mut note = (started > 0).then(|| {
-        tr_n(
-            started as u64,
-            "{n} object that lay beside the sheets is now cut from this sheet.",
-            "{n} objects that lay beside the sheets are now cut from this sheet.",
-        )
-    });
-    if (stock.t - was).abs() > 1e-12 {
+    let mut note = None;
+    if (stock.t - t).abs() > 1e-12 {
         match crate::generators::follow_sheet(crate::generators::REGISTRY, &mut w, k) {
-            Ok(done) => {
-                let all: Vec<String> = note.into_iter().chain(done.note()).collect();
-                note = (!all.is_empty()).then(|| all.join(" "));
-            }
-            Err(e) => return Ok(Some(e.to_string())),
+            Ok(done) => note = done.note(),
+            Err(e) => return Ok((Effects::default(), Some(e.to_string()))),
         }
     }
+    let effects = match size == [stock.w, stock.h] {
+        true => Effects::default(),
+        false => Standings::of(d).effects(&Standings::of(&w), Some),
+    };
     *d = w;
-    Ok(note)
+    Ok((effects, note))
 }
 
-/// Makes sheet `id` `w` × `h` mm: other sheets make room ([`set_stock`]).
+/// What a new board has to say: what the sheet takes in, and what does not fit it.
+fn said(e: &Effects, note: Option<String>) -> Option<String> {
+    let all: Vec<String> = taken_in(e.started.len()).into_iter().chain(note).collect();
+    (!all.is_empty()).then(|| all.join(" "))
+}
+
+/// Makes sheet `id` `w` × `h` mm: other sheets make room ([`set_stock`]). Returns what that changes in what is cut.
 pub(crate) fn set_size(
     d: &mut ProjectData,
     id: ObjectId,
     w: f64,
     h: f64,
-) -> Result<(), SheetError> {
+) -> Result<Effects, SheetError> {
     let k = super::index_of(d, id).ok_or(SheetError::Missing)?;
     let now = all(d).get(k).ok_or(SheetError::Missing)?.stock.clone();
-    set_stock(d, k, Stock { w, h, ..now })
+    Ok(restock(d, k, Stock { w, h, ..now })?.0)
 }
 
 /// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know.
 pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> Option<String> {
-    if d.sheets.is_empty() {
-        return stock_following(d, stock);
+    match restock(d, 0, stock) {
+        Ok((e, note)) => said(&e, note),
+        Err(e) => Some(e.to_string()),
     }
-    restock(d, 0, stock).unwrap_or_else(|e| Some(e.to_string()))
 }
 
 /// The stock becomes `stock` on `d`, and the generated shapes that read it follow (`crate::generators`: finger joints cut
@@ -650,6 +652,22 @@ fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut B
         Home::On(i) => beyond.get(*i).copied().unwrap_or(false),
         Home::Beside(b) => um(b[axis]) >= um(was),
     };
+    carry_off(d, by, goes);
+    for (s, _) in (d.sheets.iter_mut().zip(beyond.iter().skip(1))).filter(|(_, b)| **b) {
+        s.x += by[0];
+        s.y += by[1];
+    }
+    if beyond.first() == Some(&true) {
+        let back = by.map(|v| -v);
+        shift_all(d, back);
+        for (i, v) in grown.iter_mut().enumerate() {
+            *v += back[i % 2];
+        }
+    }
+}
+
+/// Moves everything of which `goes` says so by `by` (whole mm), each part of a group on its own.
+fn carry_off(d: &mut ProjectData, by: [f64; 2], goes: impl Fn(&Home) -> bool + Copy) {
     let away = |d: &mut ProjectData| {
         let places = Places::new(d);
         let moves = Parcels::of(d, &Homes::of(d)).moves(|b, homes| {
@@ -675,16 +693,20 @@ fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut B
     if apart.is_empty() || lift::through(d, &apart, each, &apart).is_err() {
         away(d);
     }
-    for (s, _) in (d.sheets.iter_mut().zip(beyond.iter().skip(1))).filter(|(_, b)| **b) {
-        s.x += by[0];
-        s.y += by[1];
-    }
-    if beyond.first() == Some(&true) {
-        let back = by.map(|v| -v);
-        shift_all(d, back);
-        for (i, v) in grown.iter_mut().enumerate() {
-            *v += back[i % 2];
-        }
+}
+
+/// Moves sheet `k` (not the first) with everything on it to `to`, where nothing is in the way.
+pub(super) fn carry_sheet(d: &mut ProjectData, k: usize, to: [f64; 2]) {
+    let Some(s) = k.checked_sub(1).and_then(|i| d.sheets.get(i)) else {
+        return;
+    };
+    carry_off(
+        d,
+        [to[0] - s.x, to[1] - s.y],
+        |h| matches!(h, Home::On(i) if *i == k),
+    );
+    if let Some(s) = d.sheets.get_mut(k - 1) {
+        [s.x, s.y] = to;
     }
 }
 

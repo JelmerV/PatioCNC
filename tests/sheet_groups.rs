@@ -333,20 +333,23 @@ fn a_sheet_that_would_disturb_another_keeps_its_size() {
     let mut s = d.stock.clone();
     s.w = 240.0;
     let intent = Intent::Stock(s);
-    assert_eq!(intent.apply_to(&mut d.clone()), None);
+    let takes = |d: &mut ProjectData| match intent.apply_to(d) {
+        Some(Note::Reboard(done)) => (sheets::taken_in(done.effects.started.len()), done.note),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(takes(&mut d.clone()), (None, None));
     let mut linked = d.clone();
     parts::duplicate_instance(&mut linked, g, 0.0, 1000.0);
     let before = linked.clone();
     let note = intent.apply_to(&mut linked);
     let why = sheets::SheetError::Disturbs.text();
-    assert!(matches!(note, Some(Note::Sheet(m) | Note::Fingers(m)) if m == why));
+    assert!(matches!(note, Some(Note::Sheet(m)) if m == why));
     assert_eq!(linked, before);
 
     part(&mut d, 190.0, 80.0, 30.0, 30.0);
     part(&mut d, 205.0, 90.0, 10.0, 10.0);
-    let note = intent.apply_to(&mut d);
     let said = "1 object that lay beside the sheets is now cut from this sheet.";
-    assert_eq!(note, Some(Note::Fingers(said.into())));
+    assert_eq!(takes(&mut d), (Some(said.into()), None));
 }
 
 /// The parts a removed sheet leaves in the drawing never come to be cut from another sheet that makes room.

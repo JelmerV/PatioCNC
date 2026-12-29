@@ -35,11 +35,16 @@ impl App {
         };
         let r = patiocnc_core::commands::generate::add_surfacing(&mut self.doc, spec, fill_area);
         match self.command(r) {
-            Some(Ok(())) => Some(if spec.first {
-                tr("Surfacing added: it runs first.").into()
-            } else {
-                tr("Surfacing added: it runs last.").into()
-            }),
+            Some(Ok(takes)) => {
+                let added = match spec.first {
+                    true => tr("Surfacing added: it runs first."),
+                    false => tr("Surfacing added: it runs last."),
+                };
+                Some(match takes {
+                    Some(takes) => format!("{added} {takes}"),
+                    None => added.into(),
+                })
+            }
             Some(Err(e)) => Some(e),
             None => None,
         }

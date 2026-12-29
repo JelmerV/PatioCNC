@@ -528,4 +528,5 @@ fn large_text_stays_in_the_navigator() {
 
 mod nesting;
 mod picked;
+mod size;
 mod typed;

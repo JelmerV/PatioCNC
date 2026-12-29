@@ -58,7 +58,9 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, on: &SheetView, out: &mut
     }
     let mut rows = rows
         .number("w", tr("Width"), len(1., 10000.), &mut stock.w)
+        .off(size_why(d))
         .number("h", tr("Height"), len(1., 10000.), &mut stock.h)
+        .off(size_why(d))
         .beside()
         .number("t", tr("Thickness"), len(0.1, 1000.), &mut stock.t)
         .custom("xy", tr("XY zero"), 76., |ui, _| {
@@ -97,6 +99,11 @@ pub(super) fn stock_card(ui: &mut Ui, d: &ProjectData, on: &SheetView, out: &mut
             false => Intent::Sheet(on.id, stock),
         });
     }
+}
+
+/// Why no sheet can get another size now.
+pub(super) fn size_why(d: &ProjectData) -> Option<&'static str> {
+    sheets::keep_size(d).then(|| tr("Finish editing the group first"))
 }
 
 /// The stock card, for [`crate::fields::row::focus`].

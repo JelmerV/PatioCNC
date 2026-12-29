@@ -120,6 +120,8 @@ pub struct Chrome {
     pub import_offers: Option<(u64, Selection, Vec<patiocnc_core::imports::passes::Preview>)>,
     /// The document version that the message tells of a change to, for its Undo button.
     pub undo_offer: Option<u64>,
+    /// What the last size typed for a sheet said.
+    pub board_told: Option<super::sheets::BoardTold>,
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
     /// banner as soon as the problem is fixed.
     pub notes: Vec<(NoteUntil, String)>,
@@ -239,6 +241,7 @@ impl Chrome {
             note: None,
             import_offers: None,
             undo_offer: None,
+            board_told: None,
             notes: Vec::new(),
             radius_typed: None,
             empty_ops: Vec::new(),

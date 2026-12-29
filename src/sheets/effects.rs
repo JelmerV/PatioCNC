@@ -47,6 +47,17 @@ pub fn waiting(d: &ProjectData) -> Vec<(ObjectId, [f64; 4])> {
     out.into_iter().collect()
 }
 
+/// That a sheet with a new size takes in `n` objects that were not cut.
+pub fn taken_in(n: usize) -> Option<String> {
+    (n > 0).then(|| {
+        crate::i18n::tr_n(
+            n as u64,
+            "{n} object that lay beside the sheets is now cut from this sheet.",
+            "{n} objects that lay beside the sheets are now cut from this sheet.",
+        )
+    })
+}
+
 /// Where everything that has an operation stands.
 pub(crate) struct Standings {
     shapes: BTreeMap<ObjectId, Standing>,

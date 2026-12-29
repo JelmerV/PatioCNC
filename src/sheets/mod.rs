@@ -28,7 +28,7 @@ pub(crate) mod plugs;
 mod zero;
 pub(crate) use boards::mixed_note;
 pub use boards::{list as thickness_list, under, under_relief, Boards, Cuts, Under};
-pub use effects::{waiting, Effects};
+pub use effects::{taken_in, waiting, Effects};
 pub use jobs::{
     bare, generate, generate_cached, generate_job, generate_sheet, jobs, prepare, relief_beside,
     relief_not_carved, Beside, Job, SheetOutput,
@@ -66,6 +66,8 @@ pub enum SheetError {
     NoPlace,
     /// Another sheet than the one that was changed would be cut differently ([`effects::Cuts`]).
     Disturbs,
+    /// A group is open, whose drawing does not show what lies on the sheets ([`keep_size`]).
+    Opened,
 }
 
 impl SheetError {
@@ -83,6 +85,7 @@ impl SheetError {
             Self::NoRoom => n_("There is no room for the plug on this sheet."),
             Self::NoPlace => n_("No sheet fits under the parts beside this one."),
             Self::Disturbs => n_("Another sheet would be cut differently, so nothing was changed. Move what lies beside the sheets out of the way, and ungroup, unlink or flatten what has parts on several sheets."),
+            Self::Opened => n_("Finish editing the group first"),
         })
     }
 }
@@ -94,6 +97,12 @@ impl std::fmt::Display for SheetError {
 }
 
 impl std::error::Error for SheetError {}
+
+/// Whether no sheet can get another size now: `d` is the drawing of an opened group, and with several sheets it does not show what a
+/// larger one would push away or take in.
+pub fn keep_size(d: &ProjectData) -> bool {
+    (d.opened.as_ref()).is_some_and(|o| o.several || !d.sheets.is_empty())
+}
 
 /// One sheet as everything reads it, the first included.
 #[derive(Clone, Copy, Debug)]

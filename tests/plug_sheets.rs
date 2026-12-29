@@ -600,20 +600,50 @@ fn sheets_changed_in_the_part_editor_stay_changed() {
             ..sub.sheets[0].stock.clone()
         };
         cmd::set_stock(&mut doc, id, thin).unwrap();
-        // the sheets beyond this one and what is on them move along
+        // what a larger sheet would push away is not in this drawing
         let wide = Stock {
             w: 500.0,
             ..sub.stock.clone()
         };
-        cmd::set_stock(&mut doc, ObjectId::NONE, wide).unwrap();
+        let refused = cmd::set_stock(&mut doc, ObjectId::NONE, wide).unwrap_err();
+        assert_eq!(refused.to_string(), "Finish editing the group first");
         *sub = doc.data().clone();
     });
-    assert_eq!((d.sheets[0].stock.t, d.stock.w), (6.0, 500.0));
+    assert_eq!((d.sheets[0].stock.t, d.stock.w), (6.0, 200.0));
 
     edit(&mut d, &|sub| {
         shapes::put_plug_on_sheet(sub, pocket, plug, &PlugPlace::BesidePocket).unwrap();
     });
     assert_eq!(d.sheets, []);
+}
+
+/// A sheet made in the Part editor gets another place where the drawing has something: a group that lies on it goes along.
+#[test]
+fn a_new_sheet_takes_the_groups_on_it_to_its_place() {
+    let mut d = unlinked([60.0, 0.0]);
+    let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
+    let all: Selection = d.loops.iter().map(|l| l.id).collect();
+    parts::make_part(&mut d, &all, "G").unwrap();
+    let inst = d.instances[0].id;
+    let mut there = shapes::new_rect([300.0, 20.0], [330.0, 40.0], 0.0, None);
+    there.id = ObjectId::from_wire(70);
+    d.loops.push(there);
+
+    let mut sub = parts::edit_session(&d, inst).unwrap();
+    let own = plug_stock(&sub.stock);
+    shapes::put_plug_on_sheet(&mut sub, pocket, plug, &PlugPlace::New(own)).unwrap();
+    let at = sub.sheets[0].x;
+    assert!(at < 300.0, "the editor does not see what is there");
+    let id = patiocnc_core::ids::fresh(&mut sub);
+    let mut small = shapes::new_rect([at + 5.0, 5.0], [at + 25.0, 15.0], 0.0, Some(plug));
+    small.id = id;
+    sub.loops.push(small);
+    parts::make_part(&mut sub, &[id].into(), "Inner").unwrap();
+    let want = now(&sub);
+    assert_eq!(want.len(), 2);
+    assert!(parts::commit_session(&mut d, inst, &sub));
+    assert!(d.sheets[0].x > 330.0);
+    assert_eq!(now(&d), want);
 }
 
 /// A thickness typed in the Part editor reaches the finger joints outside the Part, as one typed outside it does.

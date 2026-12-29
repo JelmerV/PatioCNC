@@ -118,6 +118,8 @@ pub enum Note {
     Fingers(String),
     /// Why the sheet stays as it was.
     Sheet(String),
+    /// One of several sheets has another board now.
+    Reboard(super::sheets::Reboard),
     /// The new operation reuses geometry other operations cut; they keep their links.
     GeometryReused,
 }
@@ -152,14 +154,9 @@ impl Intent {
     pub fn apply_to(&self, d: &mut ProjectData) -> Option<Note> {
         match self {
             Intent::Stock(s) => {
-                return crate::sheets::set_first_stock(d, s.clone()).map(Note::Fingers)
+                return Self::reboard(d, ObjectId::NONE, s);
             }
-            Intent::Sheet(id, s) => {
-                return match super::sheets::restock(d, *id, s.clone()) {
-                    Ok(note) => note.map(Note::Fingers),
-                    Err(e) => Some(Note::Sheet(e.to_string())),
-                }
-            }
+            Intent::Sheet(id, s) => return Self::reboard(d, *id, s),
             Intent::Clamps(id, v) => {
                 let own = (d.sheets.iter_mut()).find(|s| id.is_real() && s.id == *id);
                 match own {
@@ -281,6 +278,15 @@ impl Intent {
         None
     }
 
+    fn reboard(d: &mut ProjectData, id: ObjectId, stock: &Stock) -> Option<Note> {
+        let several = !d.sheets.is_empty();
+        match super::sheets::restock(d, id, stock.clone()) {
+            Ok(done) if several => Some(Note::Reboard(done)),
+            Ok(done) => done.note.map(Note::Fingers),
+            Err(e) => Some(Note::Sheet(e.to_string())),
+        }
+    }
+
     /// The typed batch that makes the intent on `d`, with its note, for the intents that have one: those that set a value
     /// on entities they name. Empty when the project already is as asked. `None`: the intent restructures the project and
     /// its helper decides ([`Intent::apply_to`]).
@@ -288,7 +294,11 @@ impl Intent {
         let one = |differs: bool, change: Change| if differs { vec![change] } else { vec![] };
         let batch = match self {
             // a new thickness refits the finger joints, and other sheets may have to make room or take the new Z zero: the helper decides
-            Intent::Stock(s) if *s != d.stock && !d.sheets.is_empty() => return None,
+            Intent::Stock(s)
+                if *s != d.stock && (!d.sheets.is_empty() || crate::sheets::keep_size(d)) =>
+            {
+                return None
+            }
             Intent::Stock(s) if (s.t - d.stock.t).abs() > 1e-12 => return None,
             Intent::Stock(s) => one(*s != d.stock, Change::SetStock(s.clone())),
             Intent::Sheet(id, s) => {

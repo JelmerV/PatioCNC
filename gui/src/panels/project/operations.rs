@@ -369,6 +369,7 @@ pub(super) fn operations_section(
         machine_now: d.machine.as_ref(),
         cut_mats: &cut_mats,
         sheets: &sheets,
+        size_why: crate::panels::stock::size_why(d),
         boards: &boards,
         model_h,
         held_tabs,

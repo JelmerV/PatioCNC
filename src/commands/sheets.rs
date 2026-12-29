@@ -345,6 +345,7 @@ pub fn set_nest_lock(
 /// What [`set_stock`] did.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Reboard {
+    /// Not worked out for a sheet that keeps its size.
     pub effects: Effects,
     /// A generated set that does not fit the new thickness and keeps its shapes, or why nothing was changed.
     pub note: Option<String>,
@@ -359,24 +360,18 @@ pub fn set_stock(
     id: ObjectId,
     stock: Stock,
 ) -> Result<Outcome<Reboard>, EditError> {
-    stepped(doc, tr("Change sheet"), |d| {
-        let was = Standings::of(d);
-        let note = restock(d, id, stock)?;
-        Ok(Reboard {
-            effects: was.effects(&Standings::of(d), Some),
-            note,
-        })
-    })
+    stepped(doc, tr("Change sheet"), |d| restock(d, id, stock))
 }
 
-/// [`set_stock`] on a project: the note of [`Reboard`]. It leaves the project alone when it refuses.
+/// [`set_stock`] on a project. It leaves the project alone when it refuses.
 pub(super) fn restock(
     d: &mut ProjectData,
     id: ObjectId,
     stock: Stock,
-) -> Result<Option<String>, SheetError> {
+) -> Result<Reboard, SheetError> {
     let k = index(d, id)?;
-    layout::restock(d, k, stock)
+    let (effects, note) = layout::restock(d, k, stock)?;
+    Ok(Reboard { effects, note })
 }
 
 /// The batch that makes `clamps` the clamps sheet `id` is cut with: its own, or those it shares with the other sheets. Empty when they are

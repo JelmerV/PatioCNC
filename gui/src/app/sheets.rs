@@ -3,6 +3,7 @@ use super::{App, Drag, Level, Mode};
 use crate::canvas::sheets::Waiting;
 use crate::canvas::tools::{CanvasEvent, ToolFrame};
 use eframe::egui;
+use patiocnc_core::commands::panel::{Intent, Note};
 use patiocnc_core::commands::{sheets as commands, Outcome};
 use patiocnc_core::document::edit::EditError;
 use patiocnc_core::i18n::{tr, tr_n, tr_nf};
@@ -225,6 +226,51 @@ impl App {
         }
     }
 
+    /// Says what a new board did to its sheet, or why it was refused. What the one before it said goes: it is about another size.
+    /// `was`: the edit version before it.
+    pub(crate) fn say_of_board(&mut self, was: u64, intent: &Intent, note: Option<Note>) {
+        let sheet = match intent {
+            Intent::Sheet(id, _) => *id,
+            _ => ObjectId::NONE,
+        };
+        let step = self.doc.history().undo_len();
+        let told = self.ui.board_told.take();
+        let mut taken = Selection::default();
+        // the frames of one step count together, as one undo takes them all back
+        let same = |t: &&BoardTold| (t.sheet, t.step, t.ver) == (sheet, step, was);
+        if let Some(t) = told.as_ref().filter(same) {
+            taken.clone_from(&t.taken);
+        }
+        let (text, undo) = match note {
+            Some(Note::Sheet(why)) => (Some(why), false),
+            Some(Note::Reboard(done)) => {
+                taken.extend(done.effects.started.iter().copied());
+                taken.retain(|id| !done.effects.stopped.contains(id));
+                let all: Vec<String> = (sheets::taken_in(taken.len()).into_iter())
+                    .chain(done.note)
+                    .collect();
+                ((!all.is_empty()).then(|| all.join(" ")), true)
+            }
+            Some(Note::Fingers(m)) => (Some(m), false),
+            Some(Note::GeometryReused) | None => (None, false),
+        };
+        match &text {
+            Some(m) if undo => self.say_of_sheets(vec![m.clone()]),
+            Some(m) => self.say(Level::Warning, m.clone()),
+            None if told.is_some_and(|t| t.text.is_some() && t.text == self.ui.error) => {
+                self.ui.error = None;
+            }
+            None => {}
+        }
+        self.ui.board_told = Some(BoardTold {
+            sheet,
+            step,
+            ver: self.doc.edit_ver(),
+            taken,
+            text,
+        });
+    }
+
     /// Nest leaves the active sheet alone, or not any more.
     pub fn lock_sheet_nesting(&mut self) {
         let (on, lock) = (self.active_sheet(), !self.sheet().stock.nest_lock);
@@ -323,6 +369,19 @@ impl App {
             self.ui.error = None;
         }
     }
+}
+
+/// What [`App::say_of_board`] said last.
+#[derive(Default)]
+pub struct BoardTold {
+    sheet: ObjectId,
+    /// The length of the undo list after it.
+    step: usize,
+    /// The edit version after it.
+    ver: u64,
+    /// What the sheet took in during that step.
+    taken: Selection,
+    text: Option<String>,
 }
 
 fn moved_note(e: &Effects) -> Option<String> {

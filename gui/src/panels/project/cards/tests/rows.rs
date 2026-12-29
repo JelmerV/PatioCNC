@@ -127,6 +127,7 @@ fn draw_on(
         machine_now: None,
         cut_mats: &[""],
         sheets: &sheets,
+        size_why: None,
         boards: &[stock.t],
         model_h: None,
         held_tabs: 0,

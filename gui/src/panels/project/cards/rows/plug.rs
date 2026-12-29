@@ -187,7 +187,7 @@ pub(in super::super) fn sheet_rows(
     if opkind::shows(k, Setting::SheetStock, p) {
         rec(Setting::SheetStock);
         if let Some(s) = on {
-            res.stock = sheet_frame(ui, id, s.stock, lmin).map(|stock| (s.id, stock));
+            res.stock = sheet_frame(ui, id, s.stock, ctx.size_why, lmin).map(|stock| (s.id, stock));
         }
     }
     res
@@ -201,8 +201,14 @@ pub(in crate::panels::project) struct SheetOut {
     pub stock: Option<(patiocnc_core::ids::ObjectId, Stock)>,
 }
 
-/// The board of the plug's sheet: its size, zero and material. Returns it when it changed.
-fn sheet_frame(ui: &mut Ui, id: OperationId, was: &Stock, lmin: f32) -> Option<Stock> {
+/// The board of the plug's sheet: its size (`size_why`: why that stays), zero and material. Returns it when it changed.
+fn sheet_frame(
+    ui: &mut Ui,
+    id: OperationId,
+    was: &Stock,
+    size_why: Option<&str>,
+    lmin: f32,
+) -> Option<Stock> {
     let len = |min: f64, max: f64| FieldKind::Length {
         min,
         max,
@@ -222,7 +228,9 @@ fn sheet_frame(ui: &mut Ui, id: OperationId, was: &Stock, lmin: f32) -> Option<S
         let mut s = Section::new(("plug_sheet", id))
             .label_min(lmin)
             .number("w", tr("Width"), len(1.0, 10000.0), &mut stock.w)
+            .off(size_why)
             .number("h", tr("Height"), len(1.0, 10000.0), &mut stock.h)
+            .off(size_why)
             .beside()
             .number("t", tr("Thickness"), len(0.1, 1000.0), &mut stock.t)
             .custom("zr", tr("XY zero"), 76.0, |ui, _| {

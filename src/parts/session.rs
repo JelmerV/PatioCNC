@@ -29,6 +29,7 @@ pub(super) fn place_children(
         at: inst.clone(),
         outside: outside(d, p.id, &held),
         ops: ops_outside(d, p.id),
+        several: crate::sheets::keep_size(d) || crate::sheets::several(d),
         tabs: Default::default(),
     }));
 }

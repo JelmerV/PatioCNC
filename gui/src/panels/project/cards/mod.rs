@@ -55,6 +55,8 @@ pub(super) struct CardCtx<'a> {
     /// What it cuts (`Stock::cut`): the material its feeds are for, then the others.
     pub cut_mats: &'a [&'a str],
     pub sheets: &'a [CardSheet<'a>],
+    /// Why no sheet can get another size now.
+    pub size_why: Option<&'a str>,
     /// How thick the sheets it cuts from are, each thickness once: never empty.
     pub boards: &'a [f64],
     pub model_h: Option<f64>,

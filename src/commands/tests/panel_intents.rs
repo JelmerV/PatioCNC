@@ -692,7 +692,10 @@ fn a_sheets_board_is_typed_as_one_gesture_and_moves_the_next_sheet() {
     for w in [small.w + 10.0, small.w + 80.0] {
         let stock = crate::model::Stock { w, ..small.clone() };
         let out = apply(&mut doc, &Intent::Stock(stock)).unwrap();
-        assert!(out.changed.any() && out.value.is_none());
+        let Some(Note::Reboard(done)) = &out.value else {
+            panic!("{:?}", out.value)
+        };
+        assert!(out.changed.any() && done.note.is_none() && done.effects.started.is_empty());
     }
     doc.end_continuous();
     assert_eq!(doc.data().stock.w, small.w + 80.0);

@@ -9,38 +9,60 @@ use patiocnc_core::commands::{self, arrays, sheets as cmd, tools as run};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{self, ObjectId, OperationId};
-use patiocnc_core::model::{Generated, GridArray, LoopData, Operation, ProjectData, Sheet};
+use patiocnc_core::model::{Generated, GridArray, LoopData, Operation, ProjectData, Sheet, Stock};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldValue;
 use patiocnc_core::tools::{boxes, fingers};
 use patiocnc_core::{inspect, parts, save_project, shapes, sheets, Units};
 
-/// What is on another sheet moves along in what is drawn around an open group, as it does once the group is closed.
+/// The drawing of an opened group does not show what lies on the sheets, so they keep their size there, in a group inside it too, and
+/// closing the group moves nothing. The only sheet of a project takes another size.
 #[test]
-fn a_sheet_that_grows_in_the_group_editor_moves_the_drawing_around_it() {
-    let around = [rect(50.0, 50.0, 40.0, 40.0)];
-    let mut d = beside_another(board(800.0, 600.0, 6.0), &around);
+fn sheets_keep_their_size_while_a_group_is_open() {
+    let mut d = beside_another(board(800.0, 600.0, 6.0), &[rect(50.0, 50.0, 40.0, 40.0)]);
     d.loops.push(rect(200.0, 50.0, 40.0, 40.0));
     ids::normalize(&mut d);
     let mut doc = doc(d);
-    let [first, there, other] = [0, 1, 2].map(|k| doc.data().loops[k].id);
-    commands::groups::group(&mut doc, &[first, other].into()).unwrap();
+    let [first, other] = [0, 2].map(|k| doc.data().loops[k].id);
+    let inner = commands::parts::make_part(&mut doc, &[first].into()).unwrap();
+    let inner = inner.value.expect("a group");
+    commands::groups::group(&mut doc, &[inner, other].into()).unwrap();
     let at = *doc.selection().iter().next().unwrap();
-    let mut s = parts::edit_session(doc.data(), at).unwrap();
-    s.stock.w = 1500.0;
-    for sheet in &mut s.sheets {
-        sheet.x = 1600.0;
-    }
-    let ghosts = parts::session_ghosts(doc.data(), at, &s);
-    let left = |ls: &[LoopData]| {
-        let l = ls.iter().find(|l| l.id == there).unwrap();
-        shapes::bbox(l).unwrap()[0]
+    let wide = |d: &ProjectData| Stock {
+        w: d.stock.w + 700.0,
+        ..d.stock.clone()
     };
+    let outer = parts::edit_session(doc.data(), at).unwrap();
+    let inside = parts::edit_session(&outer, outer.instances[0].id).unwrap();
+    // also once the drawing of the group has one sheet left
+    let mut one = outer.clone();
+    one.sheets.clear();
+    for s in [&outer, &inside, &one] {
+        let mut open = self::doc(s.clone());
+        let before = open.data().clone();
+        let stock = wide(&before);
+        let why = cmd::set_stock(&mut open, ObjectId::NONE, stock.clone()).unwrap_err();
+        assert_eq!(why.to_string(), "Finish editing the group first");
+        let intent = commands::panel::Intent::Stock(stock);
+        let said = commands::panel::apply(&mut open, &intent).unwrap();
+        assert!(matches!(said.value, Some(commands::panel::Note::Sheet(_))));
+        assert_eq!(open.data(), &before);
+    }
+    // whatever such a drawing says
+    let mut s = outer;
+    s.stock = wide(&s);
     let mut now = doc.data().clone();
     assert!(parts::commit_session(&mut now, at, &s));
-    assert!(left(&now.loops) > left(&doc.data().loops) + 100.0);
-    assert_eq!(left(&ghosts), left(&now.loops));
+    assert_eq!(&now, doc.data());
+
+    let mut d = doc.data().clone();
+    d.sheets.clear();
+    let stock = wide(&d);
+    let mut open = self::doc(parts::edit_session(&d, at).unwrap());
+    cmd::set_stock(&mut open, ObjectId::NONE, stock.clone()).unwrap();
+    assert!(parts::commit_session(&mut d, at, open.data()));
+    assert_eq!(d.stock, stock);
 }
 
 /// The result of a linked offset follows its source: alone it does not go to another sheet, and that is said.

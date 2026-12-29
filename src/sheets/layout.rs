@@ -654,7 +654,7 @@ fn make_room(d: &mut ProjectData, k: usize, axis: usize, was: f64, grown: &mut B
         let places = Places::new(d);
         let moves = Parcels::of(d, &Homes::of(d)).moves(|b, homes| {
             let of_box = || goes(&places.of(b).map_or(Home::Beside(b), Home::On));
-            let go = match homes.first().map(&goes) {
+            let go = match homes.first().map(goes) {
                 Some(first) if homes.iter().all(|h| goes(h) == first) => first,
                 _ => of_box(),
             };

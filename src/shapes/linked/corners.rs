@@ -1,5 +1,6 @@
 //! The picked corners of a linked fillet: one that its source no longer has goes, and the fillet goes on with the others, or is a plain
 //! outline when none is left (rule 3 of contract 7 in `docs/plans/all-curves.md`).
+use super::numbered::Before;
 use super::{Feature, Memo};
 use crate::ids::ObjectId;
 use crate::model::ProjectData;
@@ -46,8 +47,8 @@ impl Memo {
     }
 }
 
-/// The fillet `f` with only the picked corners its source still has; none when it has them all.
-pub(super) fn left(d: &ProjectData, f: &Feature) -> Option<Feature> {
+/// The fillet `f` with only the picked corners its source still has; none when it has them all. `was`: it before the edit.
+pub(super) fn left(d: &ProjectData, f: &Feature, was: Option<&Before>) -> Option<Feature> {
     let Feature::Fillet {
         source,
         corners: Some(corners),
@@ -57,7 +58,10 @@ pub(super) fn left(d: &ProjectData, f: &Feature) -> Option<Feature> {
         return None;
     };
     let l = d.loops.iter().find(|l| l.id == *source)?;
-    let there = |n: &u32| !crate::shapes::places::points_of(l, [*n]).is_empty();
+    // (an outline that was drawn anew has the same numbers for other nodes)
+    let was = was.and_then(|w| w.of.as_ref()).filter(|w| w.1 == *f);
+    let anew = was.is_some_and(|w| !l.numbers().same_outline(w.0.numbers()));
+    let there = |n: &u32| !anew && !crate::shapes::places::points_of(l, [*n]).is_empty();
     if corners.iter().all(there) {
         return None;
     }

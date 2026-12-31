@@ -123,7 +123,10 @@ const COMMANDS: &[(&str, Does)] = &[
             outlines::delete_points,
         ]),
     ),
-    ("drawing::replace_shape", Runs(&[outlines::simplify])),
+    (
+        "drawing::replace_shape",
+        Runs(&[outlines::simplify, outlines::replaced]),
+    ),
     (
         "fit_joints::afresh_fit_set",
         Runs(&[outlines::joints_fitted]),

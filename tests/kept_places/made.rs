@@ -9,6 +9,13 @@ pub fn first_corner(_: &Seen, new: &Line) -> Vec<Shared> {
     vec![(new.clone(), vec![(0.0, 0.0)])]
 }
 
+/// Another outline: the same share of the way round from the first node, whichever way that runs.
+pub fn round(_: &Seen, new: &Line) -> Vec<Shared> {
+    let back = new.reversed();
+    let first = back.node(back.nodes.len() - 1).1;
+    vec![(new.clone(), vec![(0.0, 0.0)]), (back, vec![(0.0, first)])]
+}
+
 /// A plate: with as many points all of them, in order, and otherwise those of each side that has as many and where the others begin.
 pub fn plate(old: &Seen, new: &Line) -> Vec<Shared> {
     let old = &old.line;

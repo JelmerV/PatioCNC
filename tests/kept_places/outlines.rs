@@ -252,6 +252,25 @@ pub fn simplify(s: &mut Stage) -> Option<Did> {
     Some(Did::edit())
 }
 
+/// Another outline in the place of a shape, that says nothing of the nodes it had: every tab moves along it, which is told.
+pub fn replaced(s: &mut Stage) -> Option<Did> {
+    let id = s.one(LoopData::closed)?;
+    let mut l = shape(s.doc.data(), id)?.clone();
+    if seen::Line::of(&l).over_itself() {
+        // which time it passes there a tab is on is not to be seen
+        return None;
+    }
+    let b = shapes::bbox(&l)?;
+    // (with as many corners it could be the same outline with all of them moved)
+    let n = if l.pts.len() == 18 { 10 } else { 9 };
+    let v = drawing::corners(&mut s.r, [b[2] + 90.0, b[3] + 90.0], n);
+    l.drop_native();
+    (l.rc, l.cr, l.el, l.fj, l.fillet) = (None, None, None, None, None);
+    l.pts = shapes::new_poly(&v, true, None)?.pts;
+    points::replace_shape(&mut s.doc, l).ok()?;
+    Some(Did::edit().again([id].into(), made::round).moves())
+}
+
 fn corner_tool(s: &mut Stage, corner: &'static str) -> Option<bool> {
     let sel = s.some();
     let mm = FieldValue::Length(s.r.from(0.5, 3.0));

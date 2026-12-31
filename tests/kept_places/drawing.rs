@@ -47,7 +47,7 @@ const FONT: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
 const CELL: f64 = 90.0;
 
 /// The corners of an uneven outline round `c`, no two edges alike.
-fn corners(r: &mut Rng, c: P, n: usize) -> Vec<P> {
+pub fn corners(r: &mut Rng, c: P, n: usize) -> Vec<P> {
     let turn = r.unit();
     let corner = |k: usize| {
         let a = (k as f64 + turn) / n as f64 * std::f64::consts::TAU;

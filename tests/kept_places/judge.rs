@@ -58,6 +58,8 @@ pub struct Did {
     pub set: usize,
     /// It made the outlines of these again from other settings: between what both have a place keeps its share.
     pub again: Option<(Selection, Again)>,
+    /// All that was on these is on another part of the outline then, which has to be said.
+    pub moves: bool,
     /// Some shapes can be gone after it, which has to be said when they had something.
     pub fewer: bool,
     /// It gave drawn shapes another size or round corners along their own axes.
@@ -80,6 +82,7 @@ impl Did {
             remade: false,
             set: 0,
             again: None,
+            moves: false,
             fewer: false,
             sized: false,
             said: false,
@@ -135,6 +138,12 @@ impl Did {
     pub fn again(self, of: Selection, how: impl Fn(&Seen, &Line) -> Vec<Shared> + 'static) -> Self {
         let again = Some((of, Box::new(how) as Again));
         Self { again, ..self }
+    }
+    pub fn moves(self) -> Self {
+        Self {
+            moves: true,
+            ..self
+        }
     }
     pub fn fewer(self) -> Self {
         Self {
@@ -588,6 +597,13 @@ pub fn judge(
         let (mut want, mut say, same) = answers
             .min_by_key(|a| a.0.check(&after[k], ops, None).len())
             .unwrap_or_else(|| wanted(b, &after[k], to, did.sized));
+        if did.moves && again.is_some() {
+            let tab = (!b.tabs.is_empty()).then_some(What::Tab);
+            say = say.or(tab).or(b.start.map(|_| What::Start));
+            // no node is the same one
+            say = say.or((!want.corners.is_empty()).then_some(What::Corner));
+            want.corners.clear();
+        }
         if did.opened && b.start.is_some() && !same_start(b, &after[k]) {
             (want.start, say) = (None, Some(What::Start));
         }

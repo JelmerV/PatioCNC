@@ -728,7 +728,9 @@ impl<'a> Stretches<'a> {
     /// `place` on the edge between the same two nodes.
     fn kept(&self, place: Place) -> Option<Place> {
         let (old, new) = (&self.old.e, &self.new.e);
-        let k = old.index(place.node)?;
+        let k = old
+            .index(place.node)
+            .filter(|_| new.numbers.same_outline(old.numbers))?;
         let end = old.numbers.at(old.next(k)?);
         let there = |from: u32, to: u32| {
             let k = new.index(from)?;

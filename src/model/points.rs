@@ -146,22 +146,114 @@ impl Points {
 /// How far apart (1/1000 mm along either axis) two nodes may be to count as the same place: a rounding of each.
 const SAME_PLACE: i64 = 1;
 
-/// Which of the places `now` each of `was` is, as pairs, each used once; in the order of `was`.
-pub(crate) fn same_places(was: &[[i64; 2]], now: &[[i64; 2]]) -> Vec<(usize, usize)> {
+/// Which of the places `now` each of `was` is, as pairs, each used once; in the order of `was`. An outline can pass a place more than
+/// once: which node there is which, the nodes before and after it say that are alone at their place, and one of which they do not say
+/// it has no pair. `turned`: `now` runs the other way, where fewer than three nodes are alone.
+pub(crate) fn same_places(was: &[[i64; 2]], now: &[[i64; 2]], turned: bool) -> Vec<(usize, usize)> {
     let mut at: HashMap<[i64; 2], Vec<usize>> = HashMap::with_capacity(now.len());
-    for (k, p) in now.iter().enumerate().rev() {
+    for (k, p) in now.iter().enumerate() {
         at.entry(*p).or_default().push(k);
     }
-    let mut take = |p: [i64; 2]| at.get_mut(&p).and_then(Vec::pop);
-    let mut out = vec![];
-    for (k, &[x, y]) in was.iter().enumerate() {
-        let near = (-SAME_PLACE..=SAME_PLACE)
-            .flat_map(|dx| (-SAME_PLACE..=SAME_PLACE).map(move |dy| [x + dx, y + dy]));
-        if let Some(to) = std::iter::once([x, y]).chain(near).find_map(&mut take) {
-            out.push((k, to));
+    let mut by: HashMap<[i64; 2], Vec<usize>> = HashMap::with_capacity(was.len());
+    let mut rounded = vec![];
+    for (k, p) in was.iter().enumerate() {
+        match at.contains_key(p) {
+            true => by.entry(*p).or_default().push(k),
+            false => rounded.push(k),
         }
     }
-    out
+    for k in rounded {
+        let [x, y] = was[k];
+        let near = (-SAME_PLACE..=SAME_PLACE)
+            .flat_map(|dx| (-SAME_PLACE..=SAME_PLACE).map(move |dy| [x + dx, y + dy]));
+        // (not the place of another node, unless that is a rounding of the same one)
+        let free = |p: &[i64; 2]| {
+            let taken = |v: &Vec<usize>| v.iter().any(|o| was[*o] != was[k]);
+            at.contains_key(p) && !by.get(p).is_some_and(taken)
+        };
+        if let Some(p) = near.into_iter().find(free) {
+            by.entry(p).or_default().push(k);
+        }
+    }
+    let mut to: Vec<Option<usize>> = vec![None; was.len()];
+    let mut place: Vec<Option<[i64; 2]>> = vec![None; was.len()];
+    let mut alone = vec![];
+    for (p, from) in &by {
+        from.iter().for_each(|k| place[*k] = Some(*p));
+        if let ([a], [b]) = (&from[..], &at[p][..]) {
+            to[*a] = Some(*b);
+            alone.push(*a);
+        }
+    }
+    alone.sort_unstable();
+    let (n, m) = (was.len(), now.len());
+    let there: Vec<usize> = alone.iter().filter_map(|k| to[*k]).collect();
+    let turned = runs_back(&there, m).unwrap_or(turned);
+    // from each node that is alone to the next, round the outline
+    let gaps: Vec<[usize; 2]> = match alone.first() {
+        None => vec![[n; 2]],
+        Some(first) => {
+            let next = alone.iter().skip(1).copied().chain([first + n]);
+            alone.iter().zip(next).map(|(a, b)| [*a, b]).collect()
+        }
+    };
+    let mut used = vec![false; m];
+    to.iter().flatten().for_each(|k| used[*k] = true);
+    for [a, b] in gaps {
+        let from: Vec<usize> = match a == n {
+            true => (0..n).collect(),
+            false => (a + 1..b).map(|k| k % n).collect(),
+        };
+        if from.iter().all(|k| place[*k].is_none()) {
+            continue;
+        }
+        let step = if turned { m - 1 } else { 1 };
+        let start = if a == n { None } else { to[a] };
+        let begin = start.map_or(if turned { m - 1 } else { 0 }, |k| (k + step) % m);
+        let end = to.get(b % n).copied().flatten();
+        let mut there: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+        let mut k = begin;
+        for _ in 0..m - usize::from(start.is_some()) {
+            if Some(k) == end {
+                break;
+            }
+            there.entry(now[k]).or_default().push(k);
+            k = (k + step) % m;
+        }
+        let mut own: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+        for (i, k) in from.iter().enumerate() {
+            let Some(p) = place[*k] else {
+                continue;
+            };
+            // points drawn twice in a row are one
+            if i > 0 && place[from[i - 1]] == Some(p) && there.get(&p).is_some_and(|v| v.len() == 1)
+            {
+                continue;
+            }
+            own.entry(p).or_default().push(*k);
+        }
+        for (p, from) in own {
+            let Some(there) = there.get(&p).filter(|v| v.len() == from.len()) else {
+                continue;
+            };
+            for (a, b) in from.iter().zip(there) {
+                if !std::mem::replace(&mut used[*b], true) {
+                    to[*a] = Some(*b);
+                }
+            }
+        }
+    }
+    let pair = |(k, to): (usize, Option<usize>)| Some((k, to?));
+    to.into_iter().enumerate().filter_map(pair).collect()
+}
+
+/// Whether nodes that came one after another are in the opposite order at the places `now` of an outline of `count` nodes, wherever it
+/// begins; three of them say so.
+pub(crate) fn runs_back(now: &[usize], count: usize) -> Option<bool> {
+    let next = now.iter().cycle().skip(1);
+    let steps = now.iter().zip(next).map(|(a, b)| (b + count - a) % count);
+    let rounds = steps.sum::<usize>() / count.max(1);
+    (now.len() > 2).then_some(2 * rounds > now.len())
 }
 
 #[cfg(test)]
@@ -199,6 +291,35 @@ mod tests {
     fn nodes_are_found_at_their_place() {
         let was = [[0, 0], [9000, 0], [0, 0], [5, 5]];
         let now = [[1, 0], [0, 0], [4000, 0], [9000, -1]];
-        assert_eq!(same_places(&was, &now), [(0, 1), (1, 3), (2, 0)]);
+        // (which of the two at the origin is still there is not known)
+        assert_eq!(same_places(&was, &now, false), [(1, 3)]);
+        let was = [[0, 0], [9000, 0], [9000, 0], [5, 5]];
+        assert_eq!(same_places(&was, &now, false), [(0, 1), (1, 3)]);
+    }
+
+    /// Up along a slit to 2 and back: its nodes 1 and 3 lie at one place, and so do 0 and 4.
+    #[test]
+    fn a_node_where_another_lies_too_is_the_one_between_its_neighbours() {
+        let was = [[0, 0], [0, 30], [0, 60], [0, 30], [0, 0], [90, 0], [90, 90]];
+        let without = |k: usize| -> Vec<[i64; 2]> {
+            let all = was.iter().enumerate().filter(|x| x.0 != k);
+            all.map(|x| *x.1).collect()
+        };
+        for gone in 0..was.len() {
+            let own = |k: &usize| *k != gone;
+            let there = |k: usize| k - usize::from(k > gone);
+            for first in 0..6 {
+                let mut now = without(gone);
+                now.rotate_left(first);
+                let to = |k: usize| (k, (there(k) + 6 - first) % 6);
+                let want: Vec<_> = (0..7).filter(own).map(to).collect();
+                let found = same_places(&was, &now, false);
+                assert_eq!(found, want, "without {gone}, from {first}");
+                now.reverse();
+                let back: Vec<_> = want.iter().map(|x| (x.0, 5 - x.1)).collect();
+                let found = same_places(&was, &now, true);
+                assert_eq!(found, back, "without {gone}, from {first}, turned");
+            }
+        }
     }
 }

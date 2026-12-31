@@ -18,7 +18,7 @@
 //!
 //! **Primitive record** (curves everywhere AC2a, decision AD3): a shape may keep what it was drawn as ([`record`]). It is no
 //! geometry either: the contour it builds is.
-use super::points::same_places;
+use super::points::{runs_back, same_places};
 use super::LoopData;
 use crate::curve::primitive::Primitive;
 use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Seg};
@@ -428,7 +428,7 @@ impl LoopData {
             return;
         };
         let c = &n.contour;
-        let nodes = same_places(&contour_nodes(c), self.pts.as_chunks::<2>().0);
+        let nodes = same_places(&contour_nodes(c), self.pts.as_chunks::<2>().0, false);
         let numbers = (c.numbers()).carried(c.node_count(), self.pts.count(), nodes);
         self.pts.renumber(numbers);
     }
@@ -453,16 +453,16 @@ impl LoopData {
     /// again from its outline instead of edited node by node.
     pub(crate) fn number_as(&mut self, was: &LoopData) {
         let (old, new) = (was.nodes(), self.nodes());
-        let nodes = same_places(&old, &new);
         let around = |l: &LoopData| crate::shapes::twice_area(l) > 0.0;
-        let turned = if self.closed() && was.closed() {
-            around(self) != around(was)
-        } else {
-            nodes
-                .first()
-                .zip(nodes.last())
-                .is_some_and(|(a, b)| a.1 > b.1)
-        };
+        let closed = self.closed() && was.closed();
+        let turned = closed && around(self) != around(was);
+        let nodes = same_places(&old, &new, turned);
+        // (the area of an outline that crosses itself does not say it)
+        let there: Vec<usize> = nodes.iter().map(|x| x.1).collect();
+        let turned = runs_back(&there, new.len()).unwrap_or_else(|| match closed {
+            true => turned,
+            false => there.first() > there.last(),
+        });
         let mut numbers = was.numbers().carried(old.len(), new.len(), nodes);
         if turned {
             numbers = numbers.turned();

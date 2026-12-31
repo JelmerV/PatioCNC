@@ -1,6 +1,6 @@
 # Curves everywhere: one geometry model, curve-keeping tools and node editing
 
-**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). Part 1 is built (#356): AC1b (#357), AC2a (#360, #366) and the first increment of AC4a (#372). In part 2, [AC2b](#7-node-ids-and-places) comes before AC3a. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
+**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). Part 1 is on `main` (#356): AC1b (#357), AC2a (#360, #366) and the first increment of AC4a (#372). Part 2 started on 31 December 2026 with [AC2b](#7-node-ids-and-places), before AC3a. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
 
 ## Outcomes and scope
 
@@ -182,7 +182,7 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 
 - **One open contract at a time:** `src/model.rs`, `src/model/native.rs` and `src/persistence/` (AC2b); `gui/src/app/actions.rs` and the locale files (one GUI increment at a time); `gui/src/canvas/` (AC4a, then AC4b).
 - **Parallel leaves:** `src/trim.rs` (AC3a); `src/shapes/fillet.rs` (AC3b); `src/shapes/offset.rs` and `src/shapes/linked_offset.rs` (AC3c); `src/tools/combine.rs` (AC3d). AC3a to AC3d each add rows to `tests/curve_tools.rs`: serialize those edits or give each increment its own test file.
-- **Overlap with open PRs,** checked on 26 December 2026. #353 (workspace) is on `main` and taken into part 1. #324 (several sheets) changes `src/model.rs`, `src/persistence/`, `src/shapes/` and `src/tools/`, and raises the format too: whichever reaches `main` second takes the next number. Verify again at each claim.
+- **Overlap with open PRs,** checked on 31 December 2026. #324 (several sheets) changes `src/model.rs`, `src/persistence/`, `src/shapes/` and `src/tools/`, and raises the format too: whichever reaches `main` second takes the next number. Verify again at each claim.
 
 ## Ordered increments
 
@@ -211,7 +211,7 @@ Each part gets its own closeout (leftovers and translations included), final rev
 | Part | Steps | Branch | When |
 |---|---|---|---|
 | 1 | AC1b, AC2a and AC4a's first increment (node types, handles, bending a segment), so that a stored node type can also be set | `sprint/all-curves` (#356) | part of 0.10.0, which comes after the sprints (26 December 2026) |
-| 2 | First AC2b, then AC3a–AC3d, the rest of AC4a (refit on delete, delete segment, break, join, several shapes), AC4b | its own, started from the finished part 1 | from 31 December 2026 |
+| 2 | First AC2b, then AC3a–AC3d, the rest of AC4a (refit on delete, delete segment, break, join, several shapes), AC4b | `sprint/all-curves` again, started from `main` with part 1 in it | from 31 December 2026 |
 | 3 | AC5 and AC6, together with part 2 if that stays manageable | with part 2, or its own | last |
 
 ## Rollback risks

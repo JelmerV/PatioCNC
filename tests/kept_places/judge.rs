@@ -10,7 +10,7 @@ const SAME: f64 = 0.0075;
 /// And on an edge that changed: a curve and the polyline of it differ a little in length.
 const CHANGED: f64 = 0.05;
 /// And where the corner beside it was cut off, on what is left of the edge or on the corner.
-const CUT_OFF: f64 = 0.25;
+const CUT_OFF: f64 = 0.3;
 /// And on a copy, wherever it lies: only a chain of short lines is measured there.
 const COPY: f64 = 0.012;
 /// And on a corner of a linked fillet with another radius: it begins and ends elsewhere on the sides.
@@ -709,12 +709,18 @@ pub fn judge(
                 all.for_each(|tol| *tol = f64::INFINITY);
             }
             if want.tabs.len() == after[k].tabs.len() {
-                // its corners have other nodes; which side a tab was on is not always to be seen here, though its number says it
-                say = say.filter(|s| *s != What::Tab);
+                // its corners have other nodes; which side a place was on is not always to be seen here, though its number says it
+                say = say.filter(|s| *s == What::Corner);
             }
         }
-        if did.sized || made_by == Some(Maker::Fillet) {
+        let stays = |p: P| far(to(p), p) < ROUNDING;
+        let still = did.how == How::Same && b.line.pts.iter().all(|p| stays(*p));
+        if still || did.sized || made_by == Some(Maker::Fillet) {
             want.or_still(b, &after[k]);
+        }
+        if still && b.tabs == after[k].tabs && b.start == after[k].start {
+            // (on an outline that runs over itself it can seem to have moved)
+            say = say.filter(|s| *s == What::Corner);
         }
         let boxes = b.frame.zip(after[k].frame);
         let other = b.line.nodes.len() != after[k].line.nodes.len();

@@ -602,6 +602,10 @@ pub fn joints_fitted(s: &mut Stage) -> Option<Did> {
     let (scope, key, made) = sets.find_map(|(at, g)| Some((at, g.id, made(g)?)))?;
     let plates = scope.loops(d)?.iter().filter(|l| l.grp == Some(key));
     let ids: Selection = plates.map(|l| l.id).collect();
+    if scope == SetScope::Drawing && s.r.chance(3) {
+        // where the set stands is found from its shapes when it is fitted again
+        return super::whole::mirror_these(s, &ids);
+    }
     let target = match s.r.chance(4) {
         true => Target::Stock,
         false => Target::Fixed(s.r.from(4.0, 8.0)),

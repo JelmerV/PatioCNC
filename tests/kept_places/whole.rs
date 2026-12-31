@@ -117,10 +117,14 @@ pub fn translate(s: &mut Stage) -> Option<Did> {
 
 pub fn mirror(s: &mut Stage) -> Option<Did> {
     let sel = s.some();
-    let c = s.centre(&sel)?;
+    mirror_these(s, &sel)
+}
+
+pub fn mirror_these(s: &mut Stage, sel: &Selection) -> Option<Did> {
+    let c = s.centre(sel)?;
     let left_right = s.r.chance(2);
-    modify::mirror(&mut s.doc, &sel, left_right).ok()?;
-    Some(moved(&sel, mirrored(c, left_right)))
+    modify::mirror(&mut s.doc, sel, left_right).ok()?;
+    Some(moved(sel, mirrored(c, left_right)))
 }
 
 pub fn rotate(s: &mut Stage) -> Option<Did> {

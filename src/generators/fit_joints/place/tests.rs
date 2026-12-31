@@ -457,3 +457,87 @@ fn a_set_of_polylines_and_curves_is_one_after_many_small_moves() {
     let note = set_stock(&mut s.doc, stock, false).unwrap().value;
     assert!(note.is_some_and(|n| n.contains("was changed")));
 }
+
+/// A project with two plates whose finger edges fit, one of them with a corner of radius 2 beside its first finger, fitted for 3 mm.
+fn rounded_fingers() -> Set {
+    let edge = |y: f64, out: bool| -> Vec<P> {
+        // from right to left in pieces of 12 mm, 3 mm further out by turns
+        let at = |k: usize| if (k % 2 == 0) == out { y + 3.0 } else { y };
+        let x = |k: usize| 60.0 - 12.0 * k as f64;
+        (0..5)
+            .flat_map(|k| [[x(k), at(k)], [x(k + 1), at(k)]])
+            .collect()
+    };
+    let mut rounded = vec![[0.0, 0.0], [60.0, 0.0]];
+    rounded.extend(edge(37.0, false));
+    rounded.pop();
+    let turn = |k: u32| std::f64::consts::FRAC_PI_2 * (1.0 + f64::from(k) / 9.0);
+    rounded.extend((0..=9).map(|k| [2.0 + 2.0 * turn(k).cos(), 35.0 + 2.0 * turn(k).sin()]));
+    let mut other = vec![[0.0, 60.0], [60.0, 60.0]];
+    other.extend(edge(97.0, true));
+    let mut f = shapes::blank_project();
+    let shape = |v: &Vec<P>| shapes::new_poly(v, true, None).unwrap();
+    f.data.loops = vec![shape(&rounded), shape(&other)];
+    f.data.stock.t = 3.0;
+    crate::ids::normalize(&mut f.data);
+    let [a, b] = [0, 1].map(|k| f.data.loops[k].id);
+    let mut doc = Document::new(f, String::new());
+    let all: Selection = [a, b].into();
+    // (switched on: they are no whole joint)
+    let on = crate::fit_joints::Override {
+        on: true,
+        ..Default::default()
+    };
+    let found = crate::fit_joints::detect(&doc.data().loops, &Default::default());
+    let params = FitParams {
+        overrides: found.features.iter().map(|f| (f.key, on.clone())).collect(),
+        ..FitParams::default()
+    };
+    let fit = fit_selection(&mut doc, &all, &params);
+    fit.unwrap().value.expect("fits");
+    Set {
+        doc,
+        all,
+        plate: a,
+        mortise: b,
+        tab: b,
+    }
+}
+
+/// Points of a round corner go when the edge beside it moves past them, and come back.
+#[test]
+fn a_fit_that_leaves_out_points_keeps_the_tabs_between_the_others() {
+    let left_out = |s: &Set| {
+        let mut made = s
+            .doc
+            .data()
+            .groups
+            .iter()
+            .filter_map(|g| g.generated.as_ref());
+        made.any(|g| match g {
+            crate::model::Generated::FitJoints(r) => r.last.iter().any(|l| !l.of.is_empty()),
+            _ => false,
+        })
+    };
+    let (mut a, mut b) = (rounded_fingers(), rounded_fingers());
+    with_tabs(&mut a);
+    with_tabs(&mut b);
+    let was = places(&a);
+    for t in [4.0, 3.5, 4.2, 3.0] {
+        a.thick(t);
+        assert_eq!(left_out(&a), t > 3.0, "{t}");
+        modify::mirror(&mut b.doc, &b.all, true).unwrap();
+        b.thick(t);
+        modify::mirror(&mut b.doc, &b.all, true).unwrap();
+        assert_eq!(a.doc.take_follow_note(), None);
+        assert_places(&places(&a), &places(&b), &format!("{t}"));
+        assert_eq!(places(&a)[0].1.len(), was[0].1.len(), "{t}");
+    }
+    // all but those on the corner are where they were
+    let corner = |p: &&P| p[0] < 2.5 && p[1] > 34.5;
+    let now = &places(&a)[0].1;
+    for p in was[0].1.iter().filter(|p| !corner(p)) {
+        let there = |q: &P| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.005;
+        assert!(now.iter().any(there), "{p:?}");
+    }
+}

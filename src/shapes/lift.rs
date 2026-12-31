@@ -5,14 +5,15 @@
 //! points then lie on it, and between them it is the curve they were taken from.
 use super::construct::{fit_circle, is_circle};
 use super::drawn::lines;
-use super::query::{fraction_at, iter_points, nearest_on_loop, point_at_fraction};
+use super::places::follow;
+use super::query::{iter_points, nearest_on_loop};
 use super::{bbox, fillet_radius};
 use crate::curve::primitive::{Form, Place, Primitive};
 use crate::curve::{dist, Contour, Pt};
 use crate::i18n::{self, n_};
 use crate::model::native::NativeError;
 use crate::model::LoopData;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
 /// How far (mm) the outline of the primitive that a drawn rectangle, ellipse or circle becomes may lie from its polyline: what an edit
@@ -87,17 +88,19 @@ impl LoopData {
             return Err(e);
         }
         if let Some(p) = drawn_primitive(self, LIFT_TOL_MM) {
-            // it has other points and may start at another place, and the chosen start is counted from there
-            let start = self.start.and_then(|f| point_at_fraction(self, f));
+            let was = self.clone();
             if self.set_primitive(p).is_ok() {
-                if let Some(at) = start {
-                    self.start = fraction_at(self, at).map(|(f, _)| f);
-                }
+                self.number_as(&was);
+                self.start = was.start.and_then(|s| follow(&was, self, s).place());
                 return Ok(());
             }
         }
         let c = through_points(self).ok_or(LiftError::TooFewPoints)?;
-        self.set_native(c, None).map_err(LiftError::Native)
+        let was = self.clone();
+        self.set_native(c, None).map_err(LiftError::Native)?;
+        self.number_as(&was);
+        self.start = was.start.and_then(|s| follow(&was, self, s).place());
+        Ok(())
     }
 
     /// The primitive a typed value changes: the record, or what a polyline was drawn as. Its corners are built again, so here they may be
@@ -125,26 +128,11 @@ impl LoopData {
         }
     }
 
-    /// Of the nodes that Edit points shows of this shape ([`LoopData::lifted`]), the points in `pts` that `nodes` are: each at the same
-    /// place, and of several there the one that comes as late among them. A shape that is no curve has its points as nodes.
-    pub fn points_at_nodes(&self, nodes: &BTreeSet<usize>) -> BTreeSet<usize> {
-        let Ok(l) = self.lifted() else {
-            return nodes.clone();
-        };
-        let Some(n) = l.native() else {
-            return nodes.clone();
-        };
-        let c = n.contour();
-        let at: Vec<Pt> = (0..c.node_count()).filter_map(|k| c.node(k)).collect();
-        let pts: Vec<Pt> = iter_points(self).collect();
-        let (on, others) = (Near::of(&pts), Near::of(&at));
-        let place = |k: &usize| {
-            let p = *at.get(*k)?;
-            let before = others.at(p).into_iter().filter(|q| q < k).count();
-            let here = on.at(p).get(before).copied();
-            here.or_else(|| on.nearest(p))
-        };
-        nodes.iter().filter_map(place).collect()
+    /// The numbers of the nodes that Edit points shows of this shape ([`LoopData::lifted`]) at the places `nodes` in their order.
+    pub fn numbers_of_nodes(&self, nodes: &BTreeSet<usize>) -> BTreeSet<u32> {
+        let l = self.lifted();
+        let numbers = l.as_ref().unwrap_or(self).numbers();
+        nodes.iter().map(|&k| numbers.at(k)).collect()
     }
 
     /// The curve shape this one is or can be lifted to ([`LoopData::lift_native`]).
@@ -154,66 +142,6 @@ impl LoopData {
             l.lift_native()?;
         }
         Ok(l)
-    }
-}
-
-/// Points found by where they are, without a look at all of them.
-struct Near<'a> {
-    all: &'a [Pt],
-    cells: HashMap<[i64; 2], Vec<usize>>,
-    /// Their numbers, from left to right.
-    along: Vec<usize>,
-}
-
-impl<'a> Near<'a> {
-    fn of(all: &'a [Pt]) -> Self {
-        let mut cells: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
-        for (i, p) in all.iter().enumerate() {
-            cells.entry(Self::cell(*p)).or_default().push(i);
-        }
-        let mut along: Vec<usize> = (0..all.len()).collect();
-        along.sort_by(|a, b| all[*a][0].total_cmp(&all[*b][0]));
-        Self { all, cells, along }
-    }
-
-    fn cell(p: Pt) -> [i64; 2] {
-        p.map(|v| (v / (2.0 * ON_MM)).floor() as i64)
-    }
-
-    /// The points within [`ON_MM`] of `p`, in their order.
-    fn at(&self, p: Pt) -> Vec<usize> {
-        let [x, y] = Self::cell(p);
-        let around = (-1..=1).flat_map(|i| (-1..=1).map(move |j| [x + i, y + j]));
-        let mut found: Vec<usize> = around
-            .filter_map(|c| self.cells.get(&c))
-            .flatten()
-            .copied()
-            .filter(|i| dist(self.all[*i], p) <= ON_MM)
-            .collect();
-        found.sort_unstable();
-        found
-    }
-
-    /// The point nearest to `p`: from its place outwards to both sides, as far as one can still be nearer.
-    fn nearest(&self, p: Pt) -> Option<usize> {
-        let from = (self.along).partition_point(|i| self.all[*i][0] < p[0]);
-        let (left, right) = self.along.split_at(from);
-        let mut best: Option<(f64, usize)> = None;
-        let mut look = |side: &mut dyn Iterator<Item = &usize>| {
-            for &i in side {
-                let q = self.all[i];
-                if best.is_some_and(|(d, _)| (q[0] - p[0]).abs() > d) {
-                    break;
-                }
-                let d = dist(q, p);
-                if best.is_none_or(|(b, k)| d < b || d == b && i < k) {
-                    best = Some((d, i));
-                }
-            }
-        };
-        look(&mut right.iter());
-        look(&mut left.iter().rev());
-        best.map(|(_, i)| i)
     }
 }
 
@@ -274,7 +202,7 @@ fn along(l: &LoopData, form: Form, centre: Pt, size: [f64; 2]) -> Option<Primiti
 }
 
 /// Twice the signed area of the polyline (mm²).
-fn twice_area(l: &LoopData) -> f64 {
+pub(crate) fn twice_area(l: &LoopData) -> f64 {
     let p: Vec<Pt> = iter_points(l).collect();
     let o = p.first().copied().unwrap_or_default();
     let next = p.iter().cycle().skip(1);

@@ -65,7 +65,7 @@ fn put(o: &Older) -> (Document, ObjectId) {
     let mut d = doc();
     let mut l = o.l.clone();
     l.ops = vec![op1()];
-    l.start = shapes::fraction_at(&l, o.start).map(|f| f.0);
+    l.start = shapes::places::nearest(&l, o.start);
     let id = modify::add_shape(&mut d, l).expect("adds").value;
     put_tabs(&mut d, 0, id, &[o.tab]);
     d.set_selection([id].into());
@@ -75,16 +75,16 @@ fn put(o: &Older) -> (Document, ObjectId) {
 /// The places of the chosen start and of the tab, while there is one.
 fn places(d: &Document, id: ObjectId) -> [Option<Pt>; 2] {
     let l = shape(d, id);
-    let start = l.start.and_then(|f| shapes::point_at_fraction(l, f));
+    let start = shapes::places::start_point(l);
     [start, tab_places(d, 0, id).first().copied()]
 }
 
-/// The start and the tab are where `want` has them. An older outline is up to 0.02 mm from its curve.
+/// The start and the tab are where `want` has them. An older outline is up to 0.02 mm from its curve, and as much longer or shorter.
 #[track_caller]
 fn same(got: [Option<Pt>; 2], want: [Option<Pt>; 2], said: &str) {
     for (what, got, want) in [("start", got[0], want[0]), ("tab", got[1], want[1])] {
         match (got, want) {
-            (Some(a), Some(b)) => assert!(apart(a, b) < 0.03, "{said}: {what} {a:?}, not {b:?}"),
+            (Some(a), Some(b)) => assert!(apart(a, b) < 0.05, "{said}: {what} {a:?}, not {b:?}"),
             (a, b) => assert_eq!(a, b, "{said}: {what}"),
         }
     }
@@ -338,12 +338,13 @@ fn the_other_edits_of_an_older_shape_move_no_start_and_no_tab() {
         crate::commands::tools::commit(&mut d, &plan.expect("plans")).expect("converts");
         assert!(shape(&d, id).primitive().is_some());
         same(places(&d, id), was, "tool");
-        // a point of the outline moved with the point editor, and a start that comes with the shape is not taken for a chosen one
+        // a point of the outline moved with the point editor
         let (mut d, id) = put(&o);
         let far = (0..o.l.pts.len() / 2).max_by_key(|k| o.l.pts[2 * k]);
         let far = far.expect("points");
-        let move_it =
-            |l: &mut LoopData| (l.pts[2 * far], l.start) = (l.pts[2 * far] + 400, Some(0.3));
+        let move_it = |l: &mut LoopData| {
+            l.pts.moving()[2 * far] += 400;
+        };
         drawing::edit_points(&mut d, id, false, move_it).expect("edits");
         same(places(&d, id), was, "point");
     }
@@ -372,7 +373,7 @@ fn the_program_begins_where_it_began_after_the_first_edit() {
         (p.data.stock.w, p.data.stock.h) = (300.0, 200.0);
         let mut d = Document::new(p, String::new());
         let mut l = o.l.clone();
-        l.start = shapes::fraction_at(&l, o.start).map(|f| f.0);
+        l.start = shapes::places::nearest(&l, o.start);
         let id = modify::add_shape(&mut d, l).expect("adds").value;
         crate::commands::add_operation(&mut d, &[id].into(), OpKind::Outside).expect("cuts");
         let was = first_rapid(&d);

@@ -3,7 +3,7 @@
 use crate::common::vcarve_clamps;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::inspect::{run as report, Command as Ask, Request, Stage};
-use patiocnc_core::model::{LoopData, PartDef, PartInstance, PlugPiece, ProjectFile};
+use patiocnc_core::model::{LoopData, PartDef, PartInstance, PlugPiece, Points, ProjectFile};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::{load_project, pieces, save_project, shapes, Units};
 use serde_json::Value;
@@ -497,7 +497,7 @@ fn validate_checks_the_return_to_work_zero_at_the_final_height() {
     d.loops[0] = LoopData {
         id: d.loops[0].id,
         ops: vec![d.ops[0].id],
-        pts: vec![10000, 10000, 40000, 10000, 40000, 30000],
+        pts: Points::new(vec![10000, 10000, 40000, 10000, 40000, 30000]),
         ..Default::default()
     };
     d.job.safe = 5.0;

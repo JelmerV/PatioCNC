@@ -14,17 +14,16 @@ type Point = [f64; 2];
 /// A translation, including that of a pasted copy, is safe to carry back to the original.
 fn original(l: &LoopData) -> Option<(LoopData, Option<BTreeSet<usize>>)> {
     let saved = l.fillet.as_ref()?;
-    let corners = saved.corners.as_ref().map(|v| v.iter().copied().collect());
+    let (own, count) = (saved.source.numbers(), saved.source.count());
+    let corners = saved.corners.as_ref();
+    let corners = corners.map(|v| v.iter().filter_map(|&n| own.find(n, count)).collect());
     let mut source = l.clone();
     source.fillet = None;
     source.pts.clone_from(&saved.source);
-    let (was, _, _) = round_raw(
-        &source,
-        CornerKind::Fillet,
-        saved.radius,
-        corners.as_ref(),
-        saved.curve,
-    )?;
+    // what is made of it anew must not take a number that is on the old one
+    source.pts.number_above(&l.pts);
+    let only = corners.as_ref();
+    let was = round_raw(&source, CornerKind::Fillet, saved.radius, only, saved.curve)?.shape;
     if was.pts.len() != l.pts.len() || was.pts.len() < 2 {
         return None;
     }
@@ -41,7 +40,7 @@ fn original(l: &LoopData) -> Option<(LoopData, Option<BTreeSet<usize>>)> {
     {
         return None;
     }
-    for (i, v) in source.pts.iter_mut().enumerate() {
+    for (i, v) in source.pts.moving().iter_mut().enumerate() {
         *v = v.checked_add(delta[i % 2])?;
     }
     Some((source, corners))
@@ -66,7 +65,7 @@ pub fn round_corners(
     round_corners_at(l, kind, size, None)
 }
 
-/// Like `round_corners`, but only the corners at the listed point numbers (`None` = all of them).
+/// Like `round_corners`, but only the corners at the listed points (`None` = all of them).
 pub fn round_corners_at(
     l: &LoopData,
     kind: CornerKind,
@@ -76,10 +75,39 @@ pub fn round_corners_at(
     if kind == CornerKind::Fillet && only.is_none() {
         if let Some((source, corners)) = original(l) {
             let curve = l.fillet.as_ref().is_some_and(|f| f.curve);
-            return round_raw(&source, kind, size, corners.as_ref(), curve);
+            return round_raw(&source, kind, size, corners.as_ref(), curve).map(Rounded::parts);
         }
     }
-    round_raw(l, kind, size, only, l.is_native())
+    round_raw(l, kind, size, only, l.is_native()).map(Rounded::parts)
+}
+
+/// What a point of a rounded outline is: point `k` of the `n` drawn for the corner at `point` of the outline that was rounded, or
+/// that point itself, with 0 for both.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Origin {
+    pub point: usize,
+    pub k: usize,
+    pub n: usize,
+}
+
+pub(super) struct Rounded {
+    pub shape: LoopData,
+    /// Of each point of `shape`.
+    pub from: Vec<Origin>,
+    /// The corners done, and those of them that had to be made smaller.
+    pub done: usize,
+    pub limited: usize,
+}
+
+impl Rounded {
+    /// The corners `only` of `l` with the radius `size`.
+    pub(super) fn of(l: &LoopData, size: f64, only: Option<&BTreeSet<usize>>) -> Option<Self> {
+        round_raw(l, CornerKind::Fillet, size, only, l.is_native())
+    }
+
+    fn parts(self) -> (LoopData, usize, usize) {
+        (self.shape, self.done, self.limited)
+    }
 }
 
 /// `curve`: the points of `l` are those of a curve shape, whose fillet is as fine as its other edits (CV4a); a polyline's keeps
@@ -90,7 +118,7 @@ fn round_raw(
     size: f64,
     only: Option<&std::collections::BTreeSet<usize>>,
     curve: bool,
-) -> Option<(LoopData, usize, usize)> {
+) -> Option<Rounded> {
     // the points of a small round corner can look like corners themselves
     let round = is_round(l) || corner_radius(l).is_some_and(|r| r > 0.0);
     if round || !size.is_finite() || size <= 1e-6 {
@@ -104,22 +132,42 @@ fn round_raw(
     let closed = l.closed();
     let p = pts_mm(l);
     let n = p.len();
-    let chosen = |i: usize| only.is_none_or(|s| s.contains(&i));
+    // each of these in `l`, where a point can be there twice
+    let first = |k: &usize| *k == 0 || p_of(l, *k) != p_of(l, *k - 1);
+    let at: Vec<usize> = (0..l.pts.count()).filter(first).take(n).collect();
+    let chosen = |i: usize| {
+        let next = at.get(i + 1).copied().unwrap_or(l.pts.count());
+        only.is_none_or(|s| s.range(at[i]..next).next().is_some())
+    };
     let sharp: Vec<bool> = (0..n)
         .map(|i| chosen(i) && corner_at(&p, i, closed).is_some())
         .collect();
     let bends = bends(&p, closed, &sharp, kind, size, tol, most);
     let (mut done, mut limited) = (0, 0);
     let mut out: Vec<[f64; 2]> = Vec::new();
+    // the points that stay, and where they are now: a corner is gone, and all that takes its place is new
+    let mut stay: Vec<(usize, usize)> = Vec::with_capacity(n);
+    let mut from: Vec<Origin> = Vec::new();
+    let made = |i: usize, n: usize| {
+        let point = at[i];
+        (0..n).map(move |k| Origin { point, k, n })
+    };
     for i in 0..n {
         if let Some(bend) = bends.get(&i) {
             if !bend.is_empty() {
                 done += 1;
             }
             out.extend_from_slice(bend);
+            from.extend(made(i, bend.len()));
             continue;
         }
         let Some((phi, ua, ub, da, db)) = corner_at(&p, i, closed).filter(|_| chosen(i)) else {
+            stay.push((at[i], out.len()));
+            from.push(Origin {
+                point: at[i],
+                k: 0,
+                n: 0,
+            });
             out.push(p[i]);
             continue;
         };
@@ -136,6 +184,12 @@ fn round_raw(
         };
         let t = want.min(la).min(lb);
         if t < 1e-4 {
+            stay.push((at[i], out.len()));
+            from.push(Origin {
+                point: at[i],
+                k: 0,
+                n: 0,
+            });
             out.push(p[i]);
             continue;
         }
@@ -151,6 +205,7 @@ fn round_raw(
         if kind == CornerKind::Chamfer {
             out.push(t1);
             out.push(t2);
+            from.extend(made(i, 2));
             continue;
         }
         let r = t * (phi / 2.0).tan();
@@ -179,6 +234,7 @@ fn round_raw(
                 c[1] + s0[0] * sn + s0[1] * cs,
             ]);
         }
+        from.extend(made(i, steps + 1));
     }
     if done == 0 {
         return None;
@@ -187,15 +243,25 @@ fn round_raw(
     res.drop_native();
     res.fillet = (kind == CornerKind::Fillet).then(|| {
         Box::new(Fillet {
-            source: l.pts.clone(),
+            source: res.pts.clone(),
             radius: size,
-            corners: only.map(|indices| indices.iter().copied().collect()),
+            corners: only.map(|points| points.iter().map(|&k| res.pts.numbers().at(k)).collect()),
             curve,
         })
     });
-    res.pts = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+    let xy = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+    res.pts.edited(xy, stay);
     res.rc = None;
-    Some((res, done, limited))
+    Some(Rounded {
+        shape: res,
+        from,
+        done,
+        limited,
+    })
+}
+
+fn p_of(l: &LoopData, k: usize) -> &[i64] {
+    &l.pts[2 * k..2 * k + 2]
 }
 
 fn sub(a: Point, b: Point) -> Point {
@@ -370,8 +436,7 @@ mod tests {
         let feature = |radius_mm| Feature::Fillet {
             source: l.id,
             radius_mm,
-            corners: Some(picked.clone()),
-            point_count: Some(8),
+            corners: Some(l.numbers_of_nodes(&picked)),
         };
         f.data.loops.push(l.clone());
         assert!(feature(2.).contours(&f.data).is_ok());
@@ -396,10 +461,10 @@ mod tests {
         let mut expected = make(3.);
         translate(&mut expected, 5., 7.);
         assert_eq!(
-            round_corners(&saved, CornerKind::Fillet, 3.).unwrap().0.pts,
-            expected.pts
+            round_corners(&saved, CornerKind::Fillet, 3.).unwrap().0.pts[..],
+            expected.pts[..]
         );
-        saved.pts[0] += 100;
+        saved.pts.moving()[0] += 100;
         assert_eq!(fillet_radius(&saved), None);
     }
 
@@ -429,6 +494,6 @@ mod tests {
         let saved = &back.data.loops[0];
         assert_eq!(fillet_radius(saved), Some(3.));
         let again = round_corners(saved, CornerKind::Fillet, 5.).unwrap().0;
-        assert_eq!(again.pts, make(5.).pts);
+        assert_eq!(again.pts[..], make(5.).pts[..]);
     }
 }

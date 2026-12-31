@@ -17,7 +17,7 @@ fn air_cut() -> Value {
 
 fn patio() -> Value {
     let mut v = air_cut();
-    (v["app"], v["v"]) = (json!("patio-cnc"), json!(6));
+    (v["app"], v["v"]) = (json!("patio-cnc"), json!(7));
     v["data"]["job"].as_object_mut().unwrap().remove("air");
     v
 }
@@ -129,10 +129,10 @@ fn tabs_that_hold_on_to_no_shape_are_noticed() {
         assert!(matches!(&notes[..], [Note::OldTabs(n)] if n.len() == 1));
         assert!(refused(&tabs(patio(), old)).contains("(tabPts.l)"));
     }
-    // the model reads a tab written as a list, the rule does not
+    // a tab written as a list is none
     let list = tabs(air_cut(), json!([1, 0.5, 0.0]));
     if let Err(e) = load_project_with_report(&list) {
-        assert!(e.contains("cannot be read"), "{e}");
+        assert!(e.contains("expected struct TabPt"), "{e}");
     } else {
         panic!("a tab written as a list was read past");
     }

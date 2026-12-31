@@ -186,9 +186,9 @@ pub fn copy_steps(
         let mut made = Vec::with_capacity(d.loops.len() - first_new);
         let mut copies = Vec::with_capacity(made.capacity());
         for (b, copy) in d.loops[first_new..].iter().enumerate() {
-            let from = d.loops[src[b % src.len()]].id;
-            shapes::tabs_copy(&mut d.ops, from, copy.id);
-            copies.push((from, copy.id));
+            let from = &d.loops[src[b % src.len()]];
+            shapes::tabs_to_copy(&mut d.ops, from, copy);
+            copies.push((from.id, copy.id));
             made.push(copy.id);
         }
         crate::flute::copied(&mut d.ops, &copies);

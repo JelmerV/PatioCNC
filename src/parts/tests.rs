@@ -82,7 +82,7 @@ fn a_mirrored_instance_reverses_closed_shapes_keeps_open_ones_and_measures_the_s
         None,
     )
     .unwrap();
-    sq.start = Some(0.1);
+    sq.start = shapes::places::round(&sq, 0.1);
     let line = new_poly(&[[0.0, 0.0], [4.0, 0.0], [4.0, 4.0]], false, None).unwrap();
     let area = |l: &LoopData| crate::clip::area(&l.path());
     let a = area(&sq);
@@ -95,8 +95,8 @@ fn a_mirrored_instance_reverses_closed_shapes_keeps_open_ones_and_measures_the_s
             "closed shapes keep their winding sense (rot {rot}, mirror {mirror})"
         );
         // the start point is the placed image of the local one
-        let want = to_world(&i, shapes::point_at_fraction(&sq, 0.1).unwrap());
-        let got = shapes::point_at_fraction(&w, w.start.unwrap()).unwrap();
+        let want = to_world(&i, shapes::places::point_round(&sq, 0.1).unwrap());
+        let got = shapes::places::start_point(&w).unwrap();
         assert!(
             (got[0] - want[0]).hypot(got[1] - want[1]) < 2e-3,
             "rot {rot} mirror {mirror}: {got:?} vs {want:?}"
@@ -148,16 +148,21 @@ fn project() -> (ProjectData, Selection, OperationId, OperationId) {
     o.p.tab_pts = Some(vec![
         TabPt {
             s: a,
-            u: 0.5,
-            v: 0.0,
+            place: crate::model::Place::new(1, 0.5),
         },
         TabPt {
             s: a,
-            u: 1.0,
-            v: 0.5,
+            place: crate::model::Place::new(2, 0.5),
         },
     ]);
     (d, Selection::from([a, b]), prof, pocket)
+}
+
+/// Where the tab `k` of a Part is, in the coordinates of the Part.
+fn tab_at(p: &PartDef, k: usize) -> [f64; 2] {
+    let t = &p.tabs[k];
+    let l = p.loops.iter().find(|l| l.id == t.s).expect("its shape");
+    shapes::places::point_at(l, &t.place).expect("a place").0
 }
 
 #[test]
@@ -196,8 +201,7 @@ fn make_part_moves_the_shapes_keeps_ids_and_operations_and_converts_the_tabs() {
     assert_eq!(p.tabs.len(), 2);
     assert!(p.tabs.iter().all(|t| t.op == prof && t.s == before[0].id));
     assert!(
-        near([p.tabs[0].x, p.tabs[0].y], [0.0, -10.0])
-            && near([p.tabs[1].x, p.tabs[1].y], [20.0, 0.0]),
+        near(tab_at(p, 0), [0.0, -10.0]) && near(tab_at(p, 1), [20.0, 0.0]),
         "{:?}",
         p.tabs
     );
@@ -348,8 +352,8 @@ fn an_edit_session_writes_back_into_the_part_and_reaches_every_instance() {
             .collect::<Vec<_>>()
     );
     assert_eq!(same.parts[0].tabs.len(), 2);
-    for (t, u) in same.parts[0].tabs.iter().zip(&part0.tabs) {
-        assert!(near([t.x, t.y], [u.x, u.y]), "{t:?} {u:?}");
+    for k in 0..2 {
+        assert!(near(tab_at(&same.parts[0], k), tab_at(&part0, k)));
     }
     // move the pocket 2 mm up on the stock: in the opened (turned, mirrored) instance's Part that is a move along local x
     let pocket = s.loops[1].id;
@@ -649,8 +653,8 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     let held = d.parts[0].tabs.len();
     assert_eq!(part_tab_count(&d, prof), held);
     assert!(add_part_tab(&mut d, prof, a, second, [20.0, 125.0]));
-    let t = *d.parts[0].tabs.last().unwrap();
-    assert!(close([t.x, t.y], [-5.0, 10.0]), "{t:?}");
+    let t = tab_at(&d.parts[0], held);
+    assert!(close(t, [-5.0, 10.0]), "{t:?}");
     let shown: Vec<PlacedTab> = placed_tabs(&d, prof)
         .into_iter()
         .filter(|p| p.index == held)
@@ -674,8 +678,8 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     );
     // dragged on the first instance: it moves on both
     assert!(move_part_tab(&mut d, pid, held, a, first, [35.0, 30.5]));
-    let t = d.parts[0].tabs[held];
-    assert!(close([t.x, t.y], [5.0, 10.0]), "{t:?}");
+    let t = tab_at(&d.parts[0], held);
+    assert!(close(t, [5.0, 10.0]), "{t:?}");
     assert!(
         !move_part_tab(&mut d, pid, held, a, first, [35.0, 30.5]),
         "no change, no edit"
@@ -709,13 +713,13 @@ fn features_are_picked_attached_tabbed_and_started_on_every_instance() {
     assert!(set_feature_start(&mut d, a, second, [20.0, 125.0]));
     let l = d.parts[0].loops.iter().find(|l| l.id == a).unwrap().clone();
     assert!(close(
-        shapes::point_at_fraction(&l, l.start.unwrap()).unwrap(),
+        shapes::places::start_point(&l).unwrap(),
         [-5.0, 10.0]
     ));
     for (inst, at) in [(first, [25.0, 30.0]), (second, [20.0, 125.0])] {
         let w = feature_world(&d, a, inst).unwrap();
         assert!(
-            close(shapes::point_at_fraction(&w, w.start.unwrap()).unwrap(), at),
+            close(shapes::places::start_point(&w).unwrap(), at),
             "every instance starts at the same place of its outline"
         );
     }

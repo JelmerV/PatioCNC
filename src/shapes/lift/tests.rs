@@ -45,7 +45,7 @@ fn what_cannot_be_carried_over_is_refused_with_its_reason() {
     });
     let round = round_corners(&sq, CornerKind::Fillet, 4.0).unwrap().0;
     let dot = LoopData {
-        pts: vec![5, 5, 5, 5],
+        pts: crate::model::Points::new(vec![5, 5, 5, 5]),
         ..LoopData::default()
     };
     for (l, why) in [
@@ -61,11 +61,11 @@ fn what_cannot_be_carried_over_is_refused_with_its_reason() {
     }
     // a fillet its points no longer show can go
     let mut edited = round;
-    edited.pts[0] += 500;
+    edited.pts.moving()[0] += 500;
     let l = edited.lifted().expect("lifts");
-    assert_eq!((l.fillet, l.pts), (None, edited.pts));
+    assert_eq!((l.fillet, l.pts.to_vec()), (None, edited.pts.to_vec()));
     let mut far = sq;
-    far.pts[2] = i64::MAX / 4;
+    far.pts.moving()[2] = i64::MAX / 4;
     far.rc = None;
     assert!(matches!(far.lift_native(), Err(LiftError::Native(_))));
 }
@@ -119,7 +119,11 @@ fn a_drawn_shape_becomes_the_primitive_it_was_drawn_as() {
         let first = iter_points(&l).next().unwrap();
         assert!(c.signed_area() * twice_area(&l) > 0.0, "case {i}");
         if i % 4 == 0 {
-            assert_eq!(n.pts, l.pts, "case {i}: the same corners in the same order");
+            assert_eq!(
+                n.pts[..],
+                l.pts[..],
+                "case {i}: the same corners in the same order"
+            );
         } else {
             // a mirrored one starts at its last point, one step on
             assert!(dist(c.start, first) < 0.5, "case {i}");
@@ -132,14 +136,15 @@ fn a_drawn_shape_becomes_the_primitive_it_was_drawn_as() {
 fn a_mark_the_points_no_longer_bear_out_is_not_believed() {
     let rect = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None);
     let mut three = rect.clone();
-    three.pts.truncate(6);
+    three.pts.keep(&[0, 1, 2]);
     let mut slanted = rect.clone();
-    slanted.pts[4] -= 3000;
+    slanted.pts.moving()[4] -= 3000;
     let mut turned = new_ellipse([0.0, 0.0], [40.0, 20.0], None);
     rotate_about(&mut turned, 0.0, 0.0, 30.0);
     turned.el = Some(1.0);
     let mut gap = new_ellipse([0.0, 0.0], [40.0, 40.0], None);
-    gap.pts.truncate(gap.pts.len() - 20);
+    let fewer: Vec<usize> = (0..gap.pts.count() - 10).collect();
+    gap.pts.keep(&fewer);
     for l in [three, slanted, turned, gap] {
         let n = l.lifted().expect("lifts");
         assert_eq!(n.pts, l.pts);

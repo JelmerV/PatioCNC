@@ -29,7 +29,7 @@ fn tabbed(kind: OpKind, round: bool) -> Document {
             }
         };
         *l = LoopData { id: l.id, ..new };
-        l.start = (k % 3 == 0).then_some(0.4);
+        l.start = shapes::places::round(l, 0.4).filter(|_| k % 3 == 0);
     }
     document(d)
 }
@@ -235,8 +235,7 @@ fn old_tabs_of_other_groups_do_not_come_back() {
             // where no even tab comes
             scripted::run(&mut doc, None, |d| {
                 for t in d.parts.iter_mut().flat_map(|p| &mut p.tabs) {
-                    t.x += 3.0;
-                    t.y += 2.0;
+                    t.place.at = 0.9 * t.place.at + 0.03;
                 }
             })
             .unwrap();

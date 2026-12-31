@@ -1,7 +1,7 @@
 //! Tabs, notches and tab rows refitted: the Box tool's boxes with one tab an edge, and a tab edge with its mortises.
 use super::{box_loops, check_mates, feature_counts, refit, sizes};
 use patiocnc_core::fit_joints::{self, DepthAnchor, FeatureKind, Fit, MateKind, Outcome, Settings};
-use patiocnc_core::model::LoopData;
+use patiocnc_core::model::{LoopData, Points};
 
 #[test]
 fn boxes_from_the_box_tool_have_every_joint_on_and_refit_as_wholes() {
@@ -41,15 +41,16 @@ fn boxes_from_the_box_tool_have_every_joint_on_and_refit_as_wholes() {
 fn poly(pts: &[[f64; 2]]) -> LoopData {
     LoopData {
         c: 1,
-        pts: pts
-            .iter()
-            .flat_map(|p| {
-                [
-                    (p[0] * 1000.0).round() as i64,
-                    (p[1] * 1000.0).round() as i64,
-                ]
-            })
-            .collect(),
+        pts: Points::new(
+            pts.iter()
+                .flat_map(|p| {
+                    [
+                        (p[0] * 1000.0).round() as i64,
+                        (p[1] * 1000.0).round() as i64,
+                    ]
+                })
+                .collect(),
+        ),
         ..LoopData::default()
     }
 }

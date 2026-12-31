@@ -291,7 +291,7 @@ fn a_native_circle_or_a_start_on_an_arc_exports_with_arcs_on() {
     jobs.push(d);
     for passes in [None, Some(1.0)] {
         let mut d = slot_job(OpKind::Online, true, true);
-        d.loops[0].start = Some(0.2296);
+        d.loops[0].start = crate::shapes::places::round(&d.loops[0], 0.2296);
         d.ops[0].p.pass_depth = passes;
         jobs.push(d);
     }

@@ -140,13 +140,7 @@ impl App {
         if let (true, PrimitiveValue::Radius(typed)) = (done, value) {
             self.ui.radius_typed = Some((sel.clone(), typed));
         }
-        // the same corners have the same numbers, until there are more or fewer of them
-        let count = |c: &Option<(_, std::rc::Rc<patiocnc_core::curve::Contour>)>| {
-            c.as_ref().map(|(_, c)| c.node_count())
-        };
-        if count(&curve) != count(&self.edited_curve()) {
-            self.follow_nodes(curve, |p| p);
-        }
+        self.follow_nodes(curve);
     }
 
     /// Once the last value of a corner radius typed for several rectangles is there: how many are too small for it. What was said about

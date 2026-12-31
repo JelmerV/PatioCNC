@@ -170,7 +170,7 @@ fn breaking_a_turned_group_moves_no_letter() {
         let letters = |d: &ProjectData| -> Vec<_> {
             let g = d.groups.iter().find(|g| g.text.is_some()).unwrap();
             let own = d.loops.iter().filter(|l| l.grp == Some(g.id));
-            own.map(|l| l.pts.clone()).collect()
+            own.map(|l| l.pts.to_vec()).collect()
         };
         let was = letters(held.data());
         let all = shapes_of(&before);
@@ -332,7 +332,7 @@ fn random_nested_groups_keep_their_sets_and_features() {
 
 /// The shapes as they are cut, in any order.
 fn shapes_of(d: &ProjectData) -> Vec<Vec<i64>> {
-    let mut all: Vec<_> = shapes_cut(d).into_iter().map(|l| l.pts).collect();
+    let mut all: Vec<_> = shapes_cut(d).into_iter().map(|l| l.pts.to_vec()).collect();
     all.sort();
     all
 }

@@ -1,5 +1,6 @@
 //! Shared by the tests: does the replay of the G-code text agree with what the generator says it wrote?
 #![allow(dead_code)]
+pub mod putia;
 pub mod vcarve_clamps;
 
 use patiocnc_core::ids::OperationId;

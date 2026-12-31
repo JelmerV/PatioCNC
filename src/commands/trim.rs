@@ -9,7 +9,7 @@ use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
-use crate::shapes::keep::{Became, Kept, Succession};
+use crate::shapes::keep::{Became, Succession};
 use crate::{shapes, why};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -166,7 +166,7 @@ pub fn extend(doc: &mut Document, id: ObjectId, r: LoopData) -> Result<Outcome<(
             });
         })?
     } else {
-        reshape(doc, None, vec![LoopData { id, ..r }], Kept::Nearest, None)?
+        reshape(doc, None, vec![LoopData { id, ..r }], false)?
     };
     doc.sel_mut().clear();
     Ok(o)
@@ -223,7 +223,7 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         tol,
     };
     let (mut res, removed, rep) =
-        crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), Some(&scope), opts);
+        crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), &[], Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
     if res != d.loops {
         let mut became = Succession::default();

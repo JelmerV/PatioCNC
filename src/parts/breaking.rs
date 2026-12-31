@@ -322,10 +322,11 @@ fn break_level(
             continue;
         };
         for t in part.tabs.iter().filter(|t| t.op == o.id) {
-            let Some(&s) = map.get(&t.s) else { continue };
-            if let Some(a) = shapes::tab_anchor(&d.loops, s, to_world(inst, [t.x, t.y])) {
-                v.push(a);
-            }
+            let own = part.loops.iter().find(|l| l.id == t.s);
+            let there = map
+                .get(&t.s)
+                .and_then(|s| d.loops.iter().find(|l| l.id == *s));
+            v.extend(own.zip(there).map(|(own, l)| super::tab_on(t, own, l)));
         }
     }
     out

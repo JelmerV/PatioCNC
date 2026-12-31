@@ -320,7 +320,7 @@ fn a_turned_plug_that_is_off_is_refused() {
     for (by, fits) in [(12, true), (-12, true), (13, false), (-13, false)] {
         let mut d = held.data().clone();
         let l = d.loops.iter_mut().rfind(|l| l.grp.is_some()).unwrap();
-        l.pts.iter_mut().step_by(2).for_each(|x| *x += by);
+        l.pts.moving().iter_mut().step_by(2).for_each(|x| *x += by);
         assert_eq!(check_cutting(&d).is_ok(), fits, "{by}");
     }
     // one outline twice, and the other not at all

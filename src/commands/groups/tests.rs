@@ -4,12 +4,12 @@ use crate::ids::ObjectId;
 use crate::opkind::OpKind;
 use crate::shapes;
 
-/// A square cut on its line, with the start point at fraction `start` of the outline.
+/// A square cut on its line, with the start point at the share `start` of its first side.
 fn square(start: f64) -> ProjectData {
     let mut d = shapes::blank_project().data;
     let mut l = shapes::new_rect([10.0, 10.0], [50.003, 47.001], 0.0, None);
     l.id = crate::ids::fresh(&mut d);
-    l.start = Some(start);
+    l.start = Some(crate::model::Place { node: 1, at: start });
     let all = [l.id].into();
     d.loops = vec![l];
     d.ops.clear();
@@ -21,7 +21,7 @@ fn square(start: f64) -> ProjectData {
 #[test]
 fn a_rounding_error_that_reaches_the_program_is_refused() {
     let program = |d: &ProjectData| crate::generate(d, Units::Metric).unwrap().lines.to_vec();
-    let (mut a, mut b) = (0.1, 0.10001);
+    let (mut a, mut b) = (0.1, 0.1001);
     let first = program(&square(a));
     assert!(first != program(&square(b)));
     // to where the digit changes

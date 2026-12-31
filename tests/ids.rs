@@ -124,8 +124,9 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                     for (orig, mut cp) in copies {
                         let new_id = ids::fresh(&mut d);
                         cp.id = new_id;
+                        let from = d.loops.iter().find(|l| l.id == orig).unwrap();
+                        shapes::tabs_to_copy(&mut d.ops, from, &cp);
                         d.loops.push(cp);
-                        shapes::tabs_copy(&mut d.ops, orig, new_id);
                     }
                 }
                 // Delete a random subset
@@ -174,18 +175,10 @@ fn random_core_edits_keep_ids_unique_and_below_expanded() {
                 7 if !d.loops.is_empty() => {
                     let id = d.loops[r.below(d.loops.len())].id;
                     let sel = BTreeSet::from([id]);
-                    let tabs0 = shapes::tab_positions(&d.loops, &d.ops, &sel);
                     if r.below(2) == 0 {
-                        shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true, &tabs0);
+                        shapes::mirror_selection(&mut d.loops, &mut d.ops, &sel, true);
                     } else {
-                        shapes::rotate_selection(
-                            &mut d.loops,
-                            &mut d.ops,
-                            &sel,
-                            [50.0, 50.0],
-                            30.0,
-                            &tabs0,
-                        );
+                        shapes::rotate_selection(&mut d.loops, &sel, [50.0, 50.0], 30.0);
                     }
                 }
                 // Reorder loops

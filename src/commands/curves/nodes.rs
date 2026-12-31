@@ -140,8 +140,12 @@ pub fn join_nodes(
     new.ops.extend(more);
     new.ops.sort_unstable();
     let mut became = Succession::default();
-    for (old, moves) in [(sa, j.first), (sb, j.second)] {
-        became.say(old.clone(), Became::Moved(vec![first.0], moves));
+    for (id, moves) in [(first.0, j.first), (second.0, j.second)] {
+        // as it is in the project, whose tabs are on it: an older shape is a curve only from now on
+        let old = d.loops.iter().find(|l| l.id == id);
+        if let Some(old) = old {
+            became.say(old.clone(), Became::Moved(vec![first.0], moves));
+        }
     }
     let join = |doc: &mut Document| {
         run_selecting(
@@ -217,14 +221,14 @@ fn put_pieces(
             grp: l.grp.filter(|_| set.is_none()),
             ..l
         }));
-    d.loops[at] = made[0].clone();
+    let was = std::mem::replace(&mut d.loops[at], made[0].clone());
     crate::flute::normalize_ids(d);
     if let Some(g) = set {
         d.groups[g].generated = record;
     }
     let ids: Vec<ObjectId> = places.iter().map(|&i| d.loops[i].id).collect();
     let mut became = Succession::default();
-    became.say(old, Became::Moved(ids.clone(), moves));
+    became.say(was, Became::Moved(ids.clone(), moves));
     became.carry(d);
     ids
 }

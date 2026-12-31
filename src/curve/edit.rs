@@ -70,7 +70,7 @@ impl Contour {
             (false, ..) => {
                 c.start = to;
                 c.segs.insert(0, Seg::Line { to: self.start });
-                self.carry_types(&mut c, (0..self.node_count()).map(|k| (k, k + 1)));
+                self.carry(&mut c, (0..self.node_count()).map(|k| (k, k + 1)));
             }
         }
         c
@@ -133,8 +133,10 @@ impl Contour {
                 c = c.line(start);
             }
             c = c.close()?;
+            self.carry_numbers(&mut c, (0..self.node_count()).map(|k| (k, k)));
         } else if !closed && c.closed {
             c.closed = false;
+            self.carry_numbers(&mut c, (0..self.node_count()).map(|k| (k, k)));
             self.carry_types(&mut c, (1..self.node_count()).map(|k| (k, k)));
         }
         c.validate()?;

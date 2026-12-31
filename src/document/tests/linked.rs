@@ -26,7 +26,7 @@ fn outlines(d: &ProjectData, group: i64) -> Vec<Vec<i64>> {
     d.loops
         .iter()
         .filter(|l| l.grp == Some(group))
-        .map(|l| l.pts.clone())
+        .map(|l| l.pts.to_vec())
         .collect()
 }
 

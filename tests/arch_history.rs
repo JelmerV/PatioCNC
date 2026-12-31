@@ -101,8 +101,7 @@ fn a_drawing_undo_that_would_drop_a_later_tab_is_refused() {
     // step 2, rest: a manual tab on that circle
     let tab = vec![TabPt {
         s: ObjectId::from_wire(2),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }];
     patiocnc_core::commands::scripted::run(&mut d, Some("Tab"), |p| {
         p.ops[0].p.tab_pts = Some(tab.clone())
@@ -336,13 +335,11 @@ fn a_compound_edit_of_drawing_and_operations_is_one_step_under_either_scope() {
             p.ops[0].p.tab_pts = Some(vec![
                 TabPt {
                     s: ObjectId::from_wire(1),
-                    u: 0.5,
-                    v: 0.0,
+                    place: patiocnc_core::model::Place::new(1, 0.5),
                 },
                 TabPt {
                     s: ObjectId::from_wire(2),
-                    u: 0.5,
-                    v: 0.0,
+                    place: patiocnc_core::model::Place::new(1, 0.5),
                 },
             ])
         })

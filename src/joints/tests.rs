@@ -738,7 +738,7 @@ fn a_reversed_set_keeps_its_direction_and_start() {
     let mut p = pairs(&set[0]);
     p.reverse();
     p.rotate_left(3);
-    set[0].pts = p.iter().flatten().copied().collect();
+    set[0].pts = crate::model::Points::new(p.iter().flatten().copied().collect());
     let refs: Vec<&LoopData> = set.iter().collect();
     let Refit::Done(once) = refit(&refs, 7.0) else {
         panic!("not refitted")

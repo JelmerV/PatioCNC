@@ -16,7 +16,7 @@ fn mirroring_a_selection_flips_it_about_its_own_centre() {
     }
     let sel: Selection = [1, 2].into_iter().map(ObjectId::from_wire).collect();
     let mut ops: Vec<Operation> = vec![];
-    assert!(mirror_selection(&mut loops, &mut ops, &sel, true, &[]));
+    assert!(mirror_selection(&mut loops, &mut ops, &sel, true));
     // the pair spans x 10 to 60, so the left rectangle (10..30) lands on 40..60 and the right one (50..60) on 10..20; y stays
     let b0 = bbox(&loops[0]).unwrap();
     let b1 = bbox(&loops[1]).unwrap();
@@ -31,7 +31,7 @@ fn mirroring_a_selection_flips_it_about_its_own_centre() {
         (b1[0] - 10.0).abs() < 1e-6 && (b1[2] - 20.0).abs() < 1e-6,
         "{b1:?}"
     );
-    assert!(mirror_selection(&mut loops, &mut ops, &sel, false, &[]));
+    assert!(mirror_selection(&mut loops, &mut ops, &sel, false));
     let b0 = bbox(&loops[0]).unwrap();
     assert!(
         (b0[1] - 20.0).abs() < 1e-6 && (b0[3] - 40.0).abs() < 1e-6,
@@ -41,8 +41,7 @@ fn mirroring_a_selection_flips_it_about_its_own_centre() {
         &mut loops,
         &mut ops,
         &std::collections::BTreeSet::new(),
-        true,
-        &[]
+        true
     ));
 }
 

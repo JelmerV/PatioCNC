@@ -57,7 +57,7 @@ fn drawing(rng: &mut Rng, kind: OpKind) -> ProjectData {
                 1 => shapes::new_circle([x + 8.0, y + 8.0], 9.0 + e, None),
                 _ => shapes::new_rect([x, y], [x + 18.0 + e, y + 17.0 - e], 0.0, None),
             };
-            l.start = (rng.below(2) == 0).then_some(0.3);
+            l.start = shapes::places::round(&l, 0.3).filter(|_| rng.below(2) == 0);
             l
         })
         .collect();

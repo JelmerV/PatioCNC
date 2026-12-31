@@ -2,7 +2,7 @@
 use super::{bend, Align, Flow, TextStyle};
 use crate::i18n::tr;
 use crate::ids::OperationId;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::shapes::S;
 use ttf_parser::{Face, OutlineBuilder};
 
@@ -234,7 +234,7 @@ pub fn text_loops(
         grp: None,
         lay: None,
         fj: None,
-        pts: c.iter().flat_map(|p| [p[0], p[1]]).collect(),
+        pts: Points::new(c.iter().flat_map(|p| [p[0], p[1]]).collect()),
         ..Default::default()
     };
     let glyph = |ch: char, x: f64, y: f64, contours: &mut Vec<crate::clip::Path>| {
@@ -348,11 +348,12 @@ pub fn with_shadow(out: Vec<LoopData>, shadow: [f64; 2]) -> Vec<LoopData> {
     let mut sh: Vec<LoopData> = out
         .iter()
         .map(|l| LoopData {
-            pts: l
-                .pts
-                .chunks(2)
-                .flat_map(|p| [p[0] + dx, p[1] + dy])
-                .collect(),
+            pts: Points::new(
+                l.pts
+                    .chunks(2)
+                    .flat_map(|p| [p[0] + dx, p[1] + dy])
+                    .collect(),
+            ),
             ..l.clone()
         })
         .collect();

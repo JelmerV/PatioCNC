@@ -47,8 +47,8 @@ fn a_profile_starts_beside_its_start_point_in_both_directions() {
         p.data.ops[0].p.dir = dir.into();
         let l = &mut p.data.loops[outline];
         // a third of the way round the rectangle
-        l.start = Some(0.3);
-        let want = shapes::point_at_fraction(l, 0.3).unwrap();
+        l.start = shapes::places::round(l, 0.3);
+        let want = shapes::places::point_round(l, 0.3).unwrap();
         let tool = p
             .data
             .tools
@@ -106,7 +106,8 @@ fn start_points_are_saved_only_when_set() {
     let json = patiocnc_core::save_project(&p).unwrap();
     assert!(!json.contains("\"start\""));
     let mut q = project();
-    q.data.loops[0].start = Some(0.25);
+    q.data.loops[0].start = shapes::places::round(&q.data.loops[0], 0.25);
     let back = load_project(&patiocnc_core::save_project(&q).unwrap()).unwrap();
-    assert_eq!(back.data.loops[0].start, Some(0.25));
+    assert!(back.data.loops[0].start.is_some());
+    assert_eq!(back.data.loops[0].start, q.data.loops[0].start);
 }

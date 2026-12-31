@@ -4,6 +4,7 @@ use crate::{load_project, persistence, save_project, shapes};
 use serde_json::{json, Value};
 
 mod node_types;
+mod numbers;
 mod transform;
 
 /// A closed contour of a line, a half-circle arc and a cubic back to the start.
@@ -182,7 +183,7 @@ fn an_error_bound_is_kept() {
 #[test]
 fn a_shape_edited_as_points_is_no_longer_native_and_saves_its_points() {
     let mut f = with_native(slot_like());
-    f.data.loops[0].pts[0] += 1000;
+    f.data.loops[0].pts.moving()[0] += 1000;
     let l = &f.data.loops[0];
     assert!(l.native().is_none(), "a stale contour is never current");
     let j = json_of(&f);
@@ -200,7 +201,7 @@ fn a_point_edit_converts_a_native_shape_to_a_polyline() {
     let before = f.data.loops[0].pts.clone();
     shapes::make_polygon(&mut f.data.loops[0]);
     assert!(f.data.loops[0].cv.is_none());
-    assert_eq!(f.data.loops[0].pts, before, "the points stay");
+    assert_eq!(f.data.loops[0].pts[..], before[..], "the points stay");
 }
 
 #[test]

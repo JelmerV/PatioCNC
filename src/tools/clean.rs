@@ -221,7 +221,12 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
         Some(tol) => cleanup::simplify(&mut base, &simplify_scope(d, &scope), tol.max(1e-4)),
         None => 0,
     };
-    let (res, removed, rep) = cleanup::clean_alike(&base, &d.cut_alike(&base), Some(&scope), o);
+    let not_cut: Vec<bool> = match ctx.groups {
+        Some(g) => base.iter().map(|l| g.not_cut(l.id)).collect(),
+        None => vec![],
+    };
+    let alike = d.cut_alike(&base);
+    let (res, removed, rep) = cleanup::clean_alike(&base, &alike, &not_cut, Some(&scope), o);
     let gone: BTreeSet<usize> = removed.iter().copied().collect();
     // the shapes that stay keep their order, so the k-th survivor is the k-th old shape not removed
     let survivors = (0..d.loops.len()).filter(|i| !gone.contains(i));
@@ -235,7 +240,15 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
         .collect();
     let mut to: BTreeMap<usize, Removed> = BTreeMap::new();
     to.extend((rep.into.iter()).map(|(i, j)| (*i, Removed::Into(d.loops[*j].id))));
-    to.extend((rep.copies.iter()).map(|(i, j)| (*i, Removed::CopyOf(d.loops[*j].id))));
+    to.extend((rep.copies.iter()).map(|(i, j)| {
+        let id = d.loops[*j].id;
+        // one that Clean up may not change is left as it is
+        let to = match scope.contains(j) {
+            true => Removed::Into(id),
+            false => Removed::CopyOf(id),
+        };
+        (*i, to)
+    }));
     edits.extend(removed.iter().map(|i| PlanEdit::Remove {
         id: d.loops[*i].id,
         to: to.get(i).copied().unwrap_or(Removed::Gone),

@@ -1,0 +1,224 @@
+//! What the document makes of the tabs and starts of the outlines an edit changes, and what it says of it.
+use super::*;
+use crate::commands::{run, run_continuous};
+use crate::document::Document;
+use crate::model::Operation;
+use crate::shapes;
+
+type P = [f64; 2];
+
+/// A square of 40 mm cut by one operation, with tabs at `tabs` and its start at `start`.
+fn square(tabs: &[P], start: Option<P>) -> Document {
+    let mut f = shapes::blank_project();
+    let op = OperationId::from_wire(1).expect("an id");
+    let tool = f.data.tools[0].id.clone();
+    f.data.ops.push(Operation {
+        id: op,
+        p: shapes::default_op_params(&tool),
+        name: String::new(),
+    });
+    let mut l = shapes::new_poly(
+        &[[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]],
+        true,
+        Some(op),
+    )
+    .expect("a shape");
+    l.name = "Plate".into();
+    l.start = start.and_then(|p| places::nearest(&l, p));
+    f.data.loops = vec![l];
+    crate::ids::normalize(&mut f.data);
+    let id = f.data.loops[0].id;
+    let tabs = tabs
+        .iter()
+        .map(|p| shapes::tab_anchor(&f.data.loops, id, *p));
+    f.data.ops[0].p.tab_pts = Some(tabs.map(|t| t.expect("a tab")).collect());
+    Document::new(f, String::new())
+}
+
+fn tabs(d: &Document) -> Vec<P> {
+    let d = d.data();
+    let list = d.ops[0].p.tab_pts.iter().flatten();
+    let at = |t: &TabPt| {
+        let l = d.loops.iter().find(|l| l.id == t.s)?;
+        Some(places::point_at(l, &t.place)?.0)
+    };
+    list.map(|t| at(t).expect("on its shape")).collect()
+}
+
+fn start(d: &Document) -> Option<P> {
+    places::start_point(&d.data().loops[0]).filter(|_| d.data().loops[0].start.is_some())
+}
+
+fn near(a: &[P], b: &[P]) -> bool {
+    let off = |(a, b): (&P, &P)| (a[0] - b[0]).hypot(a[1] - b[1]);
+    a.len() == b.len() && a.iter().zip(b).all(|x| off(x) < 0.003)
+}
+
+/// The outline gets the points `to` (mm), of which each pair of `stay` says which old one is which new one.
+fn set(d: &mut ProjectData, to: &[P], stay: &[(usize, usize)]) {
+    let xy = to.iter().flatten().map(|v| (v * 1000.0) as i64).collect();
+    d.loops[0].pts.edited(xy, stay.iter().copied());
+}
+
+const ALL: [(usize, usize); 4] = [(0, 0), (1, 1), (2, 2), (3, 3)];
+
+#[test]
+fn a_drag_there_and_back_leaves_every_tab_and_the_start_where_they_were() {
+    let at = [[10.0, 0.0], [40.0, 30.0]];
+    let mut d = square(&at, Some([0.0, 12.0]));
+    let before = d.data().clone();
+    // the corner at (40, 40) goes to where the next one is, over it, and back; the last side has no length on the way
+    for x in [30.0, 10.0, 0.0, -10.0, 0.0, 25.0, 40.0] {
+        let to = [[0.0, 0.0], [40.0, 0.0], [x, 40.0], [0.0, 40.0]];
+        run_continuous(&mut d, None, |d| set(d, &to, &ALL)).expect("a frame");
+        let on = [40.0 + (x - 40.0) * 0.75, 30.0];
+        assert!(near(&tabs(&d), &[at[0], on]), "{x}: {:?}", tabs(&d));
+        assert!(near(&[start(&d).expect("a start")], &[[0.0, 12.0]]));
+    }
+    d.end_continuous();
+    assert_eq!(d.data(), &before);
+    assert_eq!(d.take_follow_note(), None);
+}
+
+/// Frames that make the outline with other nodes each time are counted from the first one.
+#[test]
+fn every_frame_of_a_gesture_counts_from_where_it_began() {
+    let mut d = square(&[[10.0, 0.0]], Some([30.0, 0.0]));
+    for x in [35.0, 20.0, 5.0, 30.0] {
+        let to = [[0.0, 0.0], [x, 0.0], [40.0, 40.0], [0.0, 40.0]];
+        run_continuous(&mut d, None, |d| {
+            set(d, &to, &[(0, 0), (2, 2), (3, 3)]);
+        })
+        .expect("a frame");
+    }
+    d.end_continuous();
+    let mut once = square(&[[10.0, 0.0]], Some([30.0, 0.0]));
+    let to = [[0.0, 0.0], [30.0, 0.0], [40.0, 40.0], [0.0, 40.0]];
+    run(&mut once, None, |d| {
+        set(d, &to, &[(0, 0), (2, 2), (3, 3)]);
+    })
+    .expect("an edit");
+    assert!(near(&tabs(&d), &tabs(&once)));
+    assert!(near(
+        &[start(&d).expect("a start")],
+        &[start(&once).expect("a start")]
+    ));
+    d.undo(crate::history::Scope::Drawing);
+    assert!(near(&tabs(&d), &[[10.0, 0.0]]));
+    assert!(near(&[start(&d).expect("a start")], &[[30.0, 0.0]]));
+}
+
+#[test]
+fn a_part_cut_away_takes_its_tabs_and_the_start_and_says_so() {
+    let mut d = square(
+        &[[10.0, 0.0], [40.0, 10.0], [40.0, 30.0]],
+        Some([20.0, 40.0]),
+    );
+    run(&mut d, None, |d| {
+        set(
+            d,
+            &[[40.0, 40.0], [0.0, 40.0], [0.0, 0.0], [40.0, 0.0]],
+            &[(2, 0), (3, 1), (0, 2), (1, 3)],
+        );
+        d.loops[0].c = 0;
+    })
+    .expect("opens");
+    assert!(near(&tabs(&d), &[[10.0, 0.0]]));
+    assert_eq!(start(&d), None);
+    let said = d.take_follow_note().expect("says it");
+    assert!(said.starts_with("2 holding tabs went with"), "{said}");
+    assert!(said.contains("The start is automatic again"), "{said}");
+    d.undo(crate::history::Scope::Drawing);
+    assert_eq!(tabs(&d).len(), 3);
+    assert!(start(&d).is_some());
+}
+
+#[test]
+fn an_outline_made_anew_says_how_many_tabs_moved_on_which_shape() {
+    let mut d = square(&[[10.0, 0.0], [40.0, 10.0]], Some([20.0, 40.0]));
+    run(&mut d, None, |d| {
+        set(d, &[[100.0, 3.0], [130.0, 9.0], [111.0, 45.0]], &[]);
+    })
+    .expect("replaces");
+    assert_eq!(tabs(&d).len(), 2);
+    let said = d.take_follow_note().expect("says it");
+    assert!(
+        said.starts_with("2 holding tabs of \"Plate\" moved"),
+        "{said}"
+    );
+    assert!(said.contains("The chosen start moved"), "{said}");
+}
+
+/// The two sides that go leave nothing in their place: their tabs come to the corner that is left, and are one tab.
+#[test]
+fn tabs_that_come_to_one_place_become_one() {
+    let mut d = square(&[[40.0, 10.0], [20.0, 40.0], [10.0, 0.0]], None);
+    run(&mut d, None, |d| {
+        let to = [[0.0, 0.0], [40.0, 0.0], [40.0, 0.0], [20.0, 30.0]];
+        set(d, &to, &[(0, 0), (1, 1), (3, 2)]);
+    })
+    .expect("collapses");
+    assert!(
+        near(&tabs(&d), &[[40.0, 0.0], [10.0, 0.0]]),
+        "{:?}",
+        tabs(&d)
+    );
+    let said = d.take_follow_note().expect("says it");
+    assert!(
+        said.starts_with("2 holding tabs of \"Plate\" moved"),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("Tabs that came to the same place became one."),
+        "{said}"
+    );
+}
+
+/// The tabs of a shape in a group are moved, and spoken of, while the group is open; closing it says nothing again.
+#[test]
+fn an_edit_in_an_opened_group_is_said_there_only() {
+    use crate::commands::{groups, parts};
+    let mut d = square(&[[10.0, 0.0], [40.0, 10.0]], Some([20.0, 40.0]));
+    let other = shapes::new_circle([80.0, 20.0], 5.0, None);
+    crate::commands::modify::add_shape(&mut d, other).expect("adds");
+    let all = d.data().loops.iter().map(|l| l.id).collect();
+    assert!(groups::group(&mut d, &all).is_ok());
+    assert_eq!(d.take_follow_note(), None);
+    let inst = d.data().instances[0].id;
+    let mut file = d.file().clone();
+    file.data = crate::parts::edit_session(d.data(), inst).expect("opens");
+    let mut inside = Document::new(file, String::new());
+    run(&mut inside, None, |d| {
+        set(d, &[[100.0, 3.0], [130.0, 9.0], [111.0, 45.0]], &[]);
+    })
+    .expect("replaces");
+    let (now, on) = (tabs(&inside), start(&inside));
+    let said = inside.take_follow_note().expect("says it");
+    assert!(said.contains("moved along"), "{said}");
+    let done = parts::commit_session(&mut d, inst, "x", inside.data()).expect("writes");
+    assert!(done.value);
+    assert_eq!(d.take_follow_note(), None);
+    let p = &d.data().parts[0];
+    assert_eq!(p.tabs.len(), now.len());
+    assert_eq!(p.loops[0].start.is_some(), on.is_some());
+}
+
+/// A shape that is deleted takes its tabs with it without a word: it is what was asked for.
+#[test]
+fn deleting_a_shape_says_nothing_of_its_tabs() {
+    let mut d = square(&[[40.0, 10.0]], Some([10.0, 0.0]));
+    let id = d.data().loops[0].id;
+    crate::commands::delete_selection(&mut d, &[id].into_iter().collect()).expect("deletes");
+    assert!(d.data().loops.is_empty());
+    assert_eq!(d.take_follow_note(), None);
+}
+
+#[test]
+#[should_panic(expected = "is not on")]
+fn an_edit_that_puts_a_tab_on_an_edge_that_is_not_there_is_a_fault() {
+    let mut d = square(&[[40.0, 10.0]], None);
+    let _ = run(&mut d, None, |d| {
+        let t = d.ops[0].p.tab_pts.iter_mut().flatten().next();
+        t.expect("a tab").place = Place::new(9, 0.5);
+    });
+}

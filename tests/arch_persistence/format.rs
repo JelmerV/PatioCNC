@@ -18,15 +18,18 @@ fn refused(v: &Value) -> String {
 
 #[test]
 fn one_format_is_written_and_read() {
-    assert_eq!(CURRENT_VERSION, 6);
+    assert_eq!(CURRENT_VERSION, 7);
     let mut f = shapes::blank_project();
-    assert_eq!(f.v, 6);
+    assert_eq!(f.v, CURRENT_VERSION);
     // whatever number the project has in memory, also without `project_for_save`
     f.v = 2;
-    assert_eq!(value(&save_project(&f).unwrap())["v"], json!(6));
+    assert_eq!(
+        value(&save_project(&f).unwrap())["v"],
+        json!(CURRENT_VERSION)
+    );
     let saved = save_project(&project_for_save(&f, "x")).unwrap();
-    assert_eq!(value(&saved)["v"], json!(6));
-    assert_eq!(load_project(&saved).unwrap().v, 6);
+    assert_eq!(value(&saved)["v"], json!(CURRENT_VERSION));
+    assert_eq!(load_project(&saved).unwrap().v, CURRENT_VERSION);
     // the `data.v` that files of PutiaCNC carry is no field of the project: it is dropped on save
     let mut old = plain();
     from_putia(&mut old);
@@ -34,7 +37,7 @@ fn one_format_is_written_and_read() {
     let saved = value(&save_project(&load_project(&old.to_string()).unwrap()).unwrap());
     assert_eq!(
         (&saved["app"], &saved["v"]),
-        (&json!("patio-cnc"), &json!(6))
+        (&json!("patio-cnc"), &json!(CURRENT_VERSION))
     );
     assert!(saved["data"].get("v").is_none());
 }
@@ -43,22 +46,22 @@ fn one_format_is_written_and_read() {
 fn other_patiocnc_formats_are_refused_by_name() {
     let earlier = |v: &str| {
         format!(
-            "This project was saved by an earlier version of PatioCNC (project format {v}; this version reads only format 6). \
+            "This project was saved by an earlier version of PatioCNC (project format {v}; this version reads only format 7). \
              Projects of earlier PatioCNC versions are not supported."
         )
     };
     let newer = |v: u32| {
         format!(
-            "This project was saved by a newer version of PatioCNC (project format {v}; this version reads only format 6). \
+            "This project was saved by a newer version of PatioCNC (project format {v}; this version reads only format 7). \
              Open it with that version or a newer one."
         )
     };
     let mut none = plain();
     none.as_object_mut().unwrap().remove("v");
     assert_eq!(refused(&none), earlier("none"));
-    for (version, want) in (0..6)
+    for (version, want) in (0..7)
         .map(|v| (v, earlier(&v.to_string())))
-        .chain([7, 99].map(|v| (v, newer(v))))
+        .chain([8, 99].map(|v| (v, newer(v))))
     {
         let mut v = plain();
         v["v"] = json!(version);
@@ -69,7 +72,7 @@ fn other_patiocnc_formats_are_refused_by_name() {
         v["data"] = json!("no longer an object");
         assert_eq!(refused(&v), want);
     }
-    for bad in [json!(-1), json!("6"), json!(6.5)] {
+    for bad in [json!(-1), json!("7"), json!(7.5)] {
         let mut v = plain();
         v["v"] = bad;
         let said = refused(&v);
@@ -91,7 +94,7 @@ fn putiacnc_projects_of_each_version_are_read_alike() {
     assert_eq!(load_project(&old.to_string()).unwrap(), want);
     old.as_object_mut().unwrap().remove("v");
     assert_eq!(load_project(&old.to_string()).unwrap(), want);
-    for never in [json!(3), json!(6), json!("2")] {
+    for never in [json!(3), json!(CURRENT_VERSION), json!("2")] {
         old["v"] = never;
         assert!(refused(&old).contains("which PutiaCNC never wrote"));
     }

@@ -6,6 +6,7 @@ use std::hash::Hash;
 
 use crate::ids::{LayerId, ObjectId, OperationId, EXPANDED_ID};
 use crate::model::{LoopData, ShapeGroup};
+use crate::shapes::places::has;
 
 use super::{EditError, Staged};
 
@@ -55,6 +56,7 @@ fn shape_index<'a>(
             shape.grp.is_none_or(|group| groups.contains(&group)),
             "shape group",
         )?;
+        reference(shape.start.is_none_or(|s| has(shape, &s)), "start point")?;
         index.insert(shape.id, shape);
     }
     Ok(index)
@@ -111,7 +113,7 @@ pub(super) fn project(d: &Staged<'_>, view: bool) -> Result<(), EditError> {
                 tabs.iter().all(|t| {
                     shapes_by_id
                         .get(&t.s)
-                        .is_some_and(|s| s.uses_operation(op.id))
+                        .is_some_and(|s| s.uses_operation(op.id) && has(s, &t.place))
                 }),
                 "operation tab",
             )?;
@@ -132,7 +134,7 @@ pub(super) fn project(d: &Staged<'_>, view: bool) -> Result<(), EditError> {
             part.tabs.iter().all(|t| {
                 local
                     .get(&t.s)
-                    .is_some_and(|shape| shape.uses_operation(t.op))
+                    .is_some_and(|shape| shape.uses_operation(t.op) && has(shape, &t.place))
             }),
             "Part tab",
         )?;
@@ -221,6 +223,7 @@ pub(super) fn shapes(d: &Staged<'_>, inverse: &[super::Change]) -> Result<(), Ed
             "shape operation",
         )?;
         reference(shape.lay.is_none_or(|l| layers.contains(&l)), "shape layer")?;
+        reference(shape.start.is_none_or(|s| has(shape, &s)), "start point")?;
         reference(shape.grp.is_none_or(|g| groups.contains(&g)), "shape group")?;
         reference(
             shape.arr.is_none_or(|a| arrays.contains(&a)),
@@ -232,7 +235,7 @@ pub(super) fn shapes(d: &Staged<'_>, inverse: &[super::Change]) -> Result<(), Ed
         if let Some(tabs) = &op.p.tab_pts {
             for t in tabs.iter().filter(|t| touched.contains(&t.s)) {
                 reference(
-                    now.get(&t.s).is_some_and(|s| s.uses_operation(op.id)),
+                    (now.get(&t.s)).is_some_and(|s| s.uses_operation(op.id) && has(s, &t.place)),
                     "operation tab",
                 )?;
             }

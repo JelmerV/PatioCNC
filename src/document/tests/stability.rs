@@ -17,7 +17,7 @@ fn replace(value: LoopData) -> Change {
 
 fn shifted(d: &Document, id: ObjectId, dx: i64) -> LoopData {
     let mut s = d.data().loops.iter().find(|l| l.id == id).unwrap().clone();
-    for p in s.pts.chunks_mut(2) {
+    for p in s.pts.moving().chunks_mut(2) {
         p[0] += dx;
     }
     s

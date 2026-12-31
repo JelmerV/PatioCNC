@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 
 use super::{outline, params_of, stand, Frame};
 use crate::fit_joints::Override;
-use crate::model::{FitRecord, Generated, LoopData, ShapeGroup};
+use crate::model::{FitRecord, Generated, LoopData, Points, ShapeGroup};
 
 /// The start of a new fitted set.
 #[derive(Clone, Debug, PartialEq)]
@@ -24,7 +24,7 @@ pub struct Seed {
 fn drawn(l: &LoopData, rec: &FitRecord, frame: &Frame) -> Option<LoopData> {
     let s = rec.design.iter().find(|s| s.id == l.id)?;
     let d = LoopData {
-        pts: s.pts.clone(),
+        pts: Points::new(s.pts.clone()),
         rc: s.rc,
         el: s.el,
         cr: s.cr,

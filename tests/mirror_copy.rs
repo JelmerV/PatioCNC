@@ -50,11 +50,17 @@ fn project(left_right: bool) -> ProjectData {
         .unwrap(),
     );
     patiocnc_core::ids::normalize(&mut d);
-    d.loops[0].start = Some(0.35);
+    d.loops[0].start = shapes::places::round(&d.loops[0], 0.35);
     let s = d.loops[0].id;
     d.ops[0].p.tab_pts = Some(vec![
-        TabPt { s, u: 0.5, v: 0.0 },
-        TabPt { s, u: 0.0, v: 0.7 },
+        TabPt {
+            s,
+            place: patiocnc_core::model::Place::new(1, 0.5),
+        },
+        TabPt {
+            s,
+            place: patiocnc_core::model::Place::new(4, 0.3),
+        },
     ]);
     d
 }

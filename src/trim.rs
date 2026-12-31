@@ -1,7 +1,7 @@
 //! Trim and extend. Trim removes the stretch of a shape between the places where other shapes (or the shape
 //! itself) cross it, the way you click on the part of a line you do not want. Extend lengthens the end of an
 //! open path in a straight line until it meets another shape.
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::shapes::S;
 
 type P = [f64; 2];
@@ -249,7 +249,8 @@ pub fn trimmed_shapes(l: &LoopData, plan: &TrimPlan) -> Vec<LoopData> {
             r.rc = None;
             r.cr = None;
             r.el = None;
-            r.pts = v.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+            r.pts = Points::new(v.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect());
+            r.number_as(l);
             r
         })
         .collect()
@@ -368,8 +369,9 @@ pub fn extended_shape(l: &LoopData, plan: &ExtendPlan) -> LoopData {
     let n = r.pts.len() / 2;
     // the tip moves out along its own direction, so the last segment just gets longer
     let i = if plan.at_end { n - 1 } else { 0 };
-    r.pts[i * 2] = to[0];
-    r.pts[i * 2 + 1] = to[1];
+    let pts = r.pts.moving();
+    pts[i * 2] = to[0];
+    pts[i * 2 + 1] = to[1];
     r
 }
 

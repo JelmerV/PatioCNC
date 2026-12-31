@@ -129,8 +129,7 @@ fn every_typed_intent_matches_its_project_helper() {
     op.name = "Outline".into();
     op.p.tab_pts.as_mut().unwrap().push(TabPt {
         s: ObjectId::from_wire(2),
-        u: 0.25,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.25),
     });
     op.p.layers = vec![layer2(), LayerId::from_wire(9)];
     let mut backdrop = d.backdrop.clone().unwrap();
@@ -448,8 +447,7 @@ fn an_operation_card_keeps_only_tabs_on_shapes_it_cuts_and_layers_that_exist() {
     let mut op = doc.data().ops[0].clone();
     op.p.tab_pts.as_mut().unwrap().push(TabPt {
         s: ObjectId::from_wire(2),
-        u: 0.25,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.25),
     });
     op.p.layers = vec![LayerId::from_wire(9), layer2()];
     apply(&mut doc, &Intent::Operation(Box::new(op))).unwrap();

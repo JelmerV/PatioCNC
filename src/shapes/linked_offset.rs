@@ -190,7 +190,7 @@ mod tests {
             Err(LinkedOffsetError::InvalidOutline)
         );
         project.loops[0].c = 1;
-        project.loops[0].pts = vec![0, 0, 1000, 0, 2000, 0];
+        project.loops[0].pts = crate::model::Points::new(vec![0, 0, 1000, 0, 2000, 0]);
         assert_eq!(
             offset.resolve(&project),
             Err(LinkedOffsetError::InvalidOutline)

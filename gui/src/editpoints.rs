@@ -261,8 +261,7 @@ mod tests {
             };
             assert!(near(&at(&a), image), "curve {curve}: {:?}", at(&a));
             a.do_undo();
-            // the point that is there now
-            assert!(near(&at(&a), image), "curve {curve}: {:?}", at(&a));
+            assert!(near(&at(&a), p), "curve {curve}: {:?}", at(&a));
             a.canvas.node_sel = [1].into_iter().collect();
             a.type_drawn_value(&sel, PrimitiveValue::Radius(2.0));
             assert_eq!(at(&a), [[0.0; 2]; 0], "no corner is there any more");

@@ -9,7 +9,7 @@
 //! 3. The turn of the longest side that lies along the design's axes, also of a shape drawn between whole µm.
 //! 4. The turn nearest to all points. It is the only one for a set of polylines.
 use super::outline;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::shapes::S;
 
 /// How a set stands: the turn, mirror and shift that lay the shapes it made last time onto its members, and whether each
@@ -56,19 +56,15 @@ impl Frame {
     }
 
     /// `l` (in the design's frame) put where the set stands, its points in the order the members have.
-    pub(super) fn put(&self, l: &LoopData) -> Vec<i64> {
-        let mut v: Vec<[i64; 2]> = l
-            .pts
-            .chunks_exact(2)
-            .map(|c| {
-                let p = self.place([c[0] as f64, c[1] as f64]);
-                [p[0].round() as i64, p[1].round() as i64]
-            })
-            .collect();
-        if self.reversed {
-            v.reverse();
+    pub(super) fn put(&self, l: &LoopData) -> Points {
+        let mut pts = l.pts.clone();
+        for c in pts.moving().as_chunks_mut::<2>().0 {
+            *c = (self.place(c.map(|v| v as f64))).map(|v| v.round() as i64);
         }
-        v.into_iter().flatten().collect()
+        if self.reversed {
+            pts.reverse();
+        }
+        pts
     }
 
     /// The frame with the turn `(c, s)` whose shift is the mean one of `ps`.

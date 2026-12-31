@@ -4,6 +4,18 @@ import { cuts, lower } from './rack.mjs';
 const um = v => Math.round(v * 1000), r3 = v => Math.round(v * 1000) / 1000;
 const cutter = b => ({ id: `rack-${b.o.cutter}mm`, name: `${b.o.cutter} mm flat end mill`, sys: 'mm', shape: 'flat', angle: 60, flutes: 2, dia: b.o.cutter, flute: 25, rpm: 18000, feed: 2400, plunge: 600, so: 45, pd: r3(b.o.cutter * 0.75) });
 
+/** The place on the closed outline `l` nearest to `p`: the number of the point its edge leaves from, and how far along that edge. */
+function edge(l, [x, y]) {
+  let best = { far: Infinity };
+  l.forEach(([ax, ay], k) => {
+    const [bx, by] = l[(k + 1) % l.length], dx = bx - ax, dy = by - ay, long = dx * dx + dy * dy;
+    const at = long ? Math.min(1, Math.max(0, ((x - ax) * dx + (y - ay) * dy) / long)) : 0;
+    const far = Math.hypot(ax + at * dx - x, ay + at * dy - y);
+    if (far < best.far - 1e-9) best = { far, n: k + 1, at };
+  });
+  return { n: best.n, at: r3(best.at) };
+}
+
 /** The project of one of `rack.sheets`, or of `rack.fit`. No machine is named: PatioCNC uses the one the person has set up. */
 export function project(b, sheet) {
   const loops = [], list = cuts(sheet), tool = cutter(b);
@@ -14,8 +26,7 @@ export function project(b, sheet) {
       const pts = c.points ? Array.from({ length: 8 }, (_, k) => [l[0] + 0.2 * Math.cos(k * Math.PI / 4), l[1] + 0.2 * Math.sin(k * Math.PI / 4)]) : l;
       loops.push({ id, c: 1, op: i + 1, lay: i + 1, name, ...(c.points ? { pt: 1 } : {}), pts: pts.flatMap(([x, y]) => [um(x), um(y)]) });
       if (!hold) continue;
-      const xs = l.map(p => p[0]), ys = l.map(p => p[1]), [x1, x2, y1, y2] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-      for (const [x, y] of hold) tabPts.push({ s: id, u: r3((x - x1) / (x2 - x1)), v: r3((y - y1) / (y2 - y1)) });
+      for (const at of hold) tabPts.push({ s: id, ...edge(l, at) });
     }
     const p = { type: c.type, dir: 'climb', depth: c.depth ?? sheet.t, ramp: true, tool: tool.id, tabs: !!c.tabs, tabN: 6, tabW: 8, tabH: 3 };
     if (!c.depth) p.through = true;
@@ -23,7 +34,7 @@ export function project(b, sheet) {
     return { id: i + 1, name: c.name, p };
   });
   return {
-    app: 'patio-cnc', v: 6, name: `Clamp rack: ${sheet.name}`,
+    app: 'patio-cnc', v: 7, name: `Clamp rack: ${sheet.name}`,
     data: {
       stock: { w: sheet.w, h: sheet.h, t: sheet.t, mat: 'plywood', zr: 'll', zm: 'h', zh: 0 }, job: { safe: 8 },
       ops, tools: [tool], loops, groups: [], gcode: '', notes: notes(b, sheet), act: 1, oid: ops.length, sid: loops.length, layers: list.map((c, i) => ({ id: i + 1, name: c.name })),

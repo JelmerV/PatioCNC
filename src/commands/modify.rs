@@ -2,16 +2,15 @@
 //! rotate by an angle, and adding a drawn shape. Each makes one step; the ones that make new objects select them.
 
 use crate::selection::Selection;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 
-use super::reshape::put_back;
 use super::{did_nothing, plug_lost, run, run_selecting, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
-use crate::document::{Document, FrameOf};
+use crate::document::Document;
 use crate::i18n::{tr, tr_f};
 use crate::ids::{self, ObjectId};
-use crate::model::{LoopData, Operation, PartInstance, ProjectData, ShapeGroup};
-use crate::shapes::numbers;
+use crate::model::{LoopData, PartInstance, ProjectData};
+use crate::shapes::linked::with_results;
 use crate::{flute, parts, shapes, why};
 
 /// Duplicate: copies of the selected shapes and instances in the same place; the copies become the selection. None when a selected shape
@@ -51,8 +50,10 @@ pub fn duplicate(doc: &mut Document, sel: &Selection) -> Result<Outcome<Selectio
             for (orig, mut l) in new {
                 let to = ids::fresh(d);
                 l.id = to;
+                if let Some(from) = d.loops.iter().find(|l| l.id == orig) {
+                    shapes::tabs_to_copy(&mut d.ops, from, &l);
+                }
                 d.loops.push(l);
-                shapes::tabs_copy(&mut d.ops, orig, to);
                 copies.push((orig, to));
                 fresh.insert(to);
             }
@@ -86,6 +87,7 @@ pub fn offset(
         revision: doc.edit_ver(),
         points: None,
         lifts: None,
+        groups: None,
     };
     let lifted = parts::lift::needs(doc.data(), sel).then(|| parts::lift::lift(doc.data(), sel));
     let (edits, skips, kept_native) = match &lifted {
@@ -145,14 +147,8 @@ pub fn mirror(
         };
         // one centre for the loose shapes and the placed groups: the selection is mirrored as one piece
         let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-        let all = &numbers::with_results(d, sel);
-        let tabs0 = shapes::tab_positions(&d.loops, &d.ops, all);
-        let (loops, ops) = (&mut d.loops, &mut d.ops);
-        if shapes::mirror_selection_about(loops, ops, all, left_right, c, &tabs0) {
-            for l in d.loops.iter().filter(|l| all.contains(&l.id)) {
-                numbers::mirrored(&mut d.groups, l);
-            }
-        }
+        let all = &with_results(d, sel);
+        shapes::mirror_selection_about(&mut d.loops, &mut d.ops, all, left_right, c);
         parts::mirror_instances_about(d, sel, left_right, c);
     })
 }
@@ -219,11 +215,10 @@ pub fn rotate(
     })
 }
 
-/// Turns the shapes and placed groups in `sel`, and the results that go along ([`numbers::with_results`]).
+/// Turns the shapes and placed groups in `sel`, and the results that go along ([`with_results`]).
 fn rotate_all(d: &mut ProjectData, sel: &Selection, c: [f64; 2], deg: f64) {
-    let all = &numbers::with_results(d, sel);
-    let tabs0 = shapes::tab_positions(&d.loops, &d.ops, all);
-    shapes::rotate_selection(&mut d.loops, &mut d.ops, all, c, deg, &tabs0);
+    let all = &with_results(d, sel);
+    shapes::rotate_selection(&mut d.loops, all, c, deg);
     parts::rotate_instances(d, sel, c, deg);
 }
 
@@ -247,31 +242,23 @@ pub fn add_shape(doc: &mut Document, mut l: LoopData) -> Result<Outcome<ObjectId
 #[derive(Debug, Clone, Default)]
 pub struct TurnStart {
     shapes: Vec<LoopData>,
-    /// The linked fillets of picked corners of `shapes`: their numbers are those of the points `shapes` had.
-    fillets: Vec<ShapeGroup>,
     instances: Vec<PartInstance>,
-    /// `shapes::tab_positions` of the selected shapes.
-    tabs: Vec<(usize, usize, [f64; 2])>,
 }
 
 impl TurnStart {
     pub fn of(d: &ProjectData, sel: &Selection) -> Self {
-        let all = &numbers::with_results(d, sel);
+        let all = &with_results(d, sel);
         let shapes = d.loops.iter().filter(|l| all.contains(&l.id));
-        let fillets = (d.groups.iter()).filter(|g| numbers::reads(g, |id| all.contains(&id)));
         let instances = d.instances.iter().filter(|i| sel.contains(&i.id));
         Self {
             shapes: shapes.cloned().collect(),
-            fillets: fillets.cloned().collect(),
             instances: instances.cloned().collect(),
-            tabs: shapes::tab_positions(&d.loops, &d.ops, all),
         }
     }
 }
 
 /// The changes that turn the selection by `deg` degrees about `pivot` from how it was in `start`, loose shapes and placed groups as
-/// one piece, with the manual tabs of the shapes following them. Only the selected shapes and groups and the operations whose tabs
-/// move are replaced. Nothing turns when something in the selection stays where it is (`why::stays`).
+/// one piece. Nothing turns when something in the selection stays where it is (`why::stays`).
 fn rotate_changes(
     d: &ProjectData,
     sel: &Selection,
@@ -282,42 +269,19 @@ fn rotate_changes(
     if why::stays(d, sel).is_some() {
         return vec![];
     }
-    let tabs0 = &start.tabs;
-    let all: Selection = (sel.iter().copied())
-        .chain(start.shapes.iter().map(|l| l.id))
-        .collect();
     let orig: HashMap<ObjectId, &LoopData> = start.shapes.iter().map(|l| (l.id, l)).collect();
-    let cur: HashMap<ObjectId, &LoopData> = d
-        .loops
-        .iter()
+    let cur: Vec<&LoopData> = (d.loops.iter())
         .filter(|l| sel.contains(&l.id) || orig.contains_key(&l.id))
-        .map(|l| (l.id, l))
         .collect();
-    let mut loops: Vec<LoopData> = d
-        .loops
-        .iter()
-        .filter(|l| cur.contains_key(&l.id))
-        .map(|l| orig.get(&l.id).map_or_else(|| l.clone(), |o| (*o).clone()))
+    let mut loops: Vec<LoopData> = (cur.iter())
+        .map(|l| (*orig.get(&l.id).unwrap_or(l)).clone())
         .collect();
-    let touched: BTreeSet<usize> = tabs0.iter().map(|t| t.0).collect();
-    let mut ops: Vec<Operation> = d.ops.clone();
-    shapes::rotate_selection(&mut loops, &mut ops, &all, pivot, deg, tabs0);
-    let mut out: Vec<Change> = loops
-        .into_iter()
-        .filter(|l| cur.get(&l.id).copied() != Some(l))
-        .map(|l| Change::Shape(ListEdit::Replace { id: l.id, value: l }))
+    let all: Selection = loops.iter().map(|l| l.id).collect();
+    shapes::rotate_selection(&mut loops, &all, pivot, deg);
+    let mut out: Vec<Change> = (loops.into_iter().zip(cur))
+        .filter(|(l, now)| l != *now)
+        .map(|(l, _)| Change::Shape(ListEdit::Replace { id: l.id, value: l }))
         .collect();
-    out.extend(put_back(&start.fillets, d));
-    for i in touched {
-        if let (Some(a), Some(b)) = (ops.get(i), d.ops.get(i)) {
-            if a != b {
-                out.push(Change::Operation(Box::new(ListEdit::Replace {
-                    id: a.id,
-                    value: a.clone(),
-                })));
-            }
-        }
-    }
     let was: HashMap<ObjectId, &PartInstance> = start.instances.iter().map(|i| (i.id, i)).collect();
     out.extend(d.instances.iter().filter_map(|now| {
         let mut value = (*was.get(&now.id)?).clone();
@@ -374,7 +338,7 @@ pub fn resize_drag(
         .copied()
         .chain(orig_map.keys().copied())
         .collect();
-    let mut changes = super::update_shapes(doc.data(), &ids, |l| {
+    let changes = super::update_shapes(doc.data(), &ids, |l| {
         if let Some(o) = orig_map.get(&l.id) {
             *l = (*o).clone();
         }
@@ -382,12 +346,7 @@ pub fn resize_drag(
             shapes::fit_to_bbox(&mut [l], old, new);
         }
     });
-    // the corners picked on them have the numbers of then, too
-    doc.frame(FrameOf::Size(sel.clone()), |doc, began| {
-        let fillets = (began.groups.iter()).filter(|g| numbers::reads(g, |id| ids.contains(&id)));
-        changes.extend(put_back(&fillets.cloned().collect::<Vec<_>>(), doc.data()));
-        super::commit(doc, None, changes, true)
-    })
+    super::commit(doc, None, changes, true)
 }
 
 /// What one frame of the selection bar changes.

@@ -125,7 +125,7 @@ fn as_many_letters_keep_their_ids_and_text_along_a_shape_follows_the_shape() {
     );
     // the same words again, in the same font: as many shapes, so every one keeps its id
     let ids: Vec<u64> = letters(&d, gid).iter().map(|l| l.id.get()).collect();
-    let pts: Vec<Vec<i64>> = letters(&d, gid).iter().map(|l| l.pts.clone()).collect();
+    let pts: Vec<Vec<i64>> = letters(&d, gid).iter().map(|l| l.pts.to_vec()).collect();
     relay_group(&mut d, gid, regular, "design and CAM", None).unwrap();
     assert_eq!(
         letters(&d, gid)

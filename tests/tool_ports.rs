@@ -40,8 +40,7 @@ fn file() -> ProjectFile {
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![patiocnc_core::model::TabPt {
         s: ObjectId::from_wire(1),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     d.ops.push(patiocnc_core::model::Operation {
         id: OperationId::from_wire(1).expect("non-zero"),

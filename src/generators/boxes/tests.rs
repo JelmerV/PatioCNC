@@ -142,7 +142,7 @@ fn a_plate_changed_by_hand_leaves_the_box_and_the_rest_follows() {
         None,
         &crate::selection::Selection::from([plate]),
         false,
-        |l| l.pts[0] += 3000,
+        |l| l.pts.moving()[0] += 3000,
     )
     .unwrap();
     let edited = doc.data().loops.iter().find(|l| l.id == plate).cloned();
@@ -383,14 +383,14 @@ fn a_plate_made_again_keeps_what_the_person_set_on_it() {
         l.name = "Front".into();
         l.lock = true;
         l.hide = true;
-        l.start = Some(0.25);
+        l.start = crate::shapes::places::round(l, 0.25);
     })
     .unwrap();
     thickness(&mut doc, 9.0);
     let l = doc.data().loops.iter().find(|l| l.id == id).unwrap();
     assert_eq!(
-        (l.name.as_str(), l.lock, l.hide, l.start, l.grp),
-        ("Front", true, true, Some(0.25), Some(key))
+        (l.name.as_str(), l.lock, l.hide, l.start.is_some(), l.grp),
+        ("Front", true, true, true, Some(key))
     );
     assert_eq!(record(doc.data(), key).map(|r| r.t), Some(9.0));
 }

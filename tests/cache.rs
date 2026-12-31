@@ -523,7 +523,7 @@ fn apply_random_edit(r: &mut Rng, d: &mut ProjectData) {
         7 => {
             if !d.loops.is_empty() {
                 let li = r.i(0, d.loops.len() - 1);
-                d.loops[li].start = Some(r.f(0.05, 0.95));
+                d.loops[li].start = shapes::places::round(&d.loops[li], r.f(0.05, 0.95));
             }
         }
         8 => {

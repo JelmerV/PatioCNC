@@ -273,7 +273,7 @@ fn a_change_that_moves_no_point_is_not_overwritten() {
     move_node(&mut d, id, 0.002);
     assert_eq!(change_settings(&mut d, Set::Fitted), None);
     let (mut d, id) = made(Set::Fitted);
-    crate::commands::drawing::edit_points(&mut d, id, false, |l| l.pts[2] += 2).unwrap();
+    crate::commands::drawing::edit_points(&mut d, id, false, |l| l.pts.moving()[2] += 2).unwrap();
     assert_eq!(change_settings(&mut d, Set::Fitted), None);
 }
 

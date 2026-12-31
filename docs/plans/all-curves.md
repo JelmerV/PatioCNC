@@ -60,7 +60,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 ### 2. File format
 
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
-- There is one project format, now 6 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` once for both keys, and the samples and fixtures were saved again.
+- There is one project format, now 7 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` to 6 for both keys and AC2b to 7 for the node ids and places (contract 7); the samples and fixtures were saved again each time.
 - Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently (compared within 1e-6 mm, because sin and cos differ between computers); `n` of the wrong length is refused; unknown letters are refused.
 
 ### 3. Curve intersection (`src/curve/intersect.rs`, new)
@@ -99,18 +99,18 @@ As built in AC1b (`shapes::keep`, `commands::reshape`). [Contract 7](#7-node-ids
 5. **Two tabs of one operation at one place of one shape are one tab.**
 6. **The tab's operation cuts the shape the tab goes to**, linked or by layer. Only a linked shape can hold a tab, so a joined path that is cut by its layer is linked to the operation when it takes one over. What is cut stays the same.
 7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again.
-8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation (for a shape in a group: in the group, which can then gain a tab). It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
+8. **Removing a duplicate gives its tabs and its start to the shape that stays**, at the same point. A shape that stays with a start of its own keeps that one. When Clean up may not change the shape that stays (it is locked, on a locked or hidden layer, or not selected), it only takes the tabs of the operations it is linked to, because those are kept in the operation. What is left goes, with a message; a shape that the user deletes takes its tabs and start along without one.
 
 In a drag every frame counts from the shape as it was when the drag began. A gesture can hold several edits (values typed in one field after another with Tab): each counts from where it began itself, after the ones before it (`Document::frame`).
 
 ### 7. Node ids and places
 
-Design for AC2b, asked for by the maintainer on 26 December 2026; not built yet. Today a tab is stored relative to the shape's box, a start as a part of the way round and a picked corner as a point number. Every edit has to work them out again, and the reviews of #366 kept finding one more edit that did it wrong.
+Design for AC2b, asked for by the maintainer on 26 December 2026. The first PR (#397) built the ids, the places and rules 1 to 3; rules 4 to 6 are the second PR. Before it a tab was stored relative to the shape's box, a start as a part of the way round and a picked corner as a point number. Every edit had to work them out again, and reviews kept finding one more that did it wrong.
 
 **Ids**
 
 - Every node has a permanent number, unique in its shape: the nodes of a contour, and every point of a shape that is still a polyline. An edge is named by the node it leaves from. A polyline is not converted for this.
-- A new shape has 1, 2, 3… in order. Only another order is saved, as runs (`ids`), so an imported or PutiaCNC outline needs nothing in the file. A new node gets a number above all in use.
+- A new shape has 1, 2, 3… in order. Only another order is saved, as runs (`ids`), so an imported or PutiaCNC outline needs nothing in the file. A new node gets a number above all in use (the lowest free one when a file has a node with the highest number there can be).
 - Move, turn, mirror, reverse, node edits, conversion, grouping, linked and other copies, undo and save keep the numbers. So does a resize, unless it makes other nodes: arcs that become cubics, an ellipse with more or fewer of them, a rectangle that gets or loses its round corners or a side. Those edges are replaced (stretches, below). When two shapes join, the second one's nodes get new numbers.
 - Points and ids are one type that reads as the plain points. They only change through functions that say what became of the edges; writing points directly does not compile. A file with a wrong count or a double number is refused.
 
@@ -118,11 +118,11 @@ Design for AC2b, asked for by the maintainer on 26 December 2026; not built yet.
 
 - A tab and a chosen start are `{shape, node, at}`: the edge that leaves `node`, and how far along its length, 0 to 1. A linked and a live fillet hold node ids, and so does the selection in Edit points. A live fillet and a fitted set keep the ids of the outline they are made from. The result of a Linked Fillet has the numbers of its source's nodes, so what is on it can stay when it is made again; a tab no longer stops that (`can_replace`). A toolpath's cache key holds the point a place is at, not the ids.
 - An edit that keeps an edge rewrites nothing. Reversing a shape, which a mirror and a mirrored group do to a closed one, names each edge by its other end and turns `at` round, in one function.
-- An edit that replaces edges returns stretches: this stretch of old edges is now that stretch of new edges, by share of length; or it was cut away; or it is gone while the shape lives on. Split, join, Simplify, Convert to curve and to polyline, deleting a node (two edges become one), Fillet and Chamfer (the parts cut off at a corner become the two halves of the new corner) are all this one form.
+- An edit that replaces edges returns stretches: this stretch of old edges is now that stretch of new edges, by share of length; or it was cut away; or it is gone while the shape lives on. Split, join, Simplify, Convert to curve and to polyline, deleting a node (two edges become one), Fillet and Chamfer (the parts cut off at a corner become the two halves of the new corner) are all this one form. The edits do not return them one by one: the numbers of the nodes say which stretch is in the place of which, so one function works them out for every outline a step replaces (`shapes::places`), and the document applies them (`document::places`). Only an edit that makes several shapes of one, or one of several, says what became of what.
 
 **What is kept** (these rules replace rules 3 and 4 of contract 6)
 
-1. An edge that is gone while its shape lives on: its places move along the old outline to the nearest edge that survived, to the end of it that is reached first; at equal distances, forwards. No edge survived: the same share of the way round. One message says how many tabs moved and on which shape, and whether two became one or the start moved.
+1. An edge that is gone while its shape lives on: its places move along the old outline to the nearest edge that survived, to the end of it that is reached first; at equal distances, forwards. No edge survived: the same share of the way round. One message says how many tabs moved and on which shape, and whether two became one or the start moved; also where an outline lies on itself and two parts would do.
 2. A stretch that was cut away (Trim, Combine, Delete segment) or a shape that is gone: its tabs go, and the start is automatic again, with a message. So does the start of an outline that is opened.
 3. A corner of a linked fillet that no longer exists goes. The fillet goes on with its other corners, and is unlinked when none is left, with a message.
 4. A box plate or finger joint, made or made again: with as many points on each side, the ids stay in the order the tool makes them in (the match of `joints::frame`: a mirrored set can be listed from another corner). Otherwise the same side and the same share of that side, on the outline as it is there now. A fitted joint has no sides: its points keep the numbers of the design, and one that is cut away falls under rule 1.

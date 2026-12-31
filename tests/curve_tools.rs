@@ -660,7 +660,6 @@ fn linked_features_leave_curves_as_they_are() {
         source,
         radius_mm: 2.0,
         corners: None,
-        point_count: None,
     };
     let refused = commands::linked::put(&mut d, None, fillet(ids[0]), None).expect("runs");
     assert!(refused.value.is_err() && !refused.changed.drawing);

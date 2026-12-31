@@ -9,7 +9,7 @@ use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
 use crate::i18n::tr;
 use crate::ids::LayerId;
-use crate::model::{LoopData, ProjectData, TextSpec};
+use crate::model::{LoopData, Place, ProjectData, TextSpec};
 use crate::parts::lift;
 use crate::{parts, shapes};
 
@@ -331,15 +331,15 @@ pub fn text_to_outlines(doc: &mut Document, gid: i64) -> Result<Outcome<()>, Edi
     })
 }
 
-/// One frame of dragging the start of top-level shape `id` to fraction `f` of its outline.
+/// One frame of dragging the start of top-level shape `id` to the place `at` of its outline; none has the generator choose it.
 pub fn drag_start(
     doc: &mut Document,
     id: ObjectId,
-    f: Option<f64>,
+    at: Option<Place>,
     continuous: bool,
 ) -> Result<Outcome<()>, EditError> {
     edit_shapes(doc, None, &Selection::from([id]), continuous, |l| {
-        l.start = f
+        l.start = at
     })
 }
 
@@ -352,11 +352,11 @@ pub fn drag_feature_start(
 ) -> Result<Outcome<bool>, EditError> {
     let d = doc.data();
     let changes = parts::feature_start_at(d, shape, inst, w)
-        .and_then(|(part, f)| d.parts.iter().find(|p| p.id == part).map(|p| (p, f)))
-        .map(|(p, f)| {
+        .and_then(|(part, at)| d.parts.iter().find(|p| p.id == part).map(|p| (p, at)))
+        .map(|(p, at)| {
             let mut value = p.clone();
             for l in value.loops.iter_mut().filter(|l| l.id == shape) {
-                l.start = Some(f);
+                l.start = Some(at);
             }
             Change::Part(ListEdit::Replace {
                 id: value.id,

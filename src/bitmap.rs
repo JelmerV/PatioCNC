@@ -5,7 +5,7 @@
 //! pixel; [`fit`] then keeps the corners sharp and fits curves (or straight lines) within a tolerance between them.
 //! `visioncortex` finds the strokes for centre lines.
 use crate::i18n::{tr, tr_f};
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::svg::Imported;
 use visioncortex::BinaryImage;
 
@@ -626,7 +626,7 @@ fn to_loop(px: Vec<[f64; 2]>, k: f64, hmm: f64, closed: bool) -> Option<LoopData
         grp: None,
         lay: None,
         fj: None,
-        pts: pts.iter().flat_map(|p| [p[0], p[1]]).collect(),
+        pts: Points::new(pts.iter().flat_map(|p| [p[0], p[1]]).collect()),
         ..Default::default()
     })
 }

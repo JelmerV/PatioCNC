@@ -127,13 +127,13 @@ impl App {
     /// The segments at the selected nodes of the edited curve become `kind`; the selected nodes stay selected. An arc that
     /// became cubics is said in the message bar, with how far they may lie from it (the deliberate conversion is visible).
     pub fn curve_segments_to(&mut self, kind: SegType) {
-        let Some((id, _)) = self.edited_curve() else {
+        let was = self.edited_curve();
+        let Some((id, _)) = was else {
             return;
         };
-        let sel = self.canvas.node_sel.clone();
-        let r = curves::set_seg_kinds(&mut self.doc, id, &sel, kind);
+        let r = curves::set_seg_kinds(&mut self.doc, id, &self.canvas.node_sel, kind);
         if let Some(k) = self.curve_command(r) {
-            self.canvas.node_sel = sel.iter().filter_map(|&n| k.remap.node(n)).collect();
+            self.follow_nodes(was);
             if k.arc_err.is_some() {
                 let tol = curves::arc_to_cubic_tolerance(self.doc.data());
                 self.say(
@@ -163,40 +163,30 @@ impl App {
         fmt_fine_len(self.ui.disp_in, mm)
     }
 
-    /// The selected nodes of the curve being edited stay on the points they were on after a step that is no edit of its nodes. `was` is
-    /// the curve before it, and `place` where a place of it is now.
-    pub(crate) fn follow_nodes(
-        &mut self,
-        was: Option<(ObjectId, Rc<Contour>)>,
-        place: impl Fn([f64; 2]) -> [f64; 2],
-    ) {
+    /// The selected nodes of the curve being edited stay selected after a change of it, by their permanent numbers: one that is gone is
+    /// not selected any more. `was` is the curve before it.
+    pub(crate) fn follow_nodes(&mut self, was: Option<(ObjectId, Rc<Contour>)>) {
         let (Some((id, was)), Some((now_id, now))) = (was, self.edited_curve()) else {
             return;
         };
         if id == now_id && was != now {
-            let sel = &self.canvas.node_sel;
-            self.canvas.node_sel = patiocnc_core::shapes::nodes_after(&was, &now, sel, &place);
+            let place = |k: &usize| now.numbers().find(was.numbers().at(*k), now.node_count());
+            let there = self
+                .canvas
+                .node_sel
+                .iter()
+                .filter(|&&k| k < was.node_count());
+            self.canvas.node_sel = there.filter_map(place).collect();
         }
     }
 
-    /// Reverses the curves in the selection; the selected nodes of the edited curve stay on the same points (only when that
-    /// curve is in the selection: otherwise it is not reversed and its nodes keep their numbers).
+    /// Reverses the curves in the selection; the selected nodes of the edited curve stay on the same points.
     pub fn reverse_selected_curves(&mut self) {
         let sel = self.doc.selection().clone();
-        let remap = self
-            .edited_curve()
-            .filter(|(id, _)| sel.contains(id) && curves::contour_of(&self.doc, *id).is_some())
-            .map(|(_, c)| c.reversed().1);
+        let was = self.edited_curve();
         let r = curves::reverse_curves(&mut self.doc, &sel);
         if self.curve_command(r).is_some() {
-            if let Some(m) = remap {
-                self.canvas.node_sel = self
-                    .canvas
-                    .node_sel
-                    .iter()
-                    .filter_map(|&k| m.node(k))
-                    .collect();
-            }
+            self.follow_nodes(was);
         }
     }
 

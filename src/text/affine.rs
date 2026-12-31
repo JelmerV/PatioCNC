@@ -71,18 +71,13 @@ impl Affine {
 pub fn apply_affine(ls: &mut [LoopData], a: &Affine) {
     let flip = a.det() < 0.0;
     for l in ls.iter_mut() {
-        let mut v: Vec<[i64; 2]> = l
-            .pts
-            .chunks_exact(2)
-            .map(|c| {
-                let q = a.apply([c[0] as f64 / S, c[1] as f64 / S]);
-                [(q[0] * S).round() as i64, (q[1] * S).round() as i64]
-            })
-            .collect();
-        if flip && l.closed() && v.len() > 2 {
-            v.reverse();
+        for c in l.pts.moving().as_chunks_mut::<2>().0 {
+            let q = a.apply([c[0] as f64 / S, c[1] as f64 / S]);
+            *c = q.map(|v| (v * S).round() as i64);
         }
-        l.pts = v.into_iter().flatten().collect();
+        if flip && l.closed() && l.pts.count() > 2 {
+            l.pts.reverse();
+        }
         l.rc = None;
         l.el = None;
         l.cr = None;

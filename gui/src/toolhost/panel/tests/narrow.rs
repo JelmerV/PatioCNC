@@ -47,7 +47,7 @@ fn a_tool_that_is_put_away_goes_on_and_comes_back() {
 fn ghost(rig: &Rig) -> (Vec<Vec<i64>>, usize) {
     let g = &rig.app.canvas.ghost;
     (
-        g.loops.iter().map(|l| l.pts.clone()).collect(),
+        g.loops.iter().map(|l| l.pts.to_vec()).collect(),
         g.hide.len(),
     )
 }

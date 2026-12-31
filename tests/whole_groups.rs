@@ -40,8 +40,7 @@ fn loose() -> (ProjectData, Vec<ObjectId>) {
     let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
     p.tab_pts = Some(vec![TabPt {
         s: ids[1],
-        u: 0.25,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.25),
     }]);
     d.ops = vec![Operation {
         id: op,

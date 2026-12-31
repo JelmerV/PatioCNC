@@ -472,6 +472,7 @@ mod paused_tests {
             a.edit(None, |d| {
                 d.loops[0]
                     .pts
+                    .moving()
                     .iter_mut()
                     .step_by(2)
                     .for_each(|x| *x += 300_000 + k)

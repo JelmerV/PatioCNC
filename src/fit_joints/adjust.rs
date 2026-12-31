@@ -26,7 +26,7 @@ use super::parts::Part;
 use super::segments::{order, SegmentId};
 use super::{Detection, Settings};
 use crate::i18n::tr;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::shapes::{bbox, rounded_rect, S};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -554,16 +554,15 @@ fn write(
         let Some(o) = order(l) else {
             continue;
         };
-        let raw: Vec<i64> = o
-            .of_raw
-            .iter()
-            .filter_map(|&j| pts.get(j).copied().flatten())
-            .flatten()
-            .collect();
-        if raw == l.pts {
+        let stay = (o.of_raw.iter().enumerate())
+            .filter_map(|(k, &j)| Some((k, pts.get(j).copied().flatten()?)));
+        let (nodes, raw): (Vec<usize>, Vec<[i64; 2]>) = stay.unzip();
+        let raw = raw.into_flattened();
+        if l.pts == raw {
             continue;
         }
-        l.pts = raw;
+        l.pts
+            .edited(raw, nodes.into_iter().enumerate().map(|(new, k)| (k, new)));
         l.cr = None;
         l.el = None;
         l.fj = None;
@@ -582,7 +581,7 @@ fn write(
 fn still_rect(pts: &[i64], r: f64) -> bool {
     let l = LoopData {
         c: 1,
-        pts: pts.to_vec(),
+        pts: Points::new(pts.to_vec()),
         ..LoopData::default()
     };
     let Some(b) = bbox(&l) else {

@@ -61,17 +61,19 @@ fn sequence(d: &ProjectData) -> Vec<Cut> {
     (e.loops.iter())
         .map(|l| {
             let mut shape = l.clone();
+            shape.renumber(crate::curve::Numbers::default());
             (shape.id, shape.grp) = (ObjectId::NONE, None);
             (shape.start, shape.lock) = (None, false);
             // a plug operation works on the area inside, wherever the outline starts
             if l.closed() && !l.ops.is_empty() && l.ops.iter().all(|o| plugs.contains(o)) {
                 let n = l.pts.len() / 2;
                 let first = (0..n).min_by_key(|&k| (l.pts[2 * k], l.pts[2 * k + 1], k));
-                shape.pts.rotate_left(2 * first.unwrap_or(0));
+                shape.pts.start_at(first.unwrap_or(0));
+                shape.pts.renumber(crate::curve::Numbers::default());
             }
             Cut {
                 shape,
-                start: l.start.and_then(|f| shapes::point_at_fraction(l, f)),
+                start: shapes::places::start_point(l),
                 tabs: tabs.remove(&l.id).unwrap_or_default(),
                 flipped: flips.remove(&l.id).unwrap_or_default(),
             }
@@ -130,7 +132,7 @@ fn matched(x: &[Cut], y: &[Cut], area: &HashSet<OperationId>) -> Option<Same> {
     }
     let sorted = |all: &[Cut]| {
         let mut by: Vec<usize> = (0..all.len()).collect();
-        by.sort_by_key(|&k| (&all[k].shape.pts, &all[k].shape.ops));
+        by.sort_by_key(|&k| (&*all[k].shape.pts, &all[k].shape.ops));
         by
     };
     let (mine, theirs) = (sorted(x), sorted(y));

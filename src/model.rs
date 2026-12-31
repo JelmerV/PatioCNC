@@ -8,12 +8,14 @@ use std::collections::BTreeMap;
 pub mod generated;
 mod limits;
 pub mod native;
+pub(crate) mod points;
 pub use generated::{
     BoxRecord, DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth,
     FittedShape, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
     SavedValue, FIT_VERSION,
 };
 pub use limits::{Held, Limits, Strain};
+pub use points::Points;
 
 fn d_true() -> bool {
     true
@@ -452,17 +454,15 @@ pub struct PartDef {
     pub whole: bool,
 }
 
-/// A manual holding tab on a shape of a `PartDef`: a local position, so it turns and mirrors with every instance exactly (a bounding
-/// box `(u, v)` would change shape under a rotation).
+/// A manually placed tab on a shape of a Part: every placement of the Part has it.
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct PartTabPt {
     /// The operation the tab belongs to.
     pub op: OperationId,
     /// The shape, by id.
     pub s: ObjectId,
-    /// Local position in mm, projected onto the transformed outline when expanded.
-    pub x: f64,
-    pub y: f64,
+    #[serde(flatten)]
+    pub place: Place,
 }
 
 /// One placed copy of a `PartDef` on the stock.
@@ -1362,16 +1362,24 @@ impl PlugPiece {
     }
 }
 
-/// A manually placed holding tab, anchored to a shape: `s` is the shape's id (`LoopData::id`; 0 = not given yet),
-/// `u`/`v` the tab's position inside that shape's bounding box (0..1, y up from the bottom).
-/// The tab sits on the point of the outline nearest to that position, so moving or resizing the shape
-/// moves the tab with it.
+/// A place on the outline of a shape: a share `at` (0 to 1, by length) along the edge that leaves the node with the permanent number
+/// `node`. The shape has that edge; `shapes::places` finds the point and says what an edit makes of the place.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
+pub struct Place {
+    /// 0, which no node has, in a file that says it otherwise.
+    #[serde(default, rename = "n")]
+    pub node: u32,
+    #[serde(default)]
+    pub at: f64,
+}
+
+/// A manually placed holding tab: a place on the shape with the id `s` (`LoopData::id`; 0 = not given yet).
 #[derive(Debug, Clone, Copy, PartialEq, Deserialize, Serialize)]
 pub struct TabPt {
     #[serde(default, skip_serializing_if = "ObjectId::is_none")]
     pub s: ObjectId,
-    pub u: f64,
-    pub v: f64,
+    #[serde(flatten)]
+    pub place: Place,
 }
 
 /// The fingers cut into a rectangle (`joints::make_fingers`): shapes made by one cut share an `id`.
@@ -1392,14 +1400,15 @@ pub struct FingerSpec {
     pub undercut: Option<f64>,
 }
 
-/// Original coordinates and point selection of the last editable fillet on a polygon.
+/// Original points and picked corners of the last editable fillet on a polygon.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(try_from = "native::FilletWire", into = "native::FilletWire")]
 pub struct Fillet {
-    pub source: Vec<i64>,
+    pub source: Points,
     pub radius: f64,
-    pub corners: Option<Vec<usize>>,
+    /// The nodes that were rounded, by number; none = every corner.
+    pub corners: Option<Vec<u32>>,
     /// Whether `source` holds the derived points of a curve shape, whose fillet is as fine as its other edits.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub curve: bool,
 }
 
@@ -1434,13 +1443,12 @@ pub struct LoopData {
     pub hide: bool,
     /// Locked by the object list: it cannot be moved or changed.
     pub lock: bool,
-    /// Where a profile of this closed shape starts cutting, as a fraction of the way round its outline from its first point (0 to 1);
-    /// none = where the generator chooses. A fraction, not a position, so it stays on the shape when the shape is moved, sized or turned.
-    pub start: Option<f64>,
+    /// Where a profile of this closed shape starts cutting; none = where the generator chooses.
+    pub start: Option<Place>,
     /// The live grid array (`ProjectData::arrays`, by id) this shape is an original of: its copies are cut and drawn with it.
     pub arr: Option<i64>,
     /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm. For a native shape, derived from its contour ([`native`]).
-    pub pts: Vec<i64>,
+    pub pts: Points,
     /// Native geometry (CV2a): authoritative while current. Read it through [`LoopData::native`] and change it only with
     /// [`LoopData::set_native`] or [`LoopData::drop_native`]: the field is public only so that struct literals elsewhere can
     /// end in `..Default::default()`. A value set here directly is checked by nothing; once it is not what the shape says, it

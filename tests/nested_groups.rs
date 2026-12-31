@@ -244,8 +244,7 @@ fn tabs_and_layer_operations_work_at_every_level() {
     d.parts[2].tabs.push(PartTabPt {
         op: op(1),
         s: id(31),
-        x: 6.0,
-        y: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.0),
     });
     let e = expand::cutting(&d);
     let tabs = e.ops[0].p.tab_pts.clone().unwrap();
@@ -264,8 +263,13 @@ fn tabs_and_layer_operations_work_at_every_level() {
         id(2),
         placed[1].at
     ));
-    let t = more.parts[2].tabs[1];
-    assert!((t.x - 6.0).hypot(t.y) < 0.002, "{t:?}");
+    let on = |k: usize| {
+        let p = &more.parts[2];
+        let l = p.loops.iter().find(|l| l.id == p.tabs[k].s).unwrap();
+        shapes::places::point_at(l, &p.tabs[k].place).unwrap().0
+    };
+    let (t, was) = (on(1), on(0));
+    assert!((t[0] - was[0]).hypot(t[1] - was[1]) < 0.002, "{t:?}");
     // an operation of a layer cuts a nested shape on it, once per place
     let mut by_layer = data();
     let lay = by_layer.add_layer("Deep");

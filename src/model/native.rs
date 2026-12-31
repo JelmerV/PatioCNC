@@ -18,9 +18,10 @@
 //!
 //! **Primitive record** (curves everywhere AC2a, decision AD3): a shape may keep what it was drawn as ([`record`]). It is no
 //! geometry either: the contour it builds is.
+use super::points::{runs_back, same_places};
 use super::LoopData;
 use crate::curve::primitive::Primitive;
-use crate::curve::{Affine, Contour, LowerError, LowerLimits, Seg};
+use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Seg};
 use crate::i18n;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -29,7 +30,7 @@ mod record;
 mod wire;
 
 pub use wire::wire;
-pub(super) use wire::LoopWire;
+pub(super) use wire::{FilletWire, LoopWire};
 
 /// The tolerance (mm, Hausdorff) a native shape's points are derived at, approved with the CV2a schema: a stage's share of the
 /// default 0.02 mm job accuracy. CV0's table charges lowering to the motion stage, and CAM reads a native shape at the job's
@@ -93,6 +94,8 @@ pub enum NativeError {
     Closure,
     /// `n` has a letter that is no node type, or not one letter per node.
     NodeTypes,
+    /// `ids` are not one number per node, each once.
+    NodeNumbers,
     /// `pr` without native geometry, or with values no primitive can have.
     BadRecord,
     /// `pr` is not what the contour beside it was made from.
@@ -123,6 +126,9 @@ impl std::fmt::Display for NativeError {
             }
             NativeError::NodeTypes => {
                 i18n::tr("A curved shape's node types do not match its nodes").into()
+            }
+            NativeError::NodeNumbers => {
+                i18n::tr("The numbers of a shape's nodes do not match its nodes").into()
             }
             NativeError::BadRecord => {
                 i18n::tr("The values a shape was drawn with are not valid").into()
@@ -242,6 +248,13 @@ fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
     Ok((pts, cost))
 }
 
+/// The nodes of `c` as points of its shape.
+fn contour_nodes(c: &Contour) -> Vec<[i64; 2]> {
+    (0..c.node_count())
+        .map(|k| c.seg_from(k).map(crate::shapes::to_i))
+        .collect()
+}
+
 /// The affine map `x' = a x + c y + e`, `y' = b x + d y + f` (mm), for [`LoopData::transform_native`].
 pub fn affine(a: f64, b: f64, c: f64, d: f64, e: f64, f: f64) -> Affine {
     Affine { a, b, c, d, e, f }
@@ -326,7 +339,7 @@ impl LoopData {
             cost,
             pr: None,
         });
-        self.pts = pts;
+        self.pts = crate::model::Points::new(pts);
         Ok(())
     }
 
@@ -342,17 +355,9 @@ impl LoopData {
             return false;
         };
         if let Some(p) = n.pr.and_then(|p| p.transformed(m, keep_direction)) {
-            // a turned circle that is stretched starts at another node, and the chosen start is counted from the first
-            let start = (self.start).and_then(|f| crate::shapes::point_at_fraction(self, f));
-            let first = m.apply(n.contour.start);
+            let was = n.contour.clone();
             if self.set_primitive(p).is_ok() {
-                let moved = self.native().is_some_and(|n| {
-                    let s = n.contour.start;
-                    (s[0] - first[0]).hypot(s[1] - first[1]) > 1e-3
-                });
-                if let Some(s) = start.filter(|_| moved) {
-                    self.start = crate::shapes::fraction_at(self, m.apply(s)).map(|(f, _)| f);
-                }
+                self.number_axes_anew(&was, m);
                 return true;
             }
         }
@@ -373,6 +378,25 @@ impl LoopData {
             (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
         };
         self.set_native(c, ce).is_ok()
+    }
+
+    /// A turned circle that is stretched gets the axes of its ellipse, and so other nodes than `was` had where `m` puts them.
+    fn number_axes_anew(&mut self, was: &Contour, m: &Affine) {
+        let Some(n) = self.cv.as_mut().filter(|n| {
+            (n.pr).is_some_and(|p| matches!(p.form(), crate::curve::primitive::Form::Ellipse))
+        }) else {
+            return;
+        };
+        let (old, new) = (was.node_count(), n.contour.node_count());
+        let stays = |k: usize| {
+            let to = n.contour.numbers().find(was.numbers().at(k), new)?;
+            let (p, q) = (m.apply(was.node(k)?), n.contour.node(to)?);
+            Some((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01)
+        };
+        if !(0..old).all(|k| stays(k) == Some(true)) {
+            let numbers = was.numbers().replaced(old, new);
+            n.contour.renumber(numbers);
+        }
     }
 
     /// Turn the way a native shape runs round, from the same first node; a primitive stays one. Nothing happens to another shape.
@@ -397,9 +421,79 @@ impl LoopData {
         }
     }
 
-    /// Drop native geometry, keeping the current points as a legacy shape: the deliberate conversion to a polyline.
+    /// Drop native geometry, keeping the current points as a legacy shape: the deliberate conversion to a polyline. The points at the
+    /// nodes keep the numbers of those.
     pub fn drop_native(&mut self) {
-        self.cv = None;
+        let Some(n) = self.cv.take() else {
+            return;
+        };
+        let c = &n.contour;
+        let nodes = same_places(&contour_nodes(c), self.pts.as_chunks::<2>().0, false);
+        let numbers = (c.numbers()).carried(c.node_count(), self.pts.count(), nodes);
+        self.pts.renumber(numbers);
+    }
+
+    /// The permanent numbers of the nodes: those of the contour of a curve shape, of the points of a polyline.
+    pub fn numbers(&self) -> &Numbers {
+        match self.native() {
+            Some(n) => n.contour.numbers(),
+            None => self.pts.numbers(),
+        }
+    }
+
+    /// The nodes in 1/1000 mm, in the order of [`LoopData::numbers`].
+    pub(crate) fn nodes(&self) -> Vec<[i64; 2]> {
+        match self.native() {
+            Some(n) => contour_nodes(&n.contour),
+            None => self.pts.as_chunks::<2>().0.to_vec(),
+        }
+    }
+
+    /// Give the nodes that lie where `was` has one the numbers of those, and new ones to the others: for a shape that was made
+    /// again from its outline instead of edited node by node.
+    pub(crate) fn number_as(&mut self, was: &LoopData) {
+        let (old, new) = (was.nodes(), self.nodes());
+        let around = |l: &LoopData| crate::shapes::twice_area(l) > 0.0;
+        let closed = self.closed() && was.closed();
+        let turned = closed && around(self) != around(was);
+        let nodes = same_places(&old, &new, turned);
+        // (the area of an outline that crosses itself does not say it)
+        let there: Vec<usize> = nodes.iter().map(|x| x.1).collect();
+        let turned = runs_back(&there, new.len()).unwrap_or_else(|| match closed {
+            true => turned,
+            false => there.first() > there.last(),
+        });
+        let mut numbers = was.numbers().carried(old.len(), new.len(), nodes);
+        if turned {
+            numbers = numbers.turned();
+        }
+        self.renumber(numbers);
+    }
+
+    /// Give the nodes the numbers they had in `was`, for a generator that builds the outline again: with as many nodes and the same
+    /// corners in and out it has them in the same order, and else those at the same place have theirs.
+    pub(crate) fn number_again(&mut self, was: &LoopData) {
+        let turns = |l: &LoopData| {
+            let p = l.nodes();
+            let n = p.len();
+            let side = |i: usize| {
+                let [a, b, c] = [p[i], p[(i + 1) % n], p[(i + 2) % n]].map(|q| q.map(i128::from));
+                ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])).signum()
+            };
+            (l.closed(), (0..n).map(side).collect::<Vec<_>>())
+        };
+        match turns(self) == turns(was) {
+            true => self.renumber(was.numbers().clone()),
+            false => self.number_as(was),
+        }
+    }
+
+    /// Put `numbers`, one per node, on the nodes.
+    pub(crate) fn renumber(&mut self, numbers: Numbers) {
+        match self.cv.as_mut() {
+            Some(n) => n.contour.renumber(numbers),
+            None => self.pts.renumber(numbers),
+        }
     }
 }
 

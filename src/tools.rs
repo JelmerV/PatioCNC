@@ -109,7 +109,7 @@ pub enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Points<'a> {
     pub shape: ObjectId,
-    /// Its nodes as Edit points shows them, a polyline's as the curve it can become (`LoopData::points_at_nodes`).
+    /// Its nodes, in the order Edit points shows them (`LoopData::numbers_of_nodes`).
     pub picked: &'a BTreeSet<usize>,
 }
 
@@ -123,6 +123,8 @@ pub struct ToolContext<'a> {
     pub points: Option<Points<'a>>,
     /// The document's last lift of the shapes of groups, if there is a document.
     pub lifts: Option<&'a lift::Memo>,
+    /// The groups the shapes of `data` were taken out of, inside [`ToolContext::within`].
+    pub groups: Option<&'a Lifted>,
 }
 
 impl<'a> ToolContext<'a> {
@@ -133,6 +135,7 @@ impl<'a> ToolContext<'a> {
             revision: doc.edit_ver(),
             points: None,
             lifts: Some(doc.lifts()),
+            groups: None,
         }
     }
 
@@ -170,6 +173,7 @@ impl<'a> ToolContext<'a> {
         ToolContext {
             data: &l.data,
             selection: &l.selection,
+            groups: Some(l),
             ..*self
         }
     }
@@ -243,7 +247,7 @@ impl<'a> ToolContext<'a> {
             if held.contains(&p.id) || p.loops.iter().any(|l| self.selection.contains(&l.id)) {
                 p.children.iter().for_each(|i| place(i, h));
                 for l in &p.loops {
-                    (l.id, &l.pts, l.c).hash(h);
+                    (l.id, &*l.pts, l.c).hash(h);
                 }
             }
         }
@@ -396,9 +400,9 @@ pub enum PlanEdit {
 /// What became of a shape a plan takes away: where its manual tabs and chosen start go (`shapes::keep`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Removed {
-    /// It was joined into this shape: the tabs go there.
+    /// It was joined into this shape, or was the same outline: the tabs go there, and the start if that has none.
     Into(ObjectId),
-    /// It was the same outline as this shape, which stays as it is: the tabs go there if it is linked to their operation.
+    /// It was the same outline as this shape, which may not be changed: the tabs go there if it is linked to their operation.
     CopyOf(ObjectId),
     /// New shapes were made of it, which do not take them over: they are lost.
     Remade,
@@ -516,6 +520,17 @@ impl ToolPlan {
         let mut after = d.clone();
         let sel = self.apply_to(&mut after);
         (after, sel)
+    }
+
+    /// The shapes the plan takes away for another one, each with that one.
+    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, ObjectId)> + '_ {
+        self.edits.iter().filter_map(|e| match e {
+            PlanEdit::Remove {
+                id,
+                to: Removed::Into(to) | Removed::CopyOf(to),
+            } => Some((*id, *to)),
+            _ => None,
+        })
     }
 
     /// Writes the plan into `d` (a working copy) and returns the new selection ([`AfterSelect`]). Shared by

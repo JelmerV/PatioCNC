@@ -15,7 +15,7 @@ fn squares_doc(groups: &[(i64, &str)]) -> Document {
 
 fn side(doc: &Document, gid: i64) -> Vec<i64> {
     let l = doc.data().loops.iter().find(|l| l.grp == Some(gid));
-    l.map(|l| l.pts.clone()).unwrap_or_default()
+    l.map(|l| l.pts.to_vec()).unwrap_or_default()
 }
 
 #[test]
@@ -65,8 +65,7 @@ fn a_picked_corner_of_a_generated_shape_is_the_same_one_after_regeneration() {
     let f = Feature::Fillet {
         source,
         radius_mm: 2.0,
-        corners: Some([2].into()),
-        point_count: Some(4),
+        corners: Some([3].into()),
     };
     crate::commands::run(&mut doc, None, |d| put(d, None, f.clone(), None).map(drop))
         .expect("a step")
@@ -189,7 +188,7 @@ fn a_staged_plan_commits_once_and_only_at_its_revision() {
     assert_eq!(o.value.unwrap().changed.len(), 2);
     assert_eq!(
         (side(&doc, 6), doc.history().undo_len()),
-        (square([0.0, 0.0], 6.0).pts, 2)
+        (square([0.0, 0.0], 6.0).pts.to_vec(), 2)
     );
 }
 
@@ -232,7 +231,10 @@ fn explicit_regeneration_is_asked_for_by_key() {
     assert!(!src.is_none());
     crate::commands::regen::run_following(&mut doc, &reg, None, false, &[], |d| d.stock.t = 5.0)
         .unwrap();
-    assert_eq!((g.calls(), side(&doc, 5)), (0, square([0.0, 0.0], 1.0).pts));
+    assert_eq!(
+        (g.calls(), side(&doc, 5)),
+        (0, square([0.0, 0.0], 1.0).pts.to_vec())
+    );
     let key = crate::generators::InstanceKey::drawing(crate::generators::GeneratorId("sq"), 5);
     let o =
         crate::commands::regen::regenerate_with(&mut doc, &reg, Some("Regenerate"), &[key.into()])

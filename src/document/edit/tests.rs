@@ -221,8 +221,7 @@ fn a_compound_delete_restores_explicit_reference_repairs() {
     let mut params = default_op_params(&d.tools[0].id);
     params.tab_pts = Some(vec![TabPt {
         s: top.id,
-        u: 0.25,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.25),
     }]);
     let op = Operation {
         id: op_id,
@@ -240,8 +239,7 @@ fn a_compound_delete_restores_explicit_reference_repairs() {
         tabs: vec![PartTabPt {
             op: op_id,
             s: local.id,
-            x: 3.0,
-            y: 0.0,
+            place: crate::model::Place::new(1, 0.0),
         }],
         loops: vec![local],
         ..PartDef::default()

@@ -1,6 +1,7 @@
 //! Curves everywhere AC1b: deleting nodes with a refit, deleting a segment, breaking at a node and joining ends.
 use super::super::*;
 use super::node_types::{check, rand_contour, Rng};
+use super::plain;
 use std::collections::BTreeSet;
 
 fn cubic() -> Contour {
@@ -203,7 +204,7 @@ fn random_curves_broken_and_joined_again_are_the_same_curve() {
                     let j = a.joined_to(a.segs.len(), b, 0, how).unwrap();
                     // the other way: the second runs on, the first goes before it
                     let k = b.joined_to(0, a, a.segs.len(), how).unwrap();
-                    assert_eq!(k.contour, j.contour);
+                    assert_eq!(plain(k.contour), plain(j.contour.clone()));
                     same_places(b, std::slice::from_ref(&j.contour), &j.second);
                     (j.contour, j.first)
                 }

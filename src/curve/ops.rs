@@ -103,7 +103,8 @@ impl Contour {
             (0..=n).map(|k| n - k).collect()
         };
         let mut out = Contour::of(self.end(), segs, self.closed);
-        self.carry_types(&mut out, nodes.iter().copied().enumerate());
+        self.carry(&mut out, nodes.iter().copied().enumerate());
+        out.numbers = out.numbers.turned();
         (out, Remap { nodes })
     }
 
@@ -125,7 +126,7 @@ impl Contour {
             .map(|k| if k <= i { k } else { k + 1 })
             .collect();
         let mut out = Contour::of(self.start, segs, self.closed);
-        self.carry_types(&mut out, nodes.iter().copied().enumerate());
+        self.carry(&mut out, nodes.iter().copied().enumerate());
         // A split too near an end leaves a degenerate piece: refused, not returned invalid.
         out.validate()?;
         Ok((out, Remap { nodes }))
@@ -208,7 +209,7 @@ impl Contour {
         }
         // any affine map keeps handles collinear and their lengths' ratio, so smooth and symmetric
         // nodes stay so; where rounding or a strong stretch says otherwise, the geometry decides
-        self.carry_types(&mut contour, nodes.iter().copied().enumerate());
+        self.carry(&mut contour, nodes.iter().copied().enumerate());
         // A large scale can leave the range; refused rather than returned invalid.
         contour.validate()?;
         Ok((

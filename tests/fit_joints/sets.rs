@@ -73,7 +73,7 @@ fn members(d: &ProjectData, key: i64) -> Vec<&LoopData> {
 }
 
 fn pts(d: &ProjectData, key: i64) -> Vec<Vec<i64>> {
-    members(d, key).iter().map(|l| l.pts.clone()).collect()
+    members(d, key).iter().map(|l| l.pts.to_vec()).collect()
 }
 
 fn ids(d: &ProjectData) -> Vec<ObjectId> {
@@ -106,7 +106,7 @@ fn decorated(doc: &Document, key: i64) -> Document {
         .enumerate()
     {
         l.name = format!("Part {k}");
-        l.start = Some(0.25 + k as f64 / 100.0);
+        l.start = shapes::places::round(l, 0.25 + k as f64 / 100.0);
         l.ops = vec![op];
         l.lock = k == 0;
         l.hide = k == 1;
@@ -114,8 +114,7 @@ fn decorated(doc: &Document, key: i64) -> Document {
     }
     f.data.ops[0].p.tab_pts = Some(vec![patiocnc_core::model::TabPt {
         s: first.unwrap(),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     let doc = Document::new(f, String::new());
     let kept = kept_of(doc.data(), key);
@@ -131,7 +130,7 @@ type Kept = (
     String,
     bool,
     bool,
-    Option<f64>,
+    Option<patiocnc_core::model::Place>,
     Vec<patiocnc_core::ids::OperationId>,
     Option<i64>,
 );
@@ -171,7 +170,7 @@ fn a_thickness_change_refits_from_the_drawing_in_one_step_and_back_gives_the_dra
         ("Box tool, 6 mm", box_loops(6.0, 12.0), 6.0),
     ] {
         let mut doc = doc_of(loops, t);
-        let drawing: Vec<Vec<i64>> = doc.data().loops.iter().map(|l| l.pts.clone()).collect();
+        let drawing: Vec<Vec<i64>> = doc.data().loops.iter().map(|l| l.pts.to_vec()).collect();
         let key = fitted(&mut doc, Fit::Press, Target::Stock);
         // what the person gave the members since: a name, a lock, hidden, a start point, operations and a tab
         let mut doc = decorated(&doc, key);
@@ -196,7 +195,7 @@ fn a_thickness_change_refits_from_the_drawing_in_one_step_and_back_gives_the_dra
         assert_eq!(thickness(&mut doc, t), None, "{name}");
         assert_eq!(*doc.data(), made, "{name}");
         if name != "egg-crate-3mm.dxf" {
-            let back: Vec<Vec<i64>> = doc.data().loops.iter().map(|l| l.pts.clone()).collect();
+            let back: Vec<Vec<i64>> = doc.data().loops.iter().map(|l| l.pts.to_vec()).collect();
             assert_eq!(back, drawing, "{name}: the drawing again");
         }
         // undo and redo restore each state as recorded
@@ -217,8 +216,8 @@ fn the_egg_crate_record_keeps_the_slot_clean_up_left_wider() {
     let key = fitted(&mut doc, Fit::Press, Target::Stock);
     let d = doc.data();
     let rec = record(d, key).unwrap();
-    let design: Vec<Vec<i64>> = design_of(rec).into_iter().map(|l| l.pts).collect();
-    let drawn: Vec<Vec<i64>> = loops.into_iter().map(|l| l.pts).collect();
+    let design: Vec<Vec<i64>> = design_of(rec).into_iter().map(|l| l.pts.to_vec()).collect();
+    let drawn: Vec<Vec<i64>> = loops.into_iter().map(|l| l.pts.to_vec()).collect();
     assert_eq!(design, drawn);
     let changed = pts(d, key)
         .iter()
@@ -319,7 +318,7 @@ fn a_hand_edit_of_one_member_detaches_the_set_with_a_note() {
     let key = fitted(&mut doc, Fit::Snug, Target::Stock);
     let one = members(doc.data(), key)[2].id;
     edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
-        l.pts[0] += 2000
+        l.pts.moving()[0] += 2000
     })
     .unwrap();
     let edited = doc.data().clone();
@@ -441,7 +440,7 @@ fn a_copy_of_the_set_is_loose_and_a_part_of_the_whole_set_keeps_the_record() {
         .loops
         .iter()
         .filter(|l| copies.contains(&l.id))
-        .map(|l| l.pts.clone())
+        .map(|l| l.pts.to_vec())
         .collect();
     thickness(&mut doc, 4.0);
     let d = doc.data();
@@ -449,7 +448,7 @@ fn a_copy_of_the_set_is_loose_and_a_part_of_the_whole_set_keeps_the_record() {
         .loops
         .iter()
         .filter(|l| copies.contains(&l.id))
-        .map(|l| l.pts.clone())
+        .map(|l| l.pts.to_vec())
         .collect();
     assert_eq!(now, copy_pts);
     assert!((design_mm(d, key) - 4.0).abs() < 0.03);
@@ -474,7 +473,7 @@ fn a_copy_of_the_set_is_loose_and_a_part_of_the_whole_set_keeps_the_record() {
 fn fitting_a_fitted_set_again_starts_from_its_drawing_and_nothing_is_refused_silently() {
     let drawn: Vec<Vec<i64>> = imported("egg-crate-3mm.dxf")
         .into_iter()
-        .map(|l| l.pts)
+        .map(|l| l.pts.to_vec())
         .collect();
     let mut doc = doc_of(imported("egg-crate-3mm.dxf"), 4.0);
     let first = fitted(&mut doc, Fit::Snug, Target::Stock);
@@ -673,7 +672,7 @@ fn a_lone_feature_is_fitted_once_switched_on_and_the_choice_is_kept() {
 fn a_shape_added_to_a_fitted_set_keeps_the_drawing_of_the_others() {
     let loops = imported("egg-crate-3mm.dxf");
     let n = loops.len();
-    let drawn: Vec<Vec<i64>> = loops.iter().map(|l| l.pts.clone()).collect();
+    let drawn: Vec<Vec<i64>> = loops.iter().map(|l| l.pts.to_vec()).collect();
     let key_off = fit_joints::detect(&loops[..n - 1], &Settings::default()).features[0].key;
     let mut doc = doc_of(loops.clone(), 4.0);
     let all = design_sel(doc.data());
@@ -731,12 +730,12 @@ fn a_shape_added_to_a_fitted_set_keeps_the_drawing_of_the_others() {
     assert_eq!(first2.key, first.key);
     let one = members(doc.data(), first2.key)[0].id;
     edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
-        l.pts[0] += 2000
+        l.pts.moving()[0] += 2000
     })
     .unwrap();
     let as_they_are: Vec<Vec<i64>> = doc.data().loops[..n]
         .iter()
-        .map(|l| l.pts.clone())
+        .map(|l| l.pts.to_vec())
         .collect();
     let both = fit_selection(&mut doc, &all, &p).unwrap().value.unwrap();
     let rec = record(doc.data(), both.key).unwrap();
@@ -775,7 +774,7 @@ fn a_set_turned_thirty_times_by_odd_angles_still_refits() {
     // a real change is still one: a point moved by a twentieth of a millimetre
     let one = members(doc.data(), key)[0].id;
     edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
-        l.pts[0] += 50
+        l.pts.moving()[0] += 50
     })
     .unwrap();
     assert!(thickness(&mut doc, 4.0).is_some());

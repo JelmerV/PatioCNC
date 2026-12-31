@@ -93,7 +93,7 @@ fn group_and_ungroup_by_their_keys_across_layers() {
     let layers = |d: &ProjectData| -> Vec<_> {
         let e = expand::cutting(d);
         let mut all: Vec<_> = (e.loops.iter())
-            .map(|l| (l.pts.clone(), d.layer_of(l)))
+            .map(|l| (l.pts.to_vec(), d.layer_of(l)))
             .collect();
         all.sort();
         all

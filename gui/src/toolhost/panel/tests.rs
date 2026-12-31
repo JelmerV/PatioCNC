@@ -236,7 +236,7 @@ impl Rig {
 fn points(app: &App) -> Vec<Vec<i64>> {
     let d = app.doc.data();
     let own = d.parts.iter().flat_map(|p| &p.loops);
-    d.loops.iter().chain(own).map(|l| l.pts.clone()).collect()
+    d.loops.iter().chain(own).map(|l| l.pts.to_vec()).collect()
 }
 
 /// The points of the shapes, and the curves of those that are curves.
@@ -244,7 +244,7 @@ fn shapes_of(
     d: &patiocnc_core::model::ProjectData,
 ) -> Vec<(Vec<i64>, Option<patiocnc_core::curve::Contour>)> {
     let curve = |l: &patiocnc_core::model::LoopData| l.native().map(|n| n.contour().clone());
-    (d.loops.iter().map(|l| (l.pts.clone(), curve(l)))).collect()
+    (d.loops.iter().map(|l| (l.pts.to_vec(), curve(l)))).collect()
 }
 
 /// Every tool has its name, its fields and its two buttons in the inspector's place, the buttons at one place for all of them,

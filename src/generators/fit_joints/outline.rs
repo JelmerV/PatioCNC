@@ -5,7 +5,6 @@ use super::Frame;
 use crate::curve::Seg;
 use crate::model::native::affine;
 use crate::model::LoopData;
-use crate::shapes::numbers::turned_round;
 use crate::shapes::{corner_radius, rect_along, S};
 
 /// How far (µm, each coordinate) a point derived from the curve may be from the point the fit put there.
@@ -18,21 +17,18 @@ fn same_points(a: &LoopData, b: &LoopData) -> bool {
 
 /// `member` with the outline of `fitted`, in the frame that one is in. The points are those of `fitted`, to a rounding for a curve.
 pub(super) fn with_outline(member: &LoopData, fitted: &LoopData) -> LoopData {
-    if member.is_native() && member.pts == fitted.pts {
+    if member.is_native() && member.pts[..] == fitted.pts[..] {
         return member.clone();
     }
     remade(member, fitted).unwrap_or_else(|| polyline(member, fitted))
 }
 
 fn polyline(member: &LoopData, fitted: &LoopData) -> LoopData {
-    LoopData {
-        pts: fitted.pts.clone(),
-        rc: fitted.rc,
-        cr: fitted.cr,
-        el: fitted.el,
-        cv: None,
-        ..member.clone()
-    }
+    let mut l = member.clone();
+    l.drop_native();
+    l.pts.redrawn(fitted.pts.to_vec());
+    (l.rc, l.cr, l.el) = (fitted.rc, fitted.cr, fitted.el);
+    l
 }
 
 /// The curve shape that the curve shape `member` becomes with the points of `fitted`: a rectangle or one of straight lines.
@@ -57,7 +53,11 @@ pub(super) fn remade(member: &LoopData, fitted: &LoopData) -> Option<LoopData> {
 pub(crate) fn point_on(member: &LoopData, reversed: bool, n: usize, k: usize) -> usize {
     match reversed {
         false => k,
-        true => turned_round(member, n, k),
+        // a polyline lists its points from the last back to the first, a curve keeps its first node
+        true => match member.is_native() {
+            true => (n - k) % n,
+            false => n - 1 - k,
+        },
     }
 }
 

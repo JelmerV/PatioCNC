@@ -85,8 +85,7 @@ fn tabs_count() {
     let tab = crate::model::PartTabPt {
         op: crate::ids::OperationId::from_wire(1).unwrap(),
         s: d.parts[11].loops[0].id,
-        x: 0.0,
-        y: 0.0,
+        place: crate::model::Place::new(1, 0.0),
     };
     d.parts[11].tabs = vec![tab; 200];
     assert_eq!(check(&d), Ok(()));

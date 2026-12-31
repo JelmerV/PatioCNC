@@ -44,8 +44,7 @@ fn document_new_runs_the_stage_on_a_project_that_was_not_loaded() {
     }
     f.data.ops[first].p.tab_pts = Some(vec![patiocnc_core::model::TabPt {
         s: ObjectId::from_wire(77),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     let mut expected = f.data.clone();
     validate_and_normalize(&mut expected);

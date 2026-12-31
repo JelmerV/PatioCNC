@@ -170,8 +170,7 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![TabPt {
         s: ObjectId::from_wire(7),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     f.data.ops.push(patiocnc_core::model::Operation {
         id: OperationId::from_wire(1).unwrap(),
@@ -186,8 +185,7 @@ fn a_tab_on_a_repeated_shape_id_stays_with_the_first_shape() {
         Some(
             &[TabPt {
                 s: ObjectId::from_wire(7),
-                u: 0.5,
-                v: 0.0
+                place: patiocnc_core::model::Place::new(1, 0.5),
             }][..]
         )
     );
@@ -215,8 +213,7 @@ fn a_part_tab_follows_its_renumbered_part_shape() {
         tabs: vec![PartTabPt {
             op: OperationId::from_wire(1).unwrap(),
             s: ObjectId::from_wire(2),
-            x: 0.0,
-            y: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.0),
         }],
         ..PartDef::default()
     });

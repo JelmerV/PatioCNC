@@ -37,7 +37,7 @@ impl App {
             .ok_or(ONE)
     }
 
-    /// The points of the outline that are the nodes picked in Edit points. `None` for every corner: nothing is picked, or the shape has
+    /// The nodes of the outline picked in Edit points, by number. `None` for every corner: nothing is picked, or the shape has
     /// arcs or curves, whose points come and go with its size.
     fn picked_corners(&self) -> Option<tile_fill::PickedCorners> {
         let id = self.canvas.node_edit?;
@@ -46,8 +46,7 @@ impl App {
         let lines = self.edited_curve().is_none_or(|(_, c)| c.only_lines());
         (l.closed() && lines && !picked.is_empty()).then(|| tile_fill::PickedCorners {
             source: id,
-            points: l.points_at_nodes(picked),
-            point_count: l.pts.len() / 2,
+            nodes: l.numbers_of_nodes(picked),
         })
     }
 
@@ -57,12 +56,10 @@ impl App {
         };
         let feature = if fillet {
             let picked = self.picked_corners().filter(|p| p.source == source);
-            let (corners, point_count) = picked.map(|p| (p.points, p.point_count)).unzip();
             Feature::Fillet {
                 source,
                 radius_mm: 2.0,
-                corners,
-                point_count,
+                corners: picked.map(|p| p.nodes),
             }
         } else {
             Feature::Offset {
@@ -104,7 +101,6 @@ impl App {
             app.canvas.ghost.clear_if(TOOL);
             return;
         }
-        app.tools.tile_fill.keep_up(app.doc.data());
         let selected = selected_outlines(app).ok().flatten();
         let selected_bounds = patiocnc_core::shapes::bbox_many(
             app.doc
@@ -283,8 +279,7 @@ mod tests {
         let feature = Feature::Fillet {
             source,
             radius_mm: 6.0,
-            corners: Some([0].into()),
-            point_count: Some(4),
+            corners: Some([1].into()),
         };
         assert_eq!(app.apply_linked_feature(None, feature), None);
         app.edit_linked_feature();
@@ -304,23 +299,6 @@ mod tests {
         let made = d.loops.iter().find(|l| l.id != source).expect("a result");
         let has = |p: [i64; 2]| made.pts.chunks(2).any(|q| q == p);
         assert!(has([20_000, 20_000]) && !has([80_000, 20_000]));
-        // corners that are only in the window say that they have to be picked again
-        let Feature::Fillet { radius_mm, .. } = app.tools.tile_fill.feature() else {
-            panic!("a fillet");
-        };
-        let feature = Feature::Fillet {
-            source,
-            radius_mm,
-            corners: Some([2].into()),
-            point_count: Some(4),
-        };
-        app.tools.tile_fill.open_geometry(None, feature);
-        show(&mut app);
-        app.doc.set_selection([source].into());
-        app.mirror_selection(false);
-        show(&mut app);
-        let said = app.apply_linked_feature(None, app.tools.tile_fill.feature());
-        assert!(said.is_some_and(|m| m.contains("point count changed")));
     }
 
     #[test]

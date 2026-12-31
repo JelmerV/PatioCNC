@@ -22,7 +22,7 @@ fn each_kind_is_found() {
     let mut d = project();
     // a shape off the stock's right edge
     let w = (d.stock.w * S) as i64;
-    for p in d.loops[0].pts.chunks_exact_mut(2) {
+    for p in d.loops[0].pts.moving().chunks_exact_mut(2) {
         p[0] += w;
     }
     assert_eq!(kinds(&d), vec![Kind::OutsideStock]);

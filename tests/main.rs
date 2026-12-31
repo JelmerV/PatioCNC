@@ -82,6 +82,7 @@ mod independence;
 mod inlay_fit;
 mod iris_box;
 mod joints;
+mod kept_places;
 mod layers;
 mod lead;
 mod legacy_markers;

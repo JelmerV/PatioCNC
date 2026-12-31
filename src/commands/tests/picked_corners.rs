@@ -485,6 +485,33 @@ fn a_tab_on_a_fillet_stays_when_the_next_side_of_the_source_becomes_an_arc() {
     }
 }
 
+/// Two sides of the source became one: a tab on the fillet there has its share of the length of both, and the others stay.
+#[test]
+fn a_tab_on_a_fillet_keeps_its_share_when_the_source_loses_a_corner() {
+    use super::curve_nodes::{put_tabs, tab_places};
+    for kind in [Kind::Polyline, Kind::Curve, Kind::Drawn] {
+        let mut r = Rig::new(kind, &RECT, 0);
+        let (source, group) = r.feature().expect("linked");
+        let own = |l: &&LoopData| l.grp == Some(group);
+        let made = (r.d.data().loops.iter().find(own)).expect("a result").id;
+        // the sides of 40 and 60 mm at the corner that goes: 10 mm and 70 mm from where they begin
+        let tabs = [[50.0, 20.0], [80.0, 30.0], [50.0, 60.0], [20.0, 40.0]];
+        put_tabs(&mut r.d, 0, made, &tabs);
+        let corner = BTreeSet::from([2]);
+        if kind == Kind::Polyline {
+            let gone = |l: &mut LoopData| assert!(shapes::delete_points(l, &corner));
+            drawing::edit_points(&mut r.d, source, false, gone).expect("deletes");
+        } else {
+            curves::delete_nodes(&mut r.d, source, &corner, true).expect("deletes");
+        }
+        let now = tab_places(&r.d, 0, made);
+        // from (80, 20) to (20, 60): a tenth of the way, and seven
+        let want = [[50.0, 20.0], [74.0, 24.0], [38.0, 48.0], [20.0, 40.0]];
+        let same = now.len() == 4 && now.iter().zip(want).all(|(p, q)| near(*p, q));
+        assert!(same, "{kind:?}: {now:?}");
+    }
+}
+
 /// A tab and the start on a fillet stay on its sides when it is made again: at the same share of a side that got shorter with another
 /// radius, and along with its source; mirroring its outline alone comes to nothing.
 #[test]

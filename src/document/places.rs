@@ -26,6 +26,9 @@ pub(super) struct Told {
     moved: Vec<(String, usize)>,
     /// How many tabs went with the part they were on.
     gone: usize,
+    /// How many went with a shape that its maker does not make any more, and whether a start did.
+    taken: usize,
+    taken_start: bool,
     /// How many came where another one was.
     merged: usize,
     /// The start moved, or went.
@@ -63,14 +66,16 @@ impl Told {
         if self.merged > 0 {
             out.push(i18n::tr("Tabs that came to the same place became one.").to_string());
         }
-        if self.gone > 0 {
+        let gone = self.gone + self.taken;
+        if gone > 0 {
             out.push(i18n::tr_n(
-                self.gone as u64,
+                gone as u64,
                 "{n} holding tab went with the part of the outline it was on.",
                 "{n} holding tabs went with the part of the outline they were on.",
             ));
         }
-        out.extend(self.start.map(|moved| match moved {
+        let start = self.start.map(|moved| moved && !self.taken_start);
+        out.extend(start.or(self.taken_start.then_some(false)).map(|moved| match moved {
             true => i18n::tr("The chosen start moved: the part of the outline it was on is gone.").to_string(),
             false => i18n::tr("The start is automatic again: the part of the outline it was chosen on is gone.").to_string(),
         }));
@@ -83,22 +88,26 @@ impl Told {
 
 impl Document {
     /// A step that writes back what was edited in another document (an opened group), which said there what became of tabs and starts.
+    /// What goes with shapes elsewhere, that follow the group's stock, was not.
     pub(crate) fn told_there<T>(&mut self, step: impl FnOnce(&mut Self) -> T) -> T {
-        let told = self.told.clone();
+        let before = std::mem::take(&mut self.told);
         let out = step(self);
-        self.told = told;
+        let here = std::mem::replace(&mut self.told, before);
+        self.told.taken += here.taken;
+        self.told.taken_start |= here.taken_start;
         out
     }
 
-    /// `step`, which writes a plan that takes `copies` away.
+    /// `step`, which writes a plan that takes `copies` away, more than those a step around it does.
     pub(crate) fn taking_copies<T>(
         &mut self,
         copies: impl Iterator<Item = (ObjectId, ObjectId)>,
         step: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        self.copies = copies.collect();
+        let around = self.copies.clone();
+        self.copies.extend(copies);
         let out = step(self);
-        self.copies.clear();
+        self.copies = around;
         out
     }
 }
@@ -124,13 +133,17 @@ struct First {
 /// The shapes with places that the frames of the open gesture changed. Each frame is counted from the first, not from the one before:
 /// a drag there and back leaves every tab where it was.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Gesture(HashMap<ObjectId, First>);
+pub(super) struct Gesture {
+    first: HashMap<ObjectId, First>,
+    /// What went with the shapes that its frames took away.
+    taken: Told,
+}
 
 impl Gesture {
     pub(super) fn told(&self) -> Told {
-        let mut all = Told::default();
+        let mut all = self.taken.clone();
         // in the order of the ids, as a step says it
-        let ids: BTreeMap<ObjectId, &First> = self.0.iter().map(|(id, f)| (*id, f)).collect();
+        let ids: BTreeMap<ObjectId, &First> = self.first.iter().map(|(id, f)| (*id, f)).collect();
         ids.values().for_each(|f| all.add(&f.told));
         all
     }
@@ -145,6 +158,8 @@ impl Told {
             }
         }
         self.gone += other.gone;
+        self.taken += other.taken;
+        self.taken_start |= other.taken_start;
         self.merged += other.merged;
         self.duplicate |= other.duplicate;
         self.start = match (self.start, other.start) {
@@ -164,6 +179,9 @@ pub(super) fn keep(
 ) -> Told {
     let mut told = Told::default();
     let copied = copies::tell(d, changes, copies, &mut told);
+    if let Some(g) = &mut gesture {
+        g.taken.add(&told);
+    }
     let mut held: HashSet<ObjectId> = (d.loops.iter().filter(|l| l.start.is_some()))
         .map(|l| l.id)
         .collect();
@@ -378,12 +396,12 @@ fn after(
             && (batch.start == now.start || batch.start == f.places.start)
             && now.tabs.keys().chain(batch.tabs.keys()).all(tabs)
     };
-    let open = gesture.as_ref().and_then(|g| g.0.get(&old.id));
+    let open = gesture.as_ref().and_then(|g| g.first.get(&old.id));
     if let Some(first) = open.filter(goes_on).cloned() {
         let (got, told) = follow(&first.old, new, &first.places);
         if let Some(g) = gesture {
             let gave = got.clone();
-            g.0.insert(
+            g.first.insert(
                 old.id,
                 First {
                     gave,
@@ -396,7 +414,7 @@ fn after(
     }
     if places::same_edges(old, new) {
         if let Some(g) = gesture {
-            g.0.remove(&old.id);
+            g.first.remove(&old.id);
         }
         return None;
     }
@@ -441,7 +459,7 @@ fn after(
                 gave: got.clone(),
                 told: said,
             };
-            g.0.insert(old.id, first);
+            g.first.insert(old.id, first);
         }
         _ => told.add(&said),
     }

@@ -19,7 +19,7 @@ use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::{self, Membership};
 
-use super::{outcome, run_continuous, update_operations, Outcome};
+use super::{outcome, update_operations, Outcome};
 
 /// What a card of the project panel asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -142,10 +142,21 @@ impl Intent {
     /// edit are the caller's. This is what [`apply`] runs on the working copy for an intent it has no typed batch for,
     /// and what the typed batches are tested against.
     pub fn apply_to(&self, d: &mut ProjectData) -> Option<Note> {
+        self.making(d).0
+    }
+
+    /// [`Intent::apply_to`] with the shapes that are not made any more ([`super::project::stock_following`]).
+    fn making(&self, d: &mut ProjectData) -> (Option<Note>, Vec<(ObjectId, ObjectId)>) {
+        if let Intent::Stock(s) = self {
+            let (note, taken) = super::project::stock_following(d, s.clone());
+            return (note.map(Note::Fingers), taken);
+        }
+        (self.edit(d), vec![])
+    }
+
+    fn edit(&self, d: &mut ProjectData) -> Option<Note> {
         match self {
-            Intent::Stock(s) => {
-                return super::project::stock_following(d, s.clone()).map(Note::Fingers)
-            }
+            Intent::Stock(_) => {}
             Intent::Clamps(v) => d.clamps = v.clone(),
             Intent::AddOperation(sel, kind) => {
                 if shapes::tool_missing(d, *kind).is_some() {
@@ -378,7 +389,6 @@ pub fn apply(doc: &mut Document, intent: &Intent) -> Result<Outcome<Option<Note>
             };
             Ok(outcome(doc, note, changed))
         }
-        None if gesture => run_continuous(doc, None, |d| intent.apply_to(d)),
-        None => super::run(doc, None, |d| intent.apply_to(d)),
+        None => super::on_working_copy(doc, None, gesture, |d| intent.making(d)),
     }
 }

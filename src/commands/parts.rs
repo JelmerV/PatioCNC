@@ -169,15 +169,16 @@ pub fn commit_session_with(
         .map(|l| l.id)
         .collect();
     let write = |d: &mut ProjectData| {
+        let mut taken = vec![];
         let done = parts::write_back(d, instance, sub, tabs).is_some();
         if done && opened.as_ref().is_some_and(|o| o.stock != sub.stock) {
-            stock = super::project::stock_following(d, sub.stock.clone());
+            (stock, taken) = super::project::stock_following(d, sub.stock.clone());
         }
-        done
+        (done, taken)
     };
     let out = doc.on_purpose_for(
         |id| plain.contains(&id),
-        |doc| doc.told_there(|doc| run(doc, Some(&label), write)),
+        |doc| doc.told_there(|doc| super::on_working_copy(doc, Some(&label), false, write)),
     )?;
     if let Some(note) = stock {
         doc.add_note(note);

@@ -9,6 +9,8 @@ use crate::history::Scope;
 use crate::settings::FieldValue;
 use crate::tools::{ShapeTool, ToolContext};
 
+mod tabs;
+
 /// A box 120 × 80 × 100 for 12 mm stock, with its outside cut.
 fn doc() -> (Document, i64) {
     doc_with(&[])

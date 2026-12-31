@@ -128,11 +128,11 @@ pub fn add_inlay(doc: &mut Document, sel: &Selection) -> Result<Outcome<()>, Edi
 /// note when a set does not fit the new stock (it keeps its shapes). When the generators refuse the change as a whole, the
 /// stock stays as it was and the note says why: nothing changes. Only the thickness is followed: no registered generator
 /// reads the stock's size, and the stock card sets a new size directly (`panel::Intent::changes`); a generator that reads
-/// it needs both to follow it.
+/// it needs both to follow it. With the note come the shapes that are not made any more, for `Document::taking_copies`.
 pub(super) fn stock_following(
     d: &mut crate::model::ProjectData,
     stock: crate::model::Stock,
-) -> Option<String> {
+) -> (Option<String>, Vec<(ObjectId, ObjectId)>) {
     use crate::generators::{follow, Dependency, Limits, Touched, REGISTRY};
     let old = std::mem::replace(&mut d.stock, stock);
     let mut touched = Vec::new();
@@ -150,11 +150,11 @@ pub(super) fn stock_following(
     ) {
         Ok(done) => {
             crate::pieces::follow_z_zero(d, &old);
-            done.note()
+            (done.note(), done.taken())
         }
         Err(e) => {
             d.stock = old;
-            Some(e.to_string())
+            (Some(e.to_string()), vec![])
         }
     }
 }
@@ -167,11 +167,7 @@ pub fn set_stock(
     continuous: bool,
 ) -> Result<Outcome<Option<String>>, EditError> {
     let f = |d: &mut crate::model::ProjectData| stock_following(d, stock);
-    if continuous {
-        super::run_continuous(doc, None, f)
-    } else {
-        run(doc, None, f)
-    }
+    super::on_working_copy(doc, None, continuous, f)
 }
 
 /// Links operation `id` to preset `name` (the preset was just saved from it).

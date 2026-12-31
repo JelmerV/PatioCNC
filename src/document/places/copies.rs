@@ -144,8 +144,8 @@ pub(super) fn tell(
         };
         if to.is_none() {
             out.gone.insert(*id);
-            told.start = told.start.or(was.l.start.map(|_| false));
-            told.gone += was.tabs.len();
+            told.taken_start |= was.l.start.is_some();
+            told.taken += was.tabs.len();
             for (op, _) in &was.tabs {
                 *out.fewer.entry((was.part, *op)).or_default() += 1;
             }

@@ -23,7 +23,13 @@ pub struct Follow<'a> {
 }
 
 impl<'a> Follow<'a> {
-    pub fn new(old: &'a Line, new: &Line, to: &'a dyn Fn(P) -> P, sized: bool) -> Self {
+    /// `rounded`: the corners were made again, and those points say nothing by their count.
+    pub fn new(
+        old: &'a Line,
+        new: &Line,
+        to: &'a dyn Fn(P) -> P,
+        [sized, rounded]: [bool; 2],
+    ) -> Self {
         if old.closed && new.closed && (old.over_itself() || new.over_itself()) {
             let ways = [new.clone(), new.reversed()].map(|new| {
                 let (long, pairs) = overlaps::pairs(old, &new, to);
@@ -70,7 +76,8 @@ impl<'a> Follow<'a> {
         let nodes: Vec<f64> = (0..new.nodes.len()).map(|k| new.node(k).1).collect();
         let at_node = |t: f64| nodes.iter().any(|n| (n - t).abs() < 1e-3);
         let one_for_one = pairs.len() == count && pairs.iter().all(|x| at_node(x.1));
-        if count == new.nodes.len() && !one_for_one {
+        let by_place = rounded && !pairs.is_empty();
+        if count == new.nodes.len() && !one_for_one && !by_place {
             pairs = Self::by_number(old, &new, to);
         } else if still {
             for k in 0..new.nodes.len() {

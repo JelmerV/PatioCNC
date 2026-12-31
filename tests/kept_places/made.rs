@@ -26,9 +26,24 @@ pub fn plate(old: &Seen, new: &Line) -> Vec<Shared> {
         true => new.reversed(),
         false => new.clone(),
     };
-    // (a corner that is cut out can have two points in the middle)
-    let both = [0, 1].map(|up| (new.clone(), sides(old, &new, up)));
-    both.into()
+    let (dir, sign) = (way(old), old.area().signum());
+    let (was, now) = (corners(old, dir, sign), corners(&new, dir, sign));
+    // (a corner that is cut out or round can have two points in the middle, and each will do)
+    let one = |up: u32| {
+        let of = |v: [[usize; 2]; 4], from: usize| {
+            let mut k = from;
+            v.map(|c| {
+                k += 1;
+                c[(up >> (k - 1)) as usize & 1]
+            })
+        };
+        let (a, b) = (of(was, 0), of(now, 4));
+        let two =
+            |k: usize| k < 4 && was[k][0] != was[k][1] || k > 3 && now[k - 4][0] != now[k - 4][1];
+        let other = (0..8).all(|k| up >> k & 1 == 0 || two(k));
+        other.then(|| (new.clone(), sides(old, &new, a, b)))
+    };
+    (0..256).filter_map(one).collect()
 }
 
 /// A node, and whether the outline runs the other way from there.
@@ -101,37 +116,35 @@ fn way(l: &Line) -> P {
     [(b[0] - a[0]) / far(a, b), (b[1] - a[1]) / far(a, b)]
 }
 
-/// Where the sides of the two begin, and the points of those with as many; `up` for the second of two points in the middle of a corner.
-fn sides(old: &Line, new: &Line, up: usize) -> Vec<(f64, f64)> {
-    let [c, s] = way(old);
-    let sign = old.area().signum();
-    let corners = |l: &Line| -> Vec<usize> {
-        let n = l.nodes.len();
-        let corner = |k: usize| {
-            let to = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]][k];
-            let far = |i: usize| {
-                let p = l.node(i).0;
-                let q = [p[0] * c + p[1] * s, sign * (p[1] * c - p[0] * s)];
-                q[0] * to[0] + q[1] * to[1]
-            };
-            let most = (0..n).map(far).fold(f64::NEG_INFINITY, f64::max);
-            let there = |i: &usize| far(*i) > most - 0.002;
-            let all: Vec<usize> = (0..n).filter(there).collect();
-            // the middle of a corner that is cut out, which can be where the list begins
-            match all.windows(2).find(|w| w[1] - w[0] > n / 2) {
-                Some(w) => (w[1] + (w[0] + n - w[1] + up) / 2) % n,
-                None => (all[0] + all[all.len() - 1] + up) / 2,
-            }
+/// The point in the middle of each corner of a plate whose long edges run in `dir`, or the two there.
+fn corners(l: &Line, [c, s]: P, sign: f64) -> [[usize; 2]; 4] {
+    let n = l.nodes.len();
+    [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(|to| {
+        let far = |i: usize| {
+            let p = l.node(i).0;
+            let q = [p[0] * c + p[1] * s, sign * (p[1] * c - p[0] * s)];
+            q[0] * to[0] + q[1] * to[1]
         };
-        (0..4).map(corner).collect()
-    };
-    let (a, b) = (corners(old), corners(new));
+        let most = (0..n).map(far).fold(f64::NEG_INFINITY, f64::max);
+        let there = |i: &usize| far(*i) > most - 0.002;
+        let all: Vec<usize> = (0..n).filter(there).collect();
+        // a corner that is cut out can be where the list begins
+        let (first, long) = match all.windows(2).find(|w| w[1] - w[0] > n / 2) {
+            Some(w) => (w[1], w[0] + n - w[1]),
+            None => (all[0], all[all.len() - 1] - all[0]),
+        };
+        [long / 2, long.div_ceil(2)].map(|k| (first + k) % n)
+    })
+}
+
+/// The points of the sides that have as many, and where the others begin, with the corners `a` of the old plate and `b` of the new one.
+fn sides(old: &Line, new: &Line, a: [usize; 4], b: [usize; 4]) -> Vec<(f64, f64)> {
     let (n, m) = (old.nodes.len(), new.nodes.len());
     let mut pairs = vec![];
     for k in 0..4 {
-        let long = |v: &[usize], n: usize| (v[(k + 1) % 4] + n - v[k]) % n;
-        let same = if long(&a, n) == long(&b, m) {
-            long(&a, n)
+        let long = |v: [usize; 4], n: usize| (v[(k + 1) % 4] + n - v[k]) % n;
+        let same = if long(a, n) == long(b, m) {
+            long(a, n)
         } else {
             1
         };

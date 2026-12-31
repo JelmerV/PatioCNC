@@ -283,8 +283,15 @@ impl Wanted {
         let there = |p: P| new.line.on(p).1 < SAME;
         let still = |p: P, q: P| far(p, q) < SAME && there(p);
         if old.tabs.len() == self.tabs.len() {
-            for (was, w) in old.tabs.iter().zip(&mut self.tabs) {
-                if new.tabs.iter().any(|t| t.0 == w.0 && still(was.1, t.1)) {
+            let all = self.tabs.clone();
+            // (another tab can have come to where this one was)
+            let other = |t: &P, k: usize, op: OperationId| {
+                let mut all = all.iter().enumerate();
+                all.any(|(j, w)| j != k && w.0 == op && far(w.1, *t) < SAME)
+            };
+            for (k, (was, w)) in old.tabs.iter().zip(&mut self.tabs).enumerate() {
+                let here = |t: &&(OperationId, P)| t.0 == w.0 && still(was.1, t.1);
+                if (new.tabs.iter().filter(here)).any(|t| !other(&t.1, k, w.0)) {
                     w.1 = was.1;
                 }
             }
@@ -443,7 +450,8 @@ fn wanted(
     };
     let frames = (old.frame.zip(seen.frame)).filter(|f| sized && !turned(f));
     let along = |p| frames.map_or_else(|| to(p), |(a, b)| stretched(a, b, p));
-    let f = Follow::new(line.unwrap_or(&old.line), new, &along, sized);
+    let rounded = sized && frames.is_none() && !seen.native;
+    let f = Follow::new(line.unwrap_or(&old.line), new, &along, [sized, rounded]);
     let mut want = Wanted::default();
     let mut say = None;
     let on_it = |op: OperationId| -> Vec<P> {

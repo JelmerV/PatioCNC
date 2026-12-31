@@ -191,7 +191,7 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
         .name
         .clone();
     // the setup sheet lists both tools, in the order they are used
-    let parts = patiocnc_core::pieces::generate_parts(&d, Units::Metric).unwrap();
+    let parts = patiocnc_core::sheets::generate(&d, Units::Metric).unwrap();
     let html = setupsheet::html(
         &d,
         &parts,
@@ -209,7 +209,7 @@ fn the_flat_end_mill_is_listed_as_a_tool_of_the_operation() {
     assert!(html.find(&flat_name).unwrap() < first, "the end mill first");
     // so does the summary at the top of the G-code
     let out = generate(&d, Units::Metric).unwrap();
-    let tools = summary::describe(&d, &out, Units::Metric, false)
+    let tools = summary::describe(&d, &out, Units::Metric)
         .into_iter()
         .find(|r| r.label == "Tools")
         .unwrap()
@@ -702,14 +702,14 @@ fn the_clearing_stepdown_is_independent_and_capped_by_the_end_mill() {
 
 #[test]
 fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
-    use patiocnc_core::{pieces, replay::replay, setupsheet, summary};
+    use patiocnc_core::{replay::replay, setupsheet, sheets, summary};
 
     let mut d = project(Some(2.0), true);
     d.ops[0].p.flat_stock = Some(1.0);
     d.ops[0].p.flat_pass = Some(0.6);
     let id = d.ops[0].p.tool2.as_deref().unwrap();
     let mill = d.tools.iter().find(|t| t.id == id).unwrap();
-    let parts = pieces::generate_parts(&d, Units::Metric).unwrap();
+    let parts = sheets::generate(&d, Units::Metric).unwrap();
     let out = &parts[0].out;
     let changes: Vec<_> = out
         .program
@@ -732,7 +732,7 @@ fn wall_stock_is_left_by_the_end_mill_and_finished_by_the_v_bit() {
         "Wall stock",
     );
     assert!(sheet.find(&mill.name).unwrap() < sheet.find("90 deg V-bit").unwrap());
-    let tools = summary::describe(&d, out, Units::Metric, false)
+    let tools = summary::describe(&d, out, Units::Metric)
         .into_iter()
         .find(|r| r.label == "Tools")
         .unwrap()
@@ -857,7 +857,7 @@ fn split_setup_uses_the_first_emitted_tool_including_clearing_fallback() {
                 assert!(file.label.starts_with(expected_name));
             }
             assert_eq!(
-                file.suffix, plan[1].1,
+                file.suffix, plan[1].suffix,
                 "preview and saved filename agree even on fallback"
             );
         }

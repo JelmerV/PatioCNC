@@ -39,8 +39,8 @@ pub fn resize_drag(
     })
 }
 
-/// Fit to stock: the selection is made smaller when it is larger than the stock, and centred on it. A group with linked copies that
-/// is small enough only moves.
+/// Fit to stock: the selection is made smaller when it is larger than the stock, and centred on it: on the
+/// sheet it lies on, or the first. A group with linked copies that is small enough only moves.
 pub fn fit_to_stock(doc: &mut Document, sel: &Selection) -> Answer {
     step(doc, tr("Fit to stock"), |d, memo| {
         ask(reasons::fit_to_stock(d, sel))?;
@@ -49,13 +49,15 @@ pub fn fit_to_stock(doc: &mut Document, sel: &Selection) -> Answer {
         let bbox = crate::parts::regroup::bbox(d, &all);
         let b = bbox.ok_or_else(|| why(n_("There is nothing to fit to the stock")))?;
         let (w, h) = (b[2] - b[0], b[3] - b[1]);
-        let (sw, sh) = (d.stock.w, d.stock.h);
+        let sheet = crate::sheets::at(d, b);
+        let [x, y] = [sheet.x, sheet.y];
+        let (sw, sh) = (sheet.stock.w, sheet.stock.h);
         // a straight line has no height, and fits by its length
         let k = (sw / w).min(sh / h).min(1.0);
         if k >= 1.0 && reasons::resize(d, sel).is_some() {
             let grid = |v: f64| (v * crate::shapes::S).round() / crate::shapes::S;
             let mut data = d.clone();
-            let by = [(sw - w) / 2.0 - b[0], (sh - h) / 2.0 - b[1]].map(grid);
+            let by = [x + (sw - w) / 2.0 - b[0], y + (sh - h) / 2.0 - b[1]].map(grid);
             translate_selection(&mut data, &all, by[0], by[1]);
             let done = Done {
                 selection: sel.clone(),
@@ -64,8 +66,8 @@ pub fn fit_to_stock(doc: &mut Document, sel: &Selection) -> Answer {
             return Ok(Plan { data, done });
         }
         let (nw, nh) = (w * k, h * k);
-        let [l, r] = [(sw - nw) / 2.0, (sw + nw) / 2.0];
-        let [b0, t] = [(sh - nh) / 2.0, (sh + nh) / 2.0];
+        let [l, r] = [x + (sw - nw) / 2.0, x + (sw + nw) / 2.0];
+        let [b0, t] = [y + (sh - nh) / 2.0, y + (sh + nh) / 2.0];
         resized(d, sel, b, [l, b0, r, t], memo)
     })
 }

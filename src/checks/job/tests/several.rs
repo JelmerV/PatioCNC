@@ -3,7 +3,6 @@
 use super::*;
 use crate::ids::OperationId;
 use crate::model::{Clamp, LoopData, Machine, Operation};
-use crate::toolpath::note::Remedy;
 
 pub(super) const T: f64 = 12.0;
 
@@ -64,9 +63,8 @@ pub(super) fn and_a_cut(mut d: ProjectData) -> ProjectData {
 
 /// Every warning, in words.
 pub(super) fn all(d: &ProjectData) -> Vec<String> {
-    let parts = made(d);
-    let all = warnings(d, &parts).into_iter();
-    all.map(|(part, f)| sentence(&parts, part, &f, Units::Metric, &[]))
+    let all = warnings(d, &made(d)).into_iter();
+    all.map(|(_, f)| sentence(d, &f, Units::Metric, &[]))
         .collect()
 }
 
@@ -302,8 +300,10 @@ fn points_that_another_operation_drills_are_not_left_out() {
         .map(|f| (f.suffix, f.out))
         .collect();
     assert_eq!(files.len(), 2);
-    let files: Vec<_> = files.iter().map(|(n, o)| (n.clone(), o)).collect();
-    assert_eq!(of_files(&files, &known), [""; 0]);
+    let files: Vec<_> = (files.iter())
+        .map(|(n, o)| (n.clone(), o, &known[..]))
+        .collect();
+    assert_eq!(of_files(&files), [""; 0]);
     let d = with(job(), vec![square(20., 40., 0), both, own.clone()]);
     let got = all(&d);
     assert_eq!(got.len(), 1, "{got:?}");
@@ -328,9 +328,9 @@ fn points_that_another_operation_drills_are_not_left_out() {
     assert!(got[0].starts_with("Operation 2: 1 drill point is left out"));
 }
 
-/// The same for a plug on a piece of its own, whose program has only the plug.
+/// The same for a plug on a sheet of its own, whose program has only the plug.
 #[test]
-fn a_point_of_a_plug_on_its_own_piece_is_not_left_out_when_it_is_drilled() {
+fn a_point_of_a_plug_on_its_own_sheet_is_not_left_out_when_it_is_drilled() {
     let mut d = with(job_of(&[(OpKind::Drill, 3.)]), vec![square(20., 40., 0)]);
     let shape = d.loops[0].id;
     shapes::add_inlay(&mut d, &[shape].into_iter().collect());
@@ -338,9 +338,10 @@ fn a_point_of_a_plug_on_its_own_piece_is_not_left_out_when_it_is_drilled() {
         panic!("no inlay")
     };
     let (pocket, plug) = (pocket.id, plug.id);
-    let piece = pieces::default_piece(&d.stock);
-    shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
-    let mut point = shapes::new_point([150., 90.], op(0));
+    let own = sheets::PlugPlace::OwnBoard;
+    shapes::put_plug_on_sheet(&mut d, pocket, plug, &own).unwrap();
+    let at = d.sheets[0].x + 150.;
+    let mut point = shapes::new_point([at, 90.], op(0));
     point.ops.push(plug);
     let mut d = with(d, vec![point]);
     let points = |d: &ProjectData| {

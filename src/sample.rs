@@ -1,6 +1,7 @@
 //! The built-in projects in Generate → Sample projects. Each includes notes on its design and operations.
 mod diamond_sign;
 mod fluted_column;
+mod two_sheets;
 
 use crate::i18n::{tr, tr_f};
 use crate::ids::OperationId;
@@ -297,6 +298,7 @@ pub enum Kind {
     Oval,
     DiamondSign,
     FlutedColumn,
+    TwoSheets,
 }
 
 impl Kind {
@@ -309,6 +311,7 @@ impl Kind {
             Kind::Oval => tr("Sample oval sign"),
             Kind::DiamondSign => tr("Diamond inlay sign"),
             Kind::FlutedColumn => tr("Sample fluted column"),
+            Kind::TwoSheets => tr("Sample box on two sheets"),
         }
     }
 }
@@ -322,6 +325,7 @@ pub fn fill_kind(d: &mut ProjectData, inches: bool, kind: Kind) -> Result<(), St
         Kind::Oval => fill_oval(d),
         Kind::DiamondSign => diamond_sign::fill(d),
         Kind::FlutedColumn => fluted_column::fill(d, inches),
+        Kind::TwoSheets => two_sheets::fill(d, inches),
     };
     if r.is_ok() {
         crate::ids::normalize(d);
@@ -558,6 +562,11 @@ Before cutting for real
 /// and dogbone reliefs in the finger notches for the round cutter. The box is made as large as the stock takes it (up to 80 x 60 x 40 mm),
 /// the plates are cut from the stock's own thickness and the fingers are twice as wide.
 pub fn fill_box(d: &mut ProjectData, inches: bool) -> Result<(), String> {
+    make_box(d, inches).map(|_| ())
+}
+
+/// [`fill_box`], with the box that was made and the room around its plates (mm).
+fn make_box(d: &mut ProjectData, inches: bool) -> Result<(crate::joints::BoxSpec, f64), String> {
     use crate::joints::{box_panels, layout, reliefs, BoxSpec, Cut, Relief};
     let (mx, my, mz) = d
         .machine
@@ -705,7 +714,7 @@ Before cutting for real
 - Check that the thickness in Job setup is that of your scrap: the depths count from it.
 - Tick \"Air cut (run without cutting)\" in the operation for a first run: the tool then runs above the stock and nothing is cut. Untick it to cut.
 - After cutting, break the plates off their tabs, sand the tab marks and glue the box together.", &[("w", &u(spec.w)), ("dd", &u(spec.d)), ("h", &u(spec.h)), ("t", &u(t)), ("sw", &u(d.stock.w)), ("sh", &u(d.stock.h))]);
-    Ok(())
+    Ok((spec, margin))
 }
 
 #[cfg(test)]

@@ -112,7 +112,7 @@ fn exercise(json: &str) -> Vec<String> {
             ));
         }
         let _ = checks::run(&f.data, &o);
-        let _ = summary::describe(&f.data, &o, units, false);
+        let _ = summary::describe(&f.data, &o, units);
         let r = replay(&o.lines, &f.data);
         if r.moves
             .iter()

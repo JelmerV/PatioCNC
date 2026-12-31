@@ -11,8 +11,8 @@
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{Machine, Operation, ProjectData};
 use patiocnc_core::opkind::OpKind;
-use patiocnc_core::pieces::generate_parts_cached;
 use patiocnc_core::sample::{fill_kind, Kind as SampleKind};
+use patiocnc_core::sheets;
 use patiocnc_core::toolpath::{Cache, Cancel, GenError};
 use patiocnc_core::{load_project, shapes, Units};
 use std::collections::BTreeMap;
@@ -254,7 +254,7 @@ fn fixtures(quick: bool) -> Result<Vec<(String, ProjectData)>, String> {
 }
 
 fn gen(d: &ProjectData, cache: &Cache, cancel: &Cancel) -> Result<usize, GenError> {
-    generate_parts_cached(d, Units::Metric, cache, cancel).map(|p| p.len())
+    sheets::generate_cached(d, Units::Metric, cache, cancel).map(|p| p.len())
 }
 
 fn ms(d: Duration) -> f64 {

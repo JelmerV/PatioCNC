@@ -14,9 +14,24 @@ pub mod row;
 /// Draws the fields of `values` as one [`row::Section`] (the fields with a value first, then the on/off fields as check boxes; in a form
 /// whose values all belong to a check box, in the order of the form) and applies the user's changes. True when a value changed.
 pub fn form(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext) -> bool {
+    drawn(ui, id, values, ctx, |f| f.when != When::Own)
+}
+
+/// Only the fields `keys` of `values`, for a tool that says itself when they are shown (`When::Own`).
+pub fn some(ui: &mut Ui, id: &str, values: &mut Values, ctx: &FieldContext, keys: &[&str]) -> bool {
+    drawn(ui, id, values, ctx, |f| keys.contains(&f.key))
+}
+
+fn drawn(
+    ui: &mut Ui,
+    id: &str,
+    values: &mut Values,
+    ctx: &FieldContext,
+    wanted: impl Fn(&FieldSpec) -> bool,
+) -> bool {
     let form = values.form();
     // a field whose condition does not hold is not shown (it keeps its value)
-    let shown = |f: &FieldSpec| f.when != When::Own && values.shown(f.key);
+    let shown = |f: &FieldSpec| wanted(f) && values.shown(f.key);
     let mut rows: Vec<(&'static FieldSpec, FieldValue)> = form
         .iter()
         .filter(|f| shown(f))

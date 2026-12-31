@@ -29,6 +29,7 @@ pub(super) fn place_children(
         at: inst.clone(),
         outside: outside(d, p.id, &held),
         ops: ops_outside(d, p.id),
+        around: std::sync::Arc::new(crate::sheets::layout::around(d, inst.id)),
         tabs: Default::default(),
     }));
 }
@@ -122,7 +123,7 @@ pub(super) fn inside(inst: &PartInstance, placed: &PartInstance) -> PartInstance
     }
 }
 
-/// Gives the project what the editor changed (`opened`: as it was opened) of what is not the Part's, the stock and what belongs to the
+/// Gives the project what the editor changed (`opened`: as it was opened) of what is not the Part's, the sheets and what belongs to the
 /// operations and layers left out: the caller sees to those.
 pub(super) fn carry_over(d: &mut ProjectData, opened: &ProjectData, sub: &ProjectData) {
     // every field is named, so a new one has to be decided on here
@@ -138,6 +139,8 @@ pub(super) fn carry_over(d: &mut ProjectData, opened: &ProjectData, sub: &Projec
         notes,
         act,
         hidden_ops,
+        // the boards of plugs: `sheets::plugs`
+        sheets: _,
         // written back with the Part
         ops: _,
         oid: _,

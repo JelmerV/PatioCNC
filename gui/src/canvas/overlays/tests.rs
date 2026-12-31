@@ -267,10 +267,10 @@ fn flute_patterns_show_until_their_toolpath_does() {
     assert!(!painted(&mut a).contains(&"flute_paths"));
 }
 
-/// The lines of a plug piece stand where its operation has them, also when that has another place in the list than when the
-/// toolpath was made.
+/// The lines of a sheet stand where that sheet lies, also when it was moved or has another place in the list than when the toolpath was
+/// made, and those of a sheet that is gone nowhere.
 #[test]
-fn a_piece_is_drawn_where_its_own_operation_puts_it() {
+fn a_toolpath_is_drawn_where_its_own_sheet_lies() {
     let mut a = app();
     a.edit(None, |d| {
         let mut tool = patiocnc_core::setup::starter_tools(Default::default());
@@ -283,21 +283,25 @@ fn a_piece_is_drawn_where_its_own_operation_puts_it() {
             shapes::add_inlay(d, &[shape].into_iter().collect());
             let n = d.ops.len();
             let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
-            let mut piece = patiocnc_core::pieces::default_piece(&d.stock);
-            (piece.x, piece.y) = (x * 10., 500.);
-            shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+            let own = patiocnc_core::sheets::PlugPlace::OwnBoard;
+            shapes::put_plug_on_sheet(d, pocket, plug, &own).unwrap();
         }
     });
     a.regenerate();
-    assert_eq!(a.tp.state.pieces.len(), 2, "{:?}", a.tp.state.gen_error);
+    assert_eq!(a.tp.state.parts(), 3, "{:?}", a.tp.state.gen_error);
     a.ui.step = crate::app::Step::Operations;
-    let at = |a: &App| -> Vec<_> { toolpath::piece_places(a).map(|p| p.map(|c| c.0)).collect() };
-    assert_eq!(at(&a), [Some([400., 500.]), Some([1200., 500.])]);
-    a.edit(None, |d| d.ops.swap(1, 3));
-    assert!(a.gen_stale());
-    assert_eq!(at(&a), [Some([400., 500.]), Some([1200., 500.])]);
+    let (first, second) = (a.doc.data().sheets[0].id, a.doc.data().sheets[1].id);
+    let at = |a: &App| a.part_places();
+    let was = at(&a);
+    assert_eq!(was[0], Some([0., 0.]));
     a.edit(None, |d| {
-        d.ops.remove(1);
+        d.sheets.swap(0, 1);
+        let moved = d.sheets.iter_mut().find(|s| s.id == first).unwrap();
+        (moved.x, moved.y) = (moved.x + 5., 500.);
     });
-    assert_eq!(at(&a), [Some([400., 500.]), None]);
+    assert!(a.gen_stale());
+    let moved = was[1].map(|p| [p[0] + 5., 500.]);
+    assert_eq!(at(&a), [was[0], moved, was[2]]);
+    a.edit(None, |d| d.sheets.retain(|s| s.id != second));
+    assert_eq!(at(&a), [was[0], moved, None]);
 }

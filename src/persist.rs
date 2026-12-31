@@ -7,6 +7,8 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+pub mod set;
+
 static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
 /// Resolves symlinks so replacing writes to the link target instead of replacing the symlink itself.
@@ -26,6 +28,15 @@ fn resolve_target(path: &Path) -> io::Result<PathBuf> {
         },
         _ => Ok(path.to_path_buf()),
     }
+}
+
+/// The folder a file is in.
+fn dir_of(file: &Path) -> &Path {
+    (file.parent().filter(|p| !p.as_os_str().is_empty())).unwrap_or_else(|| Path::new("."))
+}
+
+fn name_of(file: &Path) -> String {
+    (file.file_name()).map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned())
 }
 
 /// Creates a uniquely named temporary file in `dir` next to `file_name`.
@@ -109,14 +120,7 @@ where
     E: From<io::Error>,
 {
     let target = resolve_target(path)?;
-    let dir = target
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".into());
+    let (dir, name) = (dir_of(&target), name_of(&target));
     let existing_perms = fs::metadata(&target).ok().map(|m| m.permissions());
     let (tmp, mut file) = create_temp(dir, &name)?;
     let res = (|| -> Result<T, E> {
@@ -145,14 +149,7 @@ pub fn write_atomic_checked(
     should_commit: impl FnOnce() -> bool,
 ) -> io::Result<bool> {
     let target = resolve_target(path)?;
-    let dir = target
-        .parent()
-        .filter(|p| !p.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    let name = target
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "file".into());
+    let (dir, name) = (dir_of(&target), name_of(&target));
     let existing_perms = fs::metadata(&target).ok().map(|m| m.permissions());
     let (tmp, mut file) = create_temp(dir, &name)?;
     let res = (|| -> io::Result<bool> {

@@ -26,15 +26,25 @@ impl Default for SurfaceTool {
 }
 
 impl App {
-    /// Adds the surfacing operation, as the dialog set it. With `fill_area` the stock becomes the size of the machine's work area first.
+    /// Adds the surfacing operation over the active sheet, as the dialog set it. With `fill_area` that sheet becomes the size of the
+    /// machine's work area first.
     pub fn add_surface(&mut self, spec: &SurfaceSpec, fill_area: bool) -> Option<String> {
+        let spec = &SurfaceSpec {
+            sheet: self.active_sheet(),
+            ..spec.clone()
+        };
         let r = patiocnc_core::commands::generate::add_surfacing(&mut self.doc, spec, fill_area);
         match self.command(r) {
-            Some(Ok(())) => Some(if spec.first {
-                tr("Surfacing added: it runs first.").into()
-            } else {
-                tr("Surfacing added: it runs last.").into()
-            }),
+            Some(Ok(takes)) => {
+                let added = match spec.first {
+                    true => tr("Surfacing added: it runs first."),
+                    false => tr("Surfacing added: it runs last."),
+                };
+                Some(match takes {
+                    Some(takes) => format!("{added} {takes}"),
+                    None => added.into(),
+                })
+            }
             Some(Err(e)) => Some(e),
             None => None,
         }
@@ -45,6 +55,7 @@ pub fn dialog(
     ctx: &egui::Context,
     tools: &mut crate::app::ToolWindows,
     doc: &crate::app::Document,
+    sheet: patiocnc_core::ids::ObjectId,
     tools_open: &mut bool,
     anchor: egui::Pos2,
 ) -> Option<(SurfaceSpec, bool)> {
@@ -85,7 +96,8 @@ pub fn dialog(
         let lw = [tr("Cutter"), tr("Depth"), tr("Pass depth"), tr("Stepover")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
         let spoil = tools.surface.spoil;
         let area = doc.data().machine.as_ref().map(|m| (m.x, m.y));
-        let note = if spoil { tr_f("The stock is {w} × {h}: change it in Stock if the bed is bigger.", &[("w", &crate::widgets::fmt_len(ui, doc.data().stock.w)), ("h", &crate::widgets::fmt_len(ui, doc.data().stock.h))]) } else { String::new() };
+        let stock = patiocnc_core::sheets::or_first(doc.data(), sheet).stock;
+        let note = if spoil { tr_f("The stock is {w} × {h}: change it in Stock if the bed is bigger.", &[("w", &crate::widgets::fmt_len(ui, stock.w)), ("h", &crate::widgets::fmt_len(ui, stock.h))]) } else { String::new() };
         match tools.surface.spec.as_mut() {
             None => { ui.label(tr("Add a flat cutter in the tool library first.")); }
             Some(s) => {
@@ -176,6 +188,7 @@ mod tests {
             stepover: 60.0,
             first: true,
             air: false,
+            sheet: patiocnc_core::ids::ObjectId::NONE,
         };
         let n = a.doc.data().loops.len();
         assert!(!a.run_tool("surface", |a| a.add_surface(&spec, false)));

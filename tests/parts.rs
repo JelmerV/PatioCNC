@@ -339,7 +339,7 @@ fn reserved_and_repeated_ids_of_parts_and_instances_load_clean() {
 }
 
 #[test]
-fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
+fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_sheet() {
     let mut d = shapes::blank_project().data;
     d.stock.w = 300.0;
     d.loops
@@ -381,24 +381,9 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
     );
     assert!(d.loops[0].uses_operation(plug));
     generate(&d, Units::Metric).unwrap();
-    // on a separate piece: rebuilt from the instance's placed pocket
-    shapes::put_plug_on_piece(
-        &mut d,
-        pocket,
-        plug,
-        Some(patiocnc_core::model::PlugPiece {
-            x: 0.0,
-            y: 0.0,
-            w: 100.0,
-            h: 100.0,
-            t: 6.0,
-            mat: "wood".into(),
-            zr: "ll".into(),
-            zm: "top".into(),
-            zh: 0.0,
-            same: false,
-        }),
-    );
+    // on another sheet: rebuilt from the instance's placed pocket
+    let board = patiocnc_core::sheets::PlugPlace::New(patiocnc_core::sheets::plug_stock(&d.stock));
+    shapes::put_plug_on_sheet(&mut d, pocket, plug, &board).unwrap();
     assert_eq!(d.loops.len(), 1);
     let pb2 = shapes::bbox(&d.loops[0]).unwrap();
     assert!(((pb2[2] - pb2[0]) - w).abs() < 1e-3);
@@ -410,12 +395,12 @@ fn an_inlay_on_a_one_instance_part_makes_its_plug_beside_it_and_on_a_piece() {
         OpKind::Inlay
     )
     .is_some());
-    let e = generate(&d, Units::Metric).unwrap_err();
+    let e = patiocnc_core::sheets::generate(&d, Units::Metric).unwrap_err();
     assert!(
         e.contains("group 'Triangle', which is there 2 times"),
         "{e}"
     );
-    assert!(patiocnc_core::pieces::generate_parts(&d, Units::Metric).is_err());
+    assert!(patiocnc_core::sheets::generate(&d, Units::Metric).is_err());
 }
 
 #[test]

@@ -9,7 +9,8 @@ use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::*;
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
-use patiocnc_core::{expand, generate, shapes, Output};
+use patiocnc_core::sheets::{self, SheetOutput};
+use patiocnc_core::{expand, shapes, Output};
 use std::collections::BTreeMap;
 
 /// A closed outline of a plate, hole or part: its box and the outline around it.
@@ -154,6 +155,44 @@ fn drawing(rng: &mut Rng, kind: OpKind) -> (ProjectData, Vec<Drawn>) {
     (d, all.into_iter().map(|(_, d)| d).collect())
 }
 
+/// Where the second sheet starts.
+const SECOND_X: f64 = 1250.0;
+
+/// What lies right of the first plate goes to a second sheet. Both are high enough for all copies.
+fn on_two_sheets(d: &mut ProjectData, drawn: &mut [Drawn]) {
+    let from = 145.0 * scale(d.ops[0].p.kind);
+    d.stock.h = 6000.0;
+    let stock = d.stock.clone();
+    d.sheets.push(Sheet {
+        id: ObjectId::NONE,
+        x: SECOND_X,
+        y: 0.0,
+        stock,
+        clamps: None,
+    });
+    for l in &mut d.loops {
+        if shapes::bbox(l).is_some_and(|b| b[0] >= from) {
+            shapes::translate(l, SECOND_X, 0.0);
+        }
+    }
+    for b in drawn.iter_mut().filter(|b| b.lo[0] >= from) {
+        (b.lo[0], b.hi[0]) = (b.lo[0] + SECOND_X, b.hi[0] + SECOND_X);
+    }
+    patiocnc_core::ids::normalize(d);
+}
+
+/// The outlines on sheet `k`, from its corner. Those of the other one go nowhere near it.
+fn of_sheet(drawn: &[Drawn], k: usize) -> Vec<Drawn> {
+    let on = |b: &Drawn| usize::from(b.lo[0] >= SECOND_X) == k;
+    let x = k as f64 * SECOND_X;
+    let moved = |b: &Drawn| Drawn {
+        lo: [b.lo[0] - x, b.lo[1]],
+        hi: [b.hi[0] - x, b.hi[1]],
+        around: b.around.filter(|a| on(b) && on(&drawn[*a])),
+    };
+    drawn.iter().map(moved).collect()
+}
+
 /// The shapes `g` cuts as loose shapes, in any order.
 fn loose(rng: &mut Rng, g: &ProjectData) -> ProjectData {
     let mut d = expand::cutting(g).into_owned();
@@ -241,15 +280,20 @@ fn too_soon(o: &Output, drawn: &[Drawn]) -> Vec<(usize, usize)> {
 fn compared(
     kind: OpKind,
     seeds: std::ops::Range<u64>,
+    several: bool,
 ) -> (BTreeMap<&'static str, usize>, Vec<String>) {
     let mut seen = BTreeMap::new();
     let mut wrong = vec![];
     for seed in seeds {
         let mut rng = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ kind as u64);
-        let (d, drawn) = drawing(&mut rng, kind);
+        let (mut d, mut drawn) = drawing(&mut rng, kind);
+        if several {
+            on_two_sheets(&mut d, &mut drawn);
+        }
+        let drawn = [0, 1].map(|k| of_sheet(&drawn, k));
         let g = grouped(&mut rng, &d);
         let d = loose(&mut rng, &g);
-        let program = |d: &ProjectData| generate(d, Units::Metric).map_err(|e| e.to_string());
+        let program = |d: &ProjectData| sheets::generate(d, Units::Metric);
         let (a, b) = match (program(&d), program(&g)) {
             (Ok(a), Ok(b)) => (a, b),
             (a, b) => {
@@ -261,9 +305,14 @@ fn compared(
                 continue;
             }
         };
+        let on = |all: &[SheetOutput]| all.iter().map(|p| p.index).collect::<Vec<_>>();
+        if on(&a) != on(&b) {
+            wrong.push(format!("{kind:?} {seed}: sheets {:?} {:?}", on(&a), on(&b)));
+            continue;
+        }
         if matches!(kind, OpKind::Outside | OpKind::Inside | OpKind::Online) {
-            for o in [&a, &b] {
-                let soon = too_soon(o, &drawn);
+            for part in a.iter().chain(&b) {
+                let soon = too_soon(&part.out, &drawn[part.index]);
                 if !soon.is_empty() {
                     wrong.push(format!(
                         "{kind:?} {seed}: cut after what is around it: {soon:?}"
@@ -271,29 +320,32 @@ fn compared(
                 }
             }
         }
-        let same = work(&a, &b);
-        let mut what = match same {
-            Work::Same => "same program",
-            Work::Order => "another order",
-            Work::Entry => "another way in",
-            Work::Other(..) => "another cut",
-        };
-        // an outline without a start point is begun where the tool comes from, and its automatic tabs are laid out from there
-        if matches!(same, Work::Other(..)) && a.tab_marks.len() == b.tab_marks.len() {
-            let bare = |d: &ProjectData| {
-                let mut d = d.clone();
-                d.ops.iter_mut().for_each(|o| o.p.tabs = false);
-                program(&d)
+        for (n, (a, b)) in a.iter().zip(&b).enumerate() {
+            let (a, b) = (&a.out, &b.out);
+            let same = work(a, b);
+            let mut what = match same {
+                Work::Same => "same program",
+                Work::Order => "another order",
+                Work::Entry => "another way in",
+                Work::Other(..) => "another cut",
             };
-            if let (true, Ok(a), Ok(b)) = (d.ops[0].p.tabs, bare(&d), bare(&g)) {
-                if !matches!(work(&a, &b), Work::Other(..)) {
-                    what = "tabs elsewhere";
+            // an outline without a start point is begun where the tool comes from, and its automatic tabs are laid out from there
+            if matches!(same, Work::Other(..)) && a.tab_marks.len() == b.tab_marks.len() {
+                let bare = |d: &ProjectData| {
+                    let mut d = d.clone();
+                    d.ops.iter_mut().for_each(|o| o.p.tabs = false);
+                    program(&d)
+                };
+                if let (true, Ok(a), Ok(b)) = (d.ops[0].p.tabs, bare(&d), bare(&g)) {
+                    if !matches!(work(&a[n].out, &b[n].out), Work::Other(..)) {
+                        what = "tabs elsewhere";
+                    }
                 }
             }
-        }
-        *seen.entry(what).or_default() += 1;
-        if what == "another cut" {
-            wrong.push(format!("{kind:?} {seed}: {same:?}"));
+            *seen.entry(what).or_default() += 1;
+            if what == "another cut" {
+                wrong.push(format!("{kind:?} {seed}: {same:?}"));
+            }
         }
     }
     (seen, wrong)
@@ -313,15 +365,19 @@ fn groups_cut_what_their_shapes_cut_loose() {
             // these take seconds each
             let slow = matches!(kind, OpKind::VCarve | OpKind::Inlay | OpKind::Plug);
             let n = seeds.unwrap_or(if slow { 3 } else { 30 });
-            s.spawn(move || (kind, compared(kind, from..from + n)))
+            // a third of them again on two sheets
+            let work = move |several, n| compared(kind, from..from + n, several);
+            s.spawn(move || (kind, [work(false, n), work(true, n.div_ceil(3))]))
         };
         let work: Vec<_> = kinds.into_iter().map(run).collect();
         work.into_iter().map(|w| w.join().unwrap()).collect()
     });
     let mut wrong = vec![];
-    for (kind, (seen, bad)) in all {
-        eprintln!("{}: {seen:?}", kind.as_str());
-        wrong.extend(bad);
+    for (kind, found) in all {
+        for (seen, bad) in found {
+            eprintln!("{}: {seen:?}", kind.as_str());
+            wrong.extend(bad);
+        }
     }
     assert!(wrong.is_empty(), "{}: {}", wrong.len(), wrong.join("\n"));
 }

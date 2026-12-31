@@ -108,6 +108,8 @@ note_codes! {
     DepthExceedsStock => "stock.depth-exceeds-thickness", Stock;
     /// Shapes reach beyond the stock (`checks::drawing` says it in Design).
     OutsideStock => "stock.shapes-outside", Stock;
+    /// Shapes with an operation lie on none of several sheets and are not cut (`checks::drawing` says it in Design).
+    BesideSheets => "stock.shapes-beside-sheets", Stock;
     /// The stock is larger than the machine's work area (`checks::drawing` says it in Design).
     StockExceedsMachine => "machine.stock-exceeds-area", Machine;
     /// Shapes that no operation cuts (`checks::drawing` says it in Design).

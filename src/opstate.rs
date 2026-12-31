@@ -191,9 +191,9 @@ pub struct Made<'a> {
 ///   are of the old result); the others take the toolpath findings that name them.
 ///
 /// The findings that count ([`Finding::counts`]) are those the Checks list has, so that the two always say the same. One with no
-/// operation is about the whole project and counts for none; one whose index names no operation is ignored. The findings of
-/// separately cut pieces (`pieces`, parts after the first) belong in `Made::findings` too: every part keeps every operation in the
-/// same order, so their indices name the same operations.
+/// operation is about the whole project and counts for none; one whose index names no operation is ignored. The findings of the
+/// other sheets (`sheets::generate`) belong in `Made::findings` too: every sheet's job keeps every operation in the same order, so
+/// their indices name the same operations.
 pub fn signals(now: &ProjectData, drawing: &[Finding], toolpath: Toolpath<'_>) -> Vec<OpSignals> {
     let made = match toolpath {
         Toolpath::Made(m) => Some(m),
@@ -294,6 +294,7 @@ mod tests {
 
     fn finding(kind: Kind, op: Option<usize>) -> Finding {
         Finding {
+            sheet: None,
             remedy: None,
             kind,
             op,
@@ -626,9 +627,9 @@ mod tests {
         );
     }
 
-    /// The findings of a separately cut piece name the operations of the whole project: every part keeps every operation in order.
+    /// The findings of a sheet name the operations of the whole project: every job keeps every operation in order.
     #[test]
-    fn piece_jobs_keep_every_operation_in_order() {
+    fn the_jobs_of_the_sheets_keep_every_operation_in_order() {
         let mut f = crate::shapes::blank_project();
         let d = &mut f.data;
         d.loops.push(crate::shapes::new_rect(
@@ -641,18 +642,19 @@ mod tests {
         let sel: crate::selection::Selection = [d.loops[0].id].into_iter().collect();
         assert!(crate::shapes::add_operation(d, &sel, crate::opkind::OpKind::Inlay).is_none());
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-        let piece = crate::pieces::default_piece(&d.stock);
-        crate::shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+        let board = crate::sheets::plug_stock(&d.stock);
+        crate::shapes::put_plug_on_sheet(d, pocket, plug, &crate::sheets::PlugPlace::New(board))
+            .unwrap();
         let d = f.data;
-        let (main, pieces) = crate::pieces::split(&d);
-        assert!(!pieces.is_empty(), "the fixture cuts a plug from a piece");
+        let jobs = crate::sheets::jobs(&d);
+        assert_eq!(jobs.len(), 2, "the fixture cuts a plug from another sheet");
         let ids = |p: &ProjectData| p.ops.iter().map(|o| o.id).collect::<Vec<_>>();
-        assert_eq!(ids(&main), ids(&d));
-        for pj in &pieces {
-            assert_eq!(ids(&pj.data), ids(&d));
+        for job in &jobs {
+            assert_eq!(ids(&job.data), ids(&d));
         }
-        // so a piece's finding about the plug lands on the plug
-        let k = pieces[0].op_index;
+        // so a finding about the plug on its sheet lands on the plug
+        let k = d.ops.iter().position(|o| o.id == plug).unwrap();
+        assert!(jobs[1].has(k) && !jobs[0].has(k));
         let cam = [finding(Kind::TooDeep, Some(k))];
         let made = Made {
             data: &d,

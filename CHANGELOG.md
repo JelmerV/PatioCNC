@@ -35,6 +35,9 @@ which is not changed. PutiaCNC projects still open.
   imported drawing.
 - **One list of warnings.** *Checks* in the header counts every warning and opens the list. Each one names the operation, says what to do
   and leads to the setting. Export asks about them first, and they no longer move the drawing.
+- **Several sheets in one project.** *+ Sheet* puts another board beside the first, with its own size, material, zero and clamps. A part is
+  cut from the sheet it lies on, and each sheet gets its own G-code file.
+- **Nest fills several sheets** and can add as many as the parts need. A sheet that is cut already can be locked for it.
 - **Export is now Preview**, with the operations on the left and a *Job summary* on the right. *Export G-code…* is one button, in the header.
 - **Most design tools open in the side panel**, no longer over the drawing.
 - **A blocked action says why.**

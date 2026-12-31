@@ -11,6 +11,7 @@ use patiocnc_core::selection::Selection;
 use std::path::{Path, PathBuf};
 
 mod panel_intents;
+mod sheets;
 #[path = "../../tests/common/vcarve_clamps.rs"]
 mod vcarve_clamps;
 

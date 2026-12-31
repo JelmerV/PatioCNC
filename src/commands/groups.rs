@@ -127,7 +127,7 @@ fn sound(before: &ProjectData, w: &ProjectData) -> Result<(), Miss> {
 /// The project `w` as it is after the repairs and the refresh that follow a step on `before`.
 fn afterwards(before: &ProjectData, w: &ProjectData) -> ProjectData {
     let mut now = w.clone();
-    follow(before, &mut now);
+    follow(before, &mut now, false);
     repair(before, &mut now);
     now
 }
@@ -143,7 +143,7 @@ fn only_regrouped(
     let mut lost = vec![];
     if linked::any(before) {
         let after = |w: &mut ProjectData| {
-            follow(before, w);
+            follow(before, w, false);
             repair(before, w);
         };
         let kept = linked::keep_outlines(before, w, memo, after);
@@ -183,7 +183,7 @@ fn same_program(before: &ProjectData, now: &ProjectData, same: &Same) -> bool {
         return false;
     }
     let program = |d: &ProjectData, units| -> Result<Vec<Vec<String>>, String> {
-        let parts = crate::pieces::generate_parts(d, units)?;
+        let parts = crate::sheets::generate(d, units)?;
         Ok(parts.iter().map(|p| p.out.lines.to_vec()).collect())
     };
     [Units::Metric, Units::Imperial]

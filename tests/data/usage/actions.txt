@@ -35,6 +35,14 @@ Ungroup
 Unlink
 EditGroup
 SkipCut
+AddSheet
+DuplicateSheet
+RenameSheet
+ZoomToSheet
+MoveToNextSheet
+NestSheet
+LockSheetNesting
+RemoveSheet
 ToolSelect
 ToolNode
 ToolLine
@@ -90,6 +98,7 @@ SampleShapedRelief
 SampleDiamondSign
 SampleOval
 SampleFlutedColumn
+SampleTwoSheets
 AddPocket
 AddProfile
 Generate

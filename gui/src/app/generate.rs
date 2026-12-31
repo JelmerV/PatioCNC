@@ -73,6 +73,12 @@ impl App {
         self.tp.stale_ops(&self.doc, open.as_deref())
     }
 
+    /// [`Self::stale_ops`] for each sheet.
+    pub fn stale(&mut self) -> Option<patiocnc_core::stale::Stale> {
+        let open = self.tp.gen_stale().then(|| self.open_job()).flatten();
+        self.tp.stale(&self.doc, open.as_deref()).cloned()
+    }
+
     /// Starts working out the toolpath on a worker thread, so the window keeps answering while a big job is generated.
     /// If an older job is still running, sets its cancellation flag and starts the newer request at once.
     pub fn start_generation(&mut self) {
@@ -102,8 +108,7 @@ impl App {
         let worker_cancel = cancel.clone();
         self.tp.jobs.gen_job = Some(crate::jobs::Job::spawn(&self.ctx, "toolpath", move || {
             let t = std::time::Instant::now();
-            let r =
-                patiocnc_core::pieces::generate_parts_cached(&data, units, &cache, &worker_cancel);
+            let r = patiocnc_core::sheets::generate_cached(&data, units, &cache, &worker_cancel);
             (r, t.elapsed().as_secs_f64() * 1000.0)
         }));
         self.tp.jobs.gen_cancel = Some(cancel);
@@ -188,8 +193,9 @@ impl App {
     /// Blocks until the lines of *What this will do* are read (tests only).
     #[cfg(test)]
     pub fn finish_summary(&mut self) {
-        while self.tp.state.output.is_some() {
-            if (self.tp).read_summary(&self.ctx, &self.doc) {
+        let sheet = self.active_sheet();
+        while self.tp.state.of_sheet(sheet).is_some() {
+            if (self.tp).read_summary(&self.ctx, sheet) {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(1));
@@ -223,7 +229,7 @@ impl App {
         self.tp.state.gen_from = Some(std::sync::Arc::clone(&data));
         self.tp.state.gen_units = Some(units);
         let t = std::time::Instant::now();
-        let r = patiocnc_core::pieces::generate_parts_cached(
+        let r = patiocnc_core::sheets::generate_cached(
             &data,
             units,
             &self.tp.state.gen_cache,
@@ -265,17 +271,17 @@ impl App {
 
     pub(crate) fn apply_generated(
         &mut self,
-        r: Result<Vec<patiocnc_core::pieces::PartOutput>, Note>,
+        r: Result<Vec<patiocnc_core::sheets::SheetOutput>, Note>,
         ms: f64,
     ) {
         self.tp.state.out_ver += 1;
         // the program this one replaces is freed beside the window: a big one is millions of lines, and freeing them took a frame
         let old = (
             self.tp.state.output.take(),
-            std::mem::take(&mut self.tp.state.pieces),
+            std::mem::take(&mut self.tp.state.others),
+            self.tp.state.first.take(),
             self.tp.state.out_from.take(),
         );
-        let were: Vec<_> = old.1.iter().map(|pp| pp.job.op_id).collect();
         if old.0.is_some() {
             // a line picked was of the program before
             self.ui.v3.goto_line = None;
@@ -302,16 +308,16 @@ impl App {
                         self.command(r);
                     }
                 }
-                let mut parts = parts.into_iter();
-                self.tp.state.output = parts.next().map(|p| std::sync::Arc::new(p.out));
-                self.tp.state.pieces = parts
-                    .filter_map(|p| {
-                        p.piece.map(|job| PiecePart {
-                            job,
-                            output: std::sync::Arc::new(p.out),
-                        })
-                    })
-                    .collect();
+                let mut parts = parts.into_iter().map(|p| SheetPart {
+                    index: p.index,
+                    id: p.id,
+                    data: p.data,
+                    output: std::sync::Arc::new(p.out),
+                });
+                self.tp.state.first = parts.next();
+                self.tp.state.others = parts.collect();
+                let first = self.tp.state.first.as_ref();
+                self.tp.state.output = first.map(|p| std::sync::Arc::clone(&p.output));
                 self.tp.state.gen_error = None;
             }
             Err(mut e) => {
@@ -320,23 +326,6 @@ impl App {
                 self.tp.state.out_from = None;
                 self.tp.state.gen_error = Some(e);
             }
-        }
-        // the pieces are picked by their place in the list: the pick stays with the piece, or goes to the main one when it is gone
-        let pieces = &self.tp.state.pieces;
-        let now = |part: usize| match part.checked_sub(1).and_then(|i| were.get(i)) {
-            Some(id) => (pieces.iter())
-                .position(|pp| pp.job.op_id == *id)
-                .map_or(0, |i| i + 1),
-            None => part,
-        };
-        self.tp.state.gcode_part = now(self.tp.state.gcode_part);
-        let v3 = &mut self.ui.v3;
-        // the 3D view aims at a part once, when it shows another one than it was built for: what stands there of a piece that is gone is
-        // of no part of this program, so the camera goes to the one that takes its place
-        let gone = v3.built_part > 0 && now(v3.built_part) == 0;
-        (v3.part, v3.built_part) = (now(v3.part), now(v3.built_part));
-        if gone {
-            v3.built_part = usize::MAX;
         }
         self.tp.state.gen_ms = ms;
         self.record_generation(ms, false);
@@ -353,13 +342,13 @@ impl App {
         if self.tp.state.gen_pending {
             return;
         }
-        let Some((made, main, pieces)) = self.programs() else {
+        let Some((made, parts)) = self.programs() else {
             return;
         };
         let ver = self.tp.state.out_ver;
         let debug_checks = self.scenes.debug_checks;
         self.tp.jobs.checks_job = Some(crate::jobs::Job::spawn(&self.ctx, "checks", move || {
-            let found = job::run(&made, &main, &borrowed(&pieces));
+            let found = job::run(&made, &programs_of(&parts));
             if debug_checks {
                 eprintln!(
                     "checks: {} findings, tool0 flute {:?}",
@@ -371,18 +360,28 @@ impl App {
         }));
     }
 
-    /// The project the programs on hand were made from, the main one and those of the plug pieces, each with its own job.
-    fn programs(&self) -> Option<(Arc<ProjectData>, Arc<Output>, Vec<PiecePart>)> {
+    /// The project the programs on hand were made from, and the program of each sheet.
+    fn programs(&self) -> Option<(Arc<ProjectData>, Vec<SheetPart>)> {
         let st = &self.tp.state;
-        Some((st.out_from.clone()?, st.output.clone()?, st.pieces.clone()))
+        st.output.as_ref()?;
+        let parts = st.first.iter().chain(&st.others).cloned().collect();
+        Some((st.out_from.clone()?, parts))
+    }
+
+    /// Where the toolpath of each sheet stands on the canvas, in the order of the parts: where that sheet lies now, because a sheet
+    /// moves with everything on it. `None` for one that is gone.
+    pub fn part_places(&self) -> Vec<Option<[f64; 2]>> {
+        let (st, now) = (&self.tp.state, patiocnc_core::sheets::all(self.doc.data()));
+        (st.first.iter().chain(&st.others))
+            .map(|p| now.iter().find(|s| s.id == p.id).map(|s| [s.x, s.y]))
+            .collect()
     }
 
     /// Takes over what was found in the programs of version `v`, unless they are gone.
     fn take_checks(&mut self, v: u64, found: job::Found) {
         let made = self.tp.state.out_from.clone();
         if let Some(made) = made.filter(|_| v == self.tp.state.out_ver) {
-            self.tp.state.clamp_hits = patiocnc_core::checks::clamp_hits(&found);
-            self.tp.state.clamps_checked = made.clamps.len();
+            self.tp.state.clamp_hits = super::toolpaths::ClampHits::of(&found, &made);
             self.tp.state.checks.set(found, &made);
             // the finding that was picked was one of the list before
             self.ui.check_sel = None;
@@ -402,7 +401,7 @@ impl App {
                 // Scene hook (`PATIOCNC_CHECK_SHOW`): press "Show in 3D" on this warning.
                 if let Some(i) = self.scenes.check_show {
                     if i < self.tp.state.checks.len() {
-                        crate::checkui::show_in_3d(&self.tp, &mut self.ui, i);
+                        self.show_finding(i);
                     }
                 }
                 false
@@ -411,8 +410,8 @@ impl App {
             // the toolpath is still good, and so is what the generator said about it: what is missing is said beside that
             crate::jobs::Poll::Lost => {
                 self.tp.jobs.checks_job = None;
-                if let Some((made, main, pieces)) = self.programs() {
-                    let found = job::unchecked(&made, &main, &borrowed(&pieces));
+                if let Some((made, parts)) = self.programs() {
+                    let found = job::unchecked(&made, &programs_of(&parts));
                     self.take_checks(self.tp.state.out_ver, found);
                 }
                 false
@@ -421,12 +420,18 @@ impl App {
     }
 }
 
-fn borrowed(pieces: &[PiecePart]) -> Vec<job::Piece<'_>> {
-    pieces.iter().map(|p| (&p.job, &*p.output)).collect()
+fn programs_of(parts: &[SheetPart]) -> Vec<job::Program<'_>> {
+    (parts.iter())
+        .map(|p| job::Program {
+            index: p.index,
+            data: &p.data,
+            out: &p.output,
+        })
+        .collect()
 }
 
 /// The worker stopped without an answer: a fault in the generator.
-fn generator_lost() -> Note {
+pub(super) fn generator_lost() -> Note {
     Note::error(NoteCode::Internal, tr("The toolpath could not be generated (internal error). Please report it with the project file."))
 }
 

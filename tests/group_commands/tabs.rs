@@ -143,6 +143,41 @@ fn even_tabs_outside_the_opened_group_stay_where_they_were_cut() {
     }
 }
 
+/// With several sheets too, where every program counts from the corner of its own sheet.
+#[test]
+fn even_tabs_outside_the_opened_group_stay_on_every_sheet() {
+    for apart in [false, true] {
+        let mut d = tabbed(OpKind::Outside, false).data().clone();
+        let mut sheet = d.stock.clone();
+        (sheet.w, sheet.h) = (d.stock.w.max(3000.0), d.stock.h.max(3000.0));
+        let at = [d.stock.w + 40.0, 15.0];
+        d.sheets.push(patiocnc_core::model::Sheet {
+            id: patiocnc_core::ids::ObjectId::NONE,
+            x: at[0],
+            y: at[1],
+            stock: sheet,
+            clamps: None,
+        });
+        for l in d.loops.iter_mut().filter(|l| apart && l.id.get() > 5) {
+            shapes::translate(l, at[0] + 60.0, at[1] + 60.0);
+        }
+        patiocnc_core::ids::normalize(&mut d);
+        let mut doc = document(d);
+        let at = group(&mut doc, &ids(&[1, 3]));
+        let before = doc.data().clone();
+        let note = switched(&mut doc, at);
+        assert!(note.is_empty(), "{note}");
+        assert!(doc.data().ops[0].p.tab_pts.is_some());
+        let programs = |d: &ProjectData| {
+            let made = patiocnc_core::sheets::generate(&without(d, at), Units::Metric).unwrap();
+            made.into_iter().map(|s| s.out.gcode()).collect::<Vec<_>>()
+        };
+        let (was, now) = (programs(&before), programs(doc.data()));
+        assert_eq!(was.len(), 1 + usize::from(apart));
+        assert!(was == now, "apart {apart}");
+    }
+}
+
 /// Linked copies have one set of tabs: moved ones cut the same, and a turned one is told of when it does not.
 #[test]
 fn even_tabs_of_linked_copies_outside_stay_or_it_is_said() {

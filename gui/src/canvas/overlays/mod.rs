@@ -36,9 +36,9 @@ mod toolpath;
 /// The slots of the canvas's own painting that overlays go in, in paint order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum Layer {
-    /// Under the stock: the grid and the machine's work area.
+    /// Under everything: the grid, the machine's work area and the sheets on them.
     Table,
-    /// On the stock and its pieces, under the relief, the work zero and the shapes: clamps.
+    /// On the sheets, under the relief, the work zero and the shapes: the labels of the sheets, clamps.
     Stock,
     /// Over the shapes, under array copies, tool previews and the selection: what the lists point at, operation badges.
     Shapes,
@@ -166,6 +166,36 @@ pub(crate) const MACHINE_AREA: Overlay = Overlay {
     paint: sheet::machine_area,
 };
 
+/// The sheets.
+pub(crate) const SHEETS: Overlay = Overlay {
+    id: "sheets",
+    layer: Layer::Table,
+    steps: ANY,
+    visible: |_| true,
+    switch: None,
+    paint: sheet::sheets,
+};
+
+/// With several sheets: the label above each, the outline of the active one, and the ones that what is dragged will be on.
+pub(crate) const SHEET_LABELS: Overlay = Overlay {
+    id: "sheet_labels",
+    layer: Layer::Stock,
+    steps: ANY,
+    visible: |a| patiocnc_core::sheets::several(a.doc.data()),
+    switch: None,
+    paint: sheet::labels,
+};
+
+/// What is not cut because it lies on none of several sheets.
+pub(crate) const WAITING: Overlay = Overlay {
+    id: "waiting_parts",
+    layer: Layer::Marks,
+    steps: ANY,
+    visible: |a| patiocnc_core::sheets::several(a.doc.data()),
+    switch: None,
+    paint: sheet::waiting,
+};
+
 /// Clamps, and the clamps the toolpath runs into.
 pub(crate) const CLAMPS: Overlay = Overlay {
     id: "clamps",
@@ -242,7 +272,7 @@ pub(crate) const FLUTE: Overlay = Overlay {
     paint: flute::paint,
 };
 
-/// The toolpath, the rapid moves when they are on, and the toolpaths of separate pieces.
+/// The toolpath, the rapid moves when they are on, of every sheet.
 pub(crate) const TOOLPATH: Overlay = Overlay {
     id: "toolpath",
     layer: Layer::Marks,
@@ -394,10 +424,13 @@ pub(crate) const RULERS: Overlay = Overlay {
 pub(crate) static OVERLAYS: &[Overlay] = &[
     GRID,
     MACHINE_AREA,
+    SHEETS,
+    SHEET_LABELS,
     CLAMPS,
     HISTORY_GHOSTS,
     LISTED_HIDDEN,
     BADGES,
+    WAITING,
     TABS,
     FLUTE,
     TOOLPATH,

@@ -143,8 +143,8 @@ fn every_typed_intent_matches_its_project_helper() {
     let second = d.layers.iter().find(|l| l.id == layer2()).unwrap().clone();
     for intent in [
         Intent::Stock(stock),
-        Intent::Clamps(clamps),
-        Intent::Clamps(vec![]),
+        Intent::Clamps(ObjectId::NONE, clamps),
+        Intent::Clamps(ObjectId::NONE, vec![]),
         Intent::AddOperation(sel(&[2]), OpKind::Pocket),
         Intent::AddOperation(sel(&[1, 12]), OpKind::Outside),
         Intent::Operation(Box::new(op)),
@@ -186,7 +186,7 @@ fn asking_for_what_is_there_makes_no_step_and_opens_no_gesture() {
     let d = doc.data().clone();
     for intent in [
         Intent::Stock(d.stock.clone()),
-        Intent::Clamps(d.clamps.clone()),
+        Intent::Clamps(ObjectId::NONE, d.clamps.clone()),
         Intent::Operation(Box::new(d.ops[1].clone())),
         Intent::Operations(vec![op1(), op2()], Edit::Tool(d.ops[0].p.tool.clone())),
         Intent::Operations(vec![op1()], Edit::Flag(Field::Ramp, d.ops[0].p.ramp)),
@@ -662,4 +662,52 @@ fn the_selection_bar_takes_a_name_away_when_only_spaces_are_typed() {
     assert!(named(&mut doc, "   ").changed.any());
     assert_eq!(names(&doc), ["", "", ""]);
     assert!(!named(&mut doc, "").changed.any());
+}
+
+/// The board on a plug's card: typing is one gesture, a larger sheet moves the next one along, a refusal says why and changes nothing.
+#[test]
+fn a_sheets_board_is_typed_as_one_gesture_and_moves_the_next_sheet() {
+    use crate::commands::sheets;
+    let mut doc = doc();
+    let small = doc.data().stock.clone();
+    let first = sheets::add(&mut doc, ObjectId::NONE).unwrap().value.id;
+    sheets::add(&mut doc, ObjectId::NONE).unwrap();
+    let before = doc.data().clone();
+    let wide = |w: f64| {
+        let stock = crate::model::Stock { w, ..small.clone() };
+        Intent::Sheet(first, stock)
+    };
+    assert!(wide(small.w + 50.0).is_gesture());
+    assert!(!apply(&mut doc, &wide(small.w)).unwrap().changed.any());
+    for w in [small.w + 10.0, small.w + 50.0] {
+        assert!(apply(&mut doc, &wide(w)).unwrap().changed.any());
+    }
+    doc.end_continuous();
+    let now = &doc.data().sheets;
+    assert_eq!(now[0].stock.w, small.w + 50.0);
+    assert_eq!(now[1].x, before.sheets[1].x + 50.0);
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(doc.data().sheets, before.sheets, "one step");
+    // the first, from the stock card
+    for w in [small.w + 10.0, small.w + 80.0] {
+        let stock = crate::model::Stock { w, ..small.clone() };
+        let out = apply(&mut doc, &Intent::Stock(stock)).unwrap();
+        let Some(Note::Reboard(done)) = &out.value else {
+            panic!("{:?}", out.value)
+        };
+        assert!(out.changed.any() && done.note.is_none() && done.effects.started.is_empty());
+    }
+    doc.end_continuous();
+    assert_eq!(doc.data().stock.w, small.w + 80.0);
+    assert_eq!(doc.data().sheets[0].x, before.sheets[0].x + 80.0);
+    doc.undo(Scope::All).unwrap();
+    assert_eq!(doc.data(), &before, "one step");
+    let refused = apply(&mut doc, &wide(-5.0)).unwrap();
+    assert!(!refused.changed.any());
+    assert!(matches!(refused.value, Some(Note::Sheet(why)) if !why.is_empty()));
+    let gone = Intent::Sheet(ObjectId::from_wire(9999), small.clone());
+    assert!(matches!(
+        apply(&mut doc, &gone).unwrap().value,
+        Some(Note::Sheet(_))
+    ));
 }

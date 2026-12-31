@@ -1,32 +1,49 @@
 //! Every warning about a finished job in one list: what the generator said while it made each program ([`Output::notes`]), what the
 //! checks find in it ([`super::run`]) and, with [`warnings`], what is wrong with the drawing. The window, the setup sheet and the
 //! command line all say this list, so that none of them knows of a warning another one leaves out.
-use super::{bounds, numbers, Finding, Kind};
+use super::{numbers, Finding, Kind};
 use crate::i18n::{tr, tr_f, tr_nf};
 use crate::model::ProjectData;
-use crate::opkind::Setting;
-use crate::pieces::{self, PartOutput, PieceJob};
 use crate::post::ToolChangeMode;
 use crate::program::{NumberFrom, ToolRef};
 use crate::shapes;
+use crate::sheets::{self, SheetOutput};
 use crate::toolpath::note::{Category, Note, NoteCode, NoteLevel, Remedy};
 use crate::toolpath::{tool_label, Output};
 use crate::unit_text::in_units;
 use crate::Units;
 
-/// A separate piece of stock with its program.
-pub type Piece<'a> = (&'a PieceJob, &'a Output);
-/// The findings with the program they are about: 0 the main one, then the pieces.
+/// The program of one sheet, with what it was made from.
+#[derive(Clone, Copy)]
+pub struct Program<'a> {
+    /// The sheet's place in `sheets::all`.
+    pub index: usize,
+    pub data: &'a ProjectData,
+    pub out: &'a Output,
+}
+
+impl<'a> From<&'a SheetOutput> for Program<'a> {
+    fn from(s: &'a SheetOutput) -> Self {
+        Self {
+            index: s.index,
+            data: &s.data,
+            out: &s.out,
+        }
+    }
+}
+
+/// The findings with the program they are about, as a place in the list of programs. What is true of the whole job, or of the settings of
+/// an operation, is there once, with the first program that says it, and about no sheet when others say it too.
 pub type Found = Vec<(usize, Finding)>;
 
-/// The findings about the programs of the job `made`: `main` and that of each separate piece.
-pub fn run(made: &ProjectData, main: &Output, pieces: &[Piece<'_>]) -> Found {
-    collect(made, main, pieces, true)
+/// The findings about the programs of the job `made`.
+pub fn run(made: &ProjectData, programs: &[Program<'_>]) -> Found {
+    collect(made, programs, true)
 }
 
 /// What is known when the checks stopped with an error: what the generator said, and that the checks did not run.
-pub fn unchecked(made: &ProjectData, main: &Output, pieces: &[Piece<'_>]) -> Found {
-    let mut found = collect(made, main, pieces, false);
+pub fn unchecked(made: &ProjectData, programs: &[Program<'_>]) -> Found {
+    let mut found = collect(made, programs, false);
     found.push((0, not_run()));
     found
 }
@@ -62,20 +79,17 @@ pub fn survived<T>(_of: Of, check: impl FnOnce() -> T) -> Option<T> {
 
 /// All that is wrong with the job `made`, drawing included, the most serious first and of those operation by operation. When the
 /// checks of the drawing or of the programs stop with an error, what is known without those, and that they did not run.
-pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
-    let Some((main, rest)) = parts.split_first() else {
+pub fn warnings(made: &ProjectData, parts: &[SheetOutput]) -> Found {
+    if parts.is_empty() {
         return vec![];
-    };
-    let pieces: Vec<Piece<'_>> = rest
-        .iter()
-        .filter_map(|p| Some((p.piece.as_ref()?, &p.out)))
-        .collect();
+    }
+    let programs: Vec<Program<'_>> = parts.iter().map(Program::from).collect();
     let drawing = survived(Of::Drawing, || super::drawing(made));
-    let programs = survived(Of::Programs, || run(made, &main.out, &pieces));
-    let looked = drawing.is_some() || programs.is_none();
+    let checked = survived(Of::Programs, || run(made, &programs));
+    let looked = drawing.is_some() || checked.is_none();
     let drawing = drawing.into_iter().flatten().filter(Finding::counts);
     let mut found: Found = drawing.map(|f| (0, f)).collect();
-    found.extend(programs.unwrap_or_else(|| unchecked(made, &main.out, &pieces)));
+    found.extend(checked.unwrap_or_else(|| unchecked(made, &programs)));
     if !looked {
         found.push((0, not_run()));
     }
@@ -83,29 +97,34 @@ pub fn warnings(made: &ProjectData, parts: &[PartOutput]) -> Found {
     found
 }
 
-/// A finding in one sentence, with its lengths in `units` and the piece when that is not the main stock. `names`: the names of the job's cutters ([`crate::unit_text::tool_names`]).
-pub fn sentence(
-    parts: &[PartOutput],
-    part: usize,
-    f: &Finding,
-    units: Units,
-    names: &[String],
-) -> String {
+impl Finding {
+    /// The name of the sheet of `d` it is about, when `d` has several.
+    pub fn sheet_name(&self, d: &ProjectData) -> Option<String> {
+        let sheet = self.sheet.filter(|_| sheets::several(d))?;
+        Some(sheets::label(d, sheet))
+    }
+
+    /// Its words, after the name of the sheet of `d` it is about.
+    pub fn told(&self, d: &ProjectData) -> String {
+        self.named(d, self.msg.clone())
+    }
+
+    fn named(&self, d: &ProjectData, said: String) -> String {
+        match self.sheet_name(d) {
+            Some(sheet) => tr_f("{sheet}: {rest}", &[("sheet", &sheet), ("rest", &said)]),
+            None => said,
+        }
+    }
+}
+
+/// A finding about the job `made` in one sentence, with its lengths in `units` and the sheet it is about when there are several.
+/// `names`: the names of the job's cutters ([`crate::unit_text::tool_names`]).
+pub fn sentence(made: &ProjectData, f: &Finding, units: Units, names: &[String]) -> String {
     // its words are about the window, where the checks run again
     if f.kind == Kind::Unchecked {
         return f.kind.title().into();
     }
-    let said = in_units(&f.msg, units, names);
-    match parts.get(part).and_then(|p| p.piece.as_ref()) {
-        Some(piece) => tr_f(
-            "{piece}: {rest}",
-            &[
-                ("piece", &pieces::piece_name(piece.op_index)),
-                ("rest", &said),
-            ],
-        ),
-        None => said,
-    }
+    f.named(made, in_units(&f.msg, units, names))
 }
 
 /// The findings of a list for a place that is too small for all of them: those that say the same clamps are hit by several operations
@@ -179,16 +198,16 @@ pub fn news<'a>(
     .collect()
 }
 
-/// What the `files` of a split program warn of and the one program, with the notes `known`, did not, in sentences: once for all of
-/// them, or with the names of those it is about.
-pub fn of_files(files: &[(String, &Output)], known: &[Note]) -> Vec<String> {
+/// What the `files` of a split job warn of and the one program of their sheet, with the notes that each file comes with, did not, in
+/// sentences: once for all of them, or with the names of those it is about.
+pub fn of_files(files: &[(String, &Output, &[Note])]) -> Vec<String> {
     // a line number of the G-code is no difference
     let same = |a: &Note, b: &Note| {
         let by_text = matches!(a.code, NoteCode::PostNote | NoteCode::Other);
         a.code == b.code && a.op == b.op && (!by_text || a.text == b.text)
     };
     let mut new: Vec<(String, Vec<&str>)> = vec![];
-    for (name, out) in files {
+    for (name, out, known) in files {
         let of_file = out.notes.iter().filter(|n| warns(n));
         for n in of_file.filter(|n| !known.iter().any(|k| same(k, n))) {
             let text = n.sentence();
@@ -223,6 +242,7 @@ fn finding(kind: Kind, op: Option<usize>, msg: String) -> Finding {
         msg,
         clamps: vec![],
         remedy: None,
+        sheet: None,
     }
 }
 
@@ -234,6 +254,7 @@ fn kind_of(code: NoteCode) -> Kind {
         // through a blank thinner than the plug: into what the blank lies on
         N::InlayPlugTooTall => Kind::Spoilboard,
         N::DepthExceedsStock => Kind::DeeperThanStock,
+        N::BesideSheets => Kind::BesideSheets,
         N::OutsideStock | N::PhotoOutsideStock | N::ReliefOutsideStock => Kind::OutsideStock,
         N::StockExceedsMachine => Kind::StockExceedsMachine,
         N::MachineLimits | N::CustomFeedsHeld | N::ReliefNoRoughingTool => Kind::ToolLoad,
@@ -292,19 +313,20 @@ fn of_note(n: &Note, out: &Output) -> Finding {
     f
 }
 
-fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool) -> Found {
+fn collect(made: &ProjectData, programs: &[Program<'_>], check: bool) -> Found {
     let drawing = survived(Of::Drawing, || super::drawing(made)).unwrap_or_default();
     let drawn = |kind| drawing.iter().any(|f| f.kind == kind);
     let (outside, too_large) = (drawn(Kind::OutsideStock), drawn(Kind::StockExceedsMachine));
-    let main_data = pieces::split(made).0;
-    let parts = std::iter::once((None, &main_data, main)).chain(
-        pieces
-            .iter()
-            .map(|(job, out)| (Some(*job), &job.data, *out)),
-    );
-    let mut found: Found = vec![];
-    for (part, (piece, data, out)) in parts.enumerate() {
-        let mut checked = if check { super::run(data, out) } else { vec![] };
+    let beside = drawn(Kind::BesideSheets);
+    let several = sheets::several(made);
+    let mut all: Vec<(usize, Finding, bool)> = vec![];
+    for (part, program) in programs.iter().enumerate() {
+        let Program { index, data, out } = *program;
+        let mut checked = if check {
+            super::run_sheet(made, index, data, out)
+        } else {
+            vec![]
+        };
         let has = |op: Option<usize>, code: NoteCode| {
             let mut own = out.notes.iter().filter(|n| n.op == op);
             own.find(|n| n.code == code)
@@ -320,41 +342,45 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
             of.map(|f| f.op).collect()
         };
         let (into_table, loose) = (ops_of(Kind::Spoilboard), ops_of(Kind::CutLoose));
-        let idle = nothing_cut(data, piece, out, &checked);
+        let idle = nothing_cut(data, out, &checked);
         let why: Vec<&Note> = idle.iter().filter_map(|(_, n)| *n).collect();
         // a pocket or an inside profile that cuts nothing does so because its tool fits in none of its shapes, and says that once
         checked.retain(|f| f.kind != Kind::TooSmall || !idle.iter().any(|(g, _)| g.op == f.op));
-        // what is said of the machine or the job says the same of every program
-        let shared = |n: &Note| match n.code.category() {
-            Category::Machine => n.code != NoteCode::StockExceedsMachine,
-            Category::Post | Category::General => true,
-            _ => n.op.is_some(),
-        };
-        let mut add = |f: Finding, shared: bool| {
-            let same = |g: &Finding| {
-                (g.kind, g.op, g.at, g.count, &g.msg) == (f.kind, f.op, f.at, f.count, &f.msg)
-            };
-            match found.iter_mut().find(|(_, g)| shared && same(g)) {
-                // it goes with the program that cuts the operation
-                Some(old) if f.op.is_some() && f.op == piece.map(|p| p.op_index) => old.0 = part,
-                Some(_) => {}
-                None => found.push((part, f)),
+        // what is said of the machine, the job or the settings of an operation says the same of every program
+        let shared = |n: &Note| match n.op {
+            Some(_) => {
+                let kind = kind_of(n.code);
+                matches!(kind, Kind::Setting | Kind::ToolLoad | Kind::ToolNotUsed)
+            }
+            None => {
+                let of = n.code.category();
+                matches!(of, Category::Machine | Category::Post | Category::General)
             }
         };
+        // the program of the sheet that an operation cuts on says what there is to say of it
+        let elsewhere = |n: &Note| {
+            let cuts = |d: &ProjectData| n.op.is_none_or(|k| sheets::cuts_with(d, k));
+            !cuts(data) && programs.iter().any(|p| cuts(p.data))
+        };
+        let mut add = |mut f: Finding, shared: bool| {
+            f.sheet = several.then_some(index);
+            all.push((part, f, shared));
+        };
         for f in checked {
-            let shared = f.op.is_none() && f.mv.is_none();
+            let shared = f.op.is_none() && f.mv.is_none() && f.kind != Kind::ZeroMismatch;
             add(f, shared);
         }
-        for n in out.notes.iter().filter(|n| warns(n)) {
+        for n in out.notes.iter().filter(|n| warns(n) && !elsewhere(n)) {
             let said = match n.code {
                 NoteCode::DepthExceedsStock => {
                     into_table.contains(&n.op) || has(n.op, NoteCode::InlayPlugTooTall).is_some()
                 }
                 NoteCode::InlayPlugTooTall => into_table.contains(&n.op),
                 NoteCode::TabsSkipped => loose.contains(&n.op),
-                // the drawing says these in the same list, of every piece and of the main stock
+                // the drawing says these in the same list, of every sheet
                 NoteCode::OutsideStock => outside,
-                NoteCode::StockExceedsMachine => piece.is_some() || too_large,
+                NoteCode::StockExceedsMachine => too_large,
+                NoteCode::BesideSheets => beside,
                 NoteCode::OpenPathsSkipped
                 | NoteCode::NeedsClosedShapes
                 | NoteCode::InlayNoClosedShapes => {
@@ -368,30 +394,50 @@ fn collect(made: &ProjectData, main: &Output, pieces: &[Piece<'_>], check: bool)
                 add(of_note(n, out), shared(n));
             }
         }
-        if let Some(p) = piece {
-            if let Some(msg) = bounds::too_large(data, Some(p.op_index)) {
-                let mut f = finding(Kind::StockExceedsMachine, Some(p.op_index), msg);
-                f.remedy = Some(Remedy::Setting {
-                    op: f.op,
-                    setting: Setting::PieceStock,
-                });
-                add(f, false);
-            }
-        }
         for (f, _) in idle {
-            add(f, true);
+            add(f, false);
         }
     }
+    let mut found = shared_once(all, programs);
     once_each(&mut found, &drawing);
-    let programs: Vec<&Output> = std::iter::once(main)
-        .chain(pieces.iter().map(|p| p.1))
-        .collect();
     let post = crate::post::for_machine(&made.machine_or_default());
     if post.is_ok_and(|p| p.caps.tool_change == ToolChangeMode::Atc) {
-        let clash = tool_numbers(&programs);
+        let clash = tool_numbers(programs);
         found.extend(clash.map(|msg| (0, finding(Kind::ToolNumbers, None, msg))));
     }
     found
+}
+
+/// Makes one line of what is `shared` by every program it can be said of, without a sheet. What only some of them have stays a line for
+/// each, with its sheet.
+fn shared_once(all: Vec<(usize, Finding, bool)>, programs: &[Program<'_>]) -> Found {
+    let same = |f: &Finding, g: &Finding| {
+        (g.kind, g.op, g.at, g.count, &g.msg) == (f.kind, f.op, f.at, f.count, &f.msg)
+    };
+    let mut found: Vec<(usize, Finding, bool)> = Vec::with_capacity(all.len());
+    for (part, f, shared) in all {
+        let twin = |(p, g, s): &&(usize, Finding, bool)| *p == part && *s && same(&f, g);
+        if !shared || !found.iter().any(|g| twin(&g)) {
+            found.push((part, f, shared));
+        }
+    }
+    let mut out: Found = Vec::with_capacity(found.len());
+    let mut said: Vec<Finding> = vec![];
+    for (part, f, shared) in &found {
+        if *shared && said.iter().any(|g| same(f, g)) {
+            continue;
+        }
+        let has = |k: usize| found.iter().any(|(p, g, s)| *p == k && *s && same(f, g));
+        let can = |p: &Program<'_>| f.op.is_none_or(|k| sheets::cuts_with(p.data, k));
+        let every = programs.iter().enumerate().all(|(k, p)| has(k) || !can(p));
+        let mut f = f.clone();
+        if *shared && every && (0..programs.len()).any(|k| k != *part && has(k)) {
+            said.push(f.clone());
+            f.sheet = None;
+        }
+        out.push((*part, f));
+    }
+    out
 }
 
 /// Leaves out what the list says twice of one operation in the same words: once in one program, and not again when the check of the
@@ -401,7 +447,8 @@ fn once_each(found: &mut Found, drawing: &[Finding]) {
     let same = |f: &Finding, g: &Finding| (f.op, &f.msg, &f.clamps) == (g.op, &g.msg, &g.clamps);
     let mut kept: Found = Vec::with_capacity(found.len());
     for (part, f) in found.drain(..) {
-        let drawn = |g: &Finding| g.counts() && same(&f, g);
+        let here = |g: &Finding| g.sheet.is_none() || g.sheet == f.sheet;
+        let drawn = |g: &Finding| g.counts() && here(g) && same(&f, g);
         if !placed(&f) && drawing.iter().any(drawn) {
             continue;
         }
@@ -425,9 +472,9 @@ fn once_each(found: &mut Found, drawing: &[Finding]) {
 
 /// Says that the files of the job number their tools each in its own way, when one that is run after another takes the wrong tool
 /// from the rack because of it.
-fn tool_numbers(programs: &[&Output]) -> Option<String> {
+fn tool_numbers(programs: &[Program<'_>]) -> Option<String> {
     let used: Vec<Vec<&ToolRef>> = (programs.iter())
-        .map(|p| p.program.tools_used().iter().map(|u| u.tool).collect())
+        .map(|p| p.out.program.tools_used().iter().map(|u| u.tool).collect())
         .collect();
     let first =
         |a: &ToolRef, b: &ToolRef| a.from == NumberFrom::FirstUse || b.from == NumberFrom::FirstUse;
@@ -453,7 +500,6 @@ fn tool_numbers(programs: &[&Output]) -> Option<String> {
 /// checks found (`checked`) can say it too.
 fn nothing_cut<'a>(
     data: &ProjectData,
-    piece: Option<&PieceJob>,
     out: &'a Output,
     checked: &[Finding],
 ) -> Vec<(Finding, Option<&'a Note>)> {
@@ -466,17 +512,13 @@ fn nothing_cut<'a>(
     let mut found = vec![];
     for (k, o) in data.ops.iter().enumerate().filter(|(k, _)| !cuts[*k]) {
         let mut shapes = data.loops.iter().filter(|l| l.uses_operation(o.id));
-        let here = match piece {
-            Some(p) => p.op_index == k,
-            None => !pieces::is_piece_op(o),
-        };
         // no shapes at all, or only open ones where closed ones are needed: the drawing says that
         let some = if o.p.kind.cuts_model() {
             true
         } else {
             shapes.any(|l| l.closed() || o.p.kind.takes_open_shapes())
         };
-        if !here || !some {
+        if !some {
             continue;
         }
         let mine = || out.notes.iter().filter(|n| n.op == Some(k));

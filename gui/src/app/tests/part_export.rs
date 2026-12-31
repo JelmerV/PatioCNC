@@ -67,7 +67,7 @@ fn nudge_all(a: &mut App, dx: f64, dy: f64) {
 
 /// The program of a project, made on its own.
 fn program(d: &ProjectData) -> String {
-    let made = patiocnc_core::pieces::generate_parts(d, Units::Metric).unwrap();
+    let made = patiocnc_core::sheets::generate(d, Units::Metric).unwrap();
     assert_eq!(made.len(), 1);
     made[0].out.program_text()
 }

@@ -34,6 +34,7 @@ pub(super) enum Card {
 pub(super) fn imports_section(
     ui: &mut Ui,
     d: &patiocnc_core::model::ProjectData,
+    sheet: &patiocnc_core::sheets::SheetView,
     edit_ver: u64,
     rebuilding: bool,
     act: &mut Option<(Card, GroupAct)>,
@@ -46,8 +47,8 @@ pub(super) fn imports_section(
     if !crate::widgets::sidebar_header(ui, "imports", tr("Imported")) {
         return;
     }
-    let (sw, sh) = (d.stock.w, d.stock.h);
-    let zero = d.stock.work_zero_xy();
+    let (sw, sh) = (sheet.stock.w, sheet.stock.h);
+    let zero = sheet.work_zero();
     if let Some(mut bd) = d.backdrop.clone() {
         let bd = &mut bd;
         egui::Frame::group(ui.style()).show(ui, |ui| {
@@ -70,7 +71,7 @@ pub(super) fn imports_section(
             }
             if fit {
                 bd.w = sw.min(sh / bd.aspect);
-                bd.x = (sw - bd.w) / 2.0; bd.y = (sh - bd.h()) / 2.0;
+                bd.x = sheet.x + (sw - bd.w) / 2.0; bd.y = sheet.y + (sh - bd.h()) / 2.0;
             }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
@@ -130,7 +131,7 @@ pub(super) fn imports_section(
                 let k = (sw / (rel.nx as f64 * rel.res)).min(sh / (rel.ny as f64 * rel.res));
                 if rel.scale > k { rel.scale = k; }
                 let (w, h) = rel.size();
-                rel.x = (sw - w) / 2.0; rel.y = (sh - h) / 2.0;
+                rel.x = sheet.x + (sw - w) / 2.0; rel.y = sheet.y + (sh - h) / 2.0;
             }
         });
         if d.relief.as_ref() != Some(rel) {

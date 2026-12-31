@@ -4,7 +4,7 @@
 //! `App::edit`, so its undo is the same whichever way it was started.
 use super::{Action as Request, App, Mode, Scope, Step, ToolWin};
 use crate::frame::Side;
-use eframe::egui::{self, Key, Modifiers, Ui};
+use eframe::egui::{self, Key, Modifiers};
 use patiocnc_core::curve::{NodeType as Node, SegType};
 use patiocnc_core::drawing_export::Format;
 use patiocnc_core::i18n::{n_, tr, tr_f};
@@ -12,6 +12,7 @@ use patiocnc_core::tools::{Chord, ToolDescriptor};
 use patiocnc_core::usage::Surface;
 use patiocnc_core::workflow::{self, StepOf};
 
+mod controls;
 mod reasons;
 mod shortcut;
 use reasons::*;
@@ -60,6 +61,14 @@ pub enum ActionId {
     Unlink,
     EditGroup,
     SkipCut,
+    AddSheet,
+    DuplicateSheet,
+    RenameSheet,
+    ZoomToSheet,
+    MoveToNextSheet,
+    NestSheet,
+    LockSheetNesting,
+    RemoveSheet,
     // Draw
     ToolSelect,
     ToolNode,
@@ -118,6 +127,7 @@ pub enum ActionId {
     SampleDiamondSign,
     SampleOval,
     SampleFlutedColumn,
+    SampleTwoSheets,
     // Operations
     AddPocket,
     AddProfile,
@@ -377,6 +387,14 @@ pub static ACTIONS: &[Action] = &[
     act!(Unlink, n_("Unlink"), Edit, Any, keys: [cmd_shift(Key::U)], palette: Some("part detach own make unique"), why: |a| some(patiocnc_core::why::groups::unlink(a.doc.data(), a.doc.selection())), run: |a, _| a.unlink_selection(), tip: n_("The selected copy becomes a group of its own: the other copies stay as they are")),
     act!(EditGroup, n_("Edit group"), Edit, Design, keys: [], palette: Some("part open inside change"), why: App::edit_group_why, run: |a, _| a.edit_group(), tip: n_("Opens the group to change what is in it (double-click a group does the same). Linked copies change with it")),
     act!(SkipCut, n_("Don't cut this group"), Edit, Any, keys: [], palette: Some("part skip omit exclude"), why: inst_why, run: |a, _| a.toggle_skip_selection(), tip: n_("The group stays in the drawing but no operation cuts it"), checked: |a| a.selection_skipped()),
+    act!(AddSheet, n_("Add sheet"), Edit, Any, keys: [], palette: Some("board stock plate more"), why: App::sheets_why, run: |a, _| a.add_sheet(), tip: n_("Another board beside this one, of the same size, material and zero. What is drawn on it is cut from it, in a file of its own")),
+    act!(DuplicateSheet, n_("Duplicate sheet"), Edit, Any, keys: [], palette: Some("board stock plate copy with everything on it"), why: App::sheets_why, run: |a, _| a.duplicate_sheet()),
+    act!(RenameSheet, n_("Rename sheet…"), Edit, Any, keys: [], palette: Some("board stock plate name"), why: App::several_why, run: |a, ctx| a.rename_sheet(ctx)),
+    act!(ZoomToSheet, n_("Zoom to sheet"), Edit, Design, keys: [], palette: Some("board stock plate view fit"), why: App::several_why, run: |a, _| a.zoom_to_sheet(a.active_sheet())),
+    act!(MoveToNextSheet, n_("Move to next sheet"), Edit, Any, keys: [], palette: Some("board stock plate other selection"), why: App::to_sheet_why, run: |a, _| a.move_to_next_sheet()),
+    act!(NestSheet, n_("Nest this sheet…"), Edit, Design, keys: [], palette: Some("board stock plate pack layout"), why: App::nest_sheet_why, run: |a, _| a.nest_sheet()),
+    act!(LockSheetNesting, n_("Lock for nesting"), Edit, Any, keys: [], palette: Some("board stock plate sheet keep"), why: |a| a.several_why().or_else(|| a.sheets_why()), run: |a, _| a.lock_sheet_nesting(), tip: n_("Nest puts nothing on this sheet and leaves what lies on it where it is"), checked: |a| a.sheet().stock.nest_lock && a.several_why().is_none()),
+    act!(RemoveSheet, n_("Remove sheet"), Edit, Any, keys: [], palette: Some("board stock plate delete"), why: |a| a.several_why().or_else(|| a.sheets_why()), run: |a, _| a.remove_sheet()),
     // Draw
     act!(ToolSelect, n_("Select / move"), Draw, Design, keys: [plain(Key::V)], palette: Some("tool selection pointer"), why: ok, run: |a, _| a.choose_tool(Mode::Select)),
     act!(ToolNode, n_("Edit points"), Draw, Design, keys: [plain(Key::N)], palette: Some("tool node vertex"), why: ok, run: |a, _| a.choose_tool(Mode::Node)),
@@ -448,6 +466,7 @@ pub static ACTIONS: &[Action] = &[
     act!(SampleDiamondSign, n_("Diamond inlay sign"), Generate, Any, keys: [], palette: Some("sample project example showcase diamond engraving pocket plug"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::DiamondSign)), tip: n_("A framed sign with a V-engraved diamond pattern and a contrasting PatioCNC logo inlay")),
     act!(SampleOval, n_("Oval sign"), Generate, Any, keys: [], palette: Some("sample project example vcarve"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::Oval)), tip: n_("An oval plate with its name V-carved in the middle, text following the oval, a fine border and four holding tabs; needs a work area of about 260 x 170 mm; the Notes tab explains it")),
     act!(SampleFlutedColumn, n_("Fluted column"), Generate, Any, keys: [], palette: Some("sample project example flute groove pattern"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::FlutedColumn)), tip: n_("The face of a column with carved flutes that run out at the capital and a woven band at each end, made to fit your machine; the Notes tab explains it")),
+    act!(SampleTwoSheets, n_("Box on two sheets"), Generate, Any, keys: [], palette: Some("sample project example boards lid"), why: ok, run: |a, _| a.request(Request::Sample(patiocnc_core::sample::Kind::TwoSheets)), tip: n_("A finger-joint box and its lid from two boards of different thickness: two sheets in one project, each with its own program; the Notes tab explains it")),
     // Operations
     act!(AddPocket, n_("Add pocket operation"), Operations, Operations, keys: [], palette: Some("machine cut geometry clear"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Pocket)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Pocket)),
     act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Outside)),
@@ -627,115 +646,6 @@ impl App {
                 self.run_action_from(ctx, id, Surface::Shortcut);
             }
         }
-    }
-}
-
-impl App {
-    /// A menu row for `id`: its label, first key, hover text, and why it is greyed out (a toggle is a check box). True when it
-    /// was clicked (the menu is closed and the action run).
-    pub fn menu_item(&mut self, ui: &mut Ui, id: ActionId) -> bool {
-        self.menu_row(ui, id, false)
-    }
-
-    /// Like [`App::menu_item`], with the action's short label (inside a submenu that names it).
-    pub fn menu_item_short(&mut self, ui: &mut Ui, id: ActionId) -> bool {
-        self.menu_row(ui, id, true)
-    }
-
-    fn menu_row(&mut self, ui: &mut Ui, id: ActionId, short: bool) -> bool {
-        let a = action(id);
-        let text = match (short, a.short) {
-            (true, Some(s)) => tr(s).to_string(),
-            _ => label(self, a),
-        };
-        if let Some(checked) = a.checked {
-            let mut on = checked(self);
-            if crate::widgets::check(ui, &mut on, &text).changed() {
-                crate::usage::action(id, crate::usage::menu_surface(), false);
-                (a.run)(self, ui.ctx());
-            }
-            return false;
-        }
-        let why = (a.why)(self);
-        let r = ui
-            .add_enabled(
-                why.is_none(),
-                egui::Button::new(text).shortcut_text(key_text(a)),
-            )
-            .on_disabled_hover_text(why.unwrap_or_default());
-        let r = match (a.tip_with, a.tip) {
-            (Some(f), _) => r.on_hover_text(f(self)),
-            (None, Some(t)) => r.on_hover_text(tr(t)),
-            (None, None) => r,
-        };
-        if self.tried_action(&r, id, crate::usage::menu_surface()) {
-            // the menu lies over the message
-            ui.close();
-            return false;
-        }
-        if r.clicked() {
-            ui.close();
-            let ctx = ui.ctx().clone();
-            self.run_action_from(&ctx, id, crate::usage::menu_surface());
-            return true;
-        }
-        false
-    }
-
-    /// A button for `id` (a header action such as Generate, Checks or Export): greyed out with its reason when it cannot run. True when it was clicked and
-    /// run.
-    pub fn action_button(&mut self, ui: &mut Ui, id: ActionId, button: egui::Button) -> bool {
-        let a = action(id);
-        let why = (a.why)(self);
-        let k = key_text(a);
-        let what = match (a.tip_with, a.tip) {
-            (Some(f), _) => f(self),
-            (None, Some(t)) => tr(t).to_string(),
-            (None, None) => label(self, a),
-        };
-        let tip = if k.is_empty() {
-            what
-        } else {
-            format!("{what} ({k})")
-        };
-        let r = ui
-            .add_enabled(why.is_none(), button)
-            .on_disabled_hover_text(why.unwrap_or_default())
-            .on_hover_text(tip);
-        self.tried_action(&r, id, Surface::Header);
-        if r.clicked() {
-            let ctx = ui.ctx().clone();
-            self.run_action_from(&ctx, id, Surface::Header);
-            return true;
-        }
-        false
-    }
-
-    /// An icon button for `id` (the header's Undo/Redo), with the action's label as its tip ("Undo Resize rectangle (Ctrl+Z)"),
-    /// filled when it is the `primary` one of the step.
-    pub fn action_icon_button(
-        &mut self,
-        ui: &mut Ui,
-        id: ActionId,
-        icon: crate::icons::Icon,
-        primary: bool,
-    ) -> bool {
-        let a = action(id);
-        let why = (a.why)(self);
-        let k = key_text(a);
-        let tip = if k.is_empty() {
-            label(self, a)
-        } else {
-            format!("{} ({k})", label(self, a))
-        };
-        let r =
-            crate::icons::icon_button_why(ui, icon, primary && why.is_none(), why.as_deref(), &tip);
-        if r.clicked() && why.is_none() {
-            let ctx = ui.ctx().clone();
-            self.run_action_from(&ctx, id, Surface::Header);
-            return true;
-        }
-        false
     }
 }
 

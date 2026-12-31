@@ -6,6 +6,7 @@ use crate::app::{App, Level, Mode};
 use eframe::egui::{self, Key, Modifiers, Vec2};
 use patiocnc_core::curve::{pen, MAX_ABS_MM};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::shapes::{self, Drawing};
 
@@ -33,11 +34,17 @@ pub struct DynIn {
     pub diam: bool,
     /// The lengths are in inches (the unit shown), not mm.
     pub inch: bool,
+    /// The sheet that was active when typing began: X and Y count from its XY zero.
+    pub on: ObjectId,
     /// Where the panel hangs, near the pointer where it was when typing began.
     pub pos: egui::Pos2,
 }
 
 impl DynIn {
+    /// What X and Y count from.
+    fn zero(&self, app: &App) -> (f64, f64) {
+        patiocnc_core::sheets::or_first(app.doc.data(), self.on).work_zero()
+    }
     /// Whether field `k` is an angle (degrees); the others are lengths.
     fn is_angle(&self, k: usize) -> bool {
         matches!((self.kind, k), (Kind::Segment, 1) | (Kind::Radial, 3))
@@ -209,8 +216,9 @@ fn drill_points(app: &App, out: &Out) -> Option<Vec<LoopData>> {
 }
 
 /// What Enter would add, as outlines for the preview (world mm): one polyline per outline or mark.
-pub fn preview(app: &App, hover: [f64; 2], zero: (f64, f64)) -> Option<Vec<Vec<[f64; 2]>>> {
+pub fn preview(app: &App, hover: [f64; 2]) -> Option<Vec<Vec<[f64; 2]>>> {
     let d = app.canvas.dyn_in.as_ref()?;
+    let zero = d.zero(app);
     let closed = |l: LoopData| -> Vec<[f64; 2]> {
         let mut v: Vec<[f64; 2]> = l
             .pts
@@ -266,7 +274,6 @@ pub fn drive(
     app: &mut App,
     pointer_over: bool,
     hover: Option<[f64; 2]>,
-    zero: (f64, f64),
     canvas: egui::Rect,
 ) {
     let usable = matches!(
@@ -336,6 +343,7 @@ pub fn drive(
             focus: true,
             diam: app.canvas.shapes.circle_diam,
             inch: app.ui.disp_in,
+            on: app.active_sheet(),
             pos: at,
         });
     }
@@ -458,7 +466,7 @@ pub fn drive(
         app.say(Level::Error, msg);
         (d.active, d.focus) = (k, true);
     } else if enter {
-        let res = hover.and_then(|h| evaluate(&d, last_point(app), h, zero));
+        let res = hover.and_then(|h| evaluate(&d, last_point(app), h, d.zero(app)));
         match res {
             Some(out) => {
                 if let Some(drawn) = drawing(app, &out) {
@@ -502,6 +510,7 @@ mod tests {
             focus: false,
             diam: false,
             inch: false,
+            on: ObjectId::NONE,
             pos: egui::Pos2::ZERO,
         }
     }

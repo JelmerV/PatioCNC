@@ -3,7 +3,7 @@
 //! example is what the generator writes today, and the sky.
 use patiocnc_core::text::{relay_group, RelayFont};
 use patiocnc_core::toolpath::NoteLevel;
-use patiocnc_core::{checks, pieces, shapes, svg, Units};
+use patiocnc_core::{checks, shapes, sheets, svg, Units};
 
 fn read(name: &str) -> String {
     let path = format!("{}/website/gallery/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -23,11 +23,10 @@ fn the_example_cuts_without_findings() {
         y: 380.0,
         ..Default::default()
     });
-    let parts = pieces::generate_parts(&f.data, Units::Metric).unwrap();
+    let parts = sheets::generate(&f.data, Units::Metric).unwrap();
     assert_eq!(parts.len(), 2, "the board and the Moon's plug");
-    let (main, _) = pieces::split(&f.data);
     for part in &parts {
-        let d = part.piece.as_ref().map_or(&main, |p| &p.data);
+        let d = &part.data;
         let bad: Vec<_> = part
             .out
             .notes

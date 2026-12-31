@@ -8,6 +8,7 @@ reference for public claims in its area: change the page when the behaviour chan
 | [Getting started](features/getting-started.md) | The setup assistant and machine catalogue, the quick tour, sample projects and installers. |
 | [Workspace and interface](features/interface.md) | The three steps, menus, panels, layers and clamps, preferences, messages and updates. |
 | [Drawing and editing](features/drawing.md) | Drawing tools, snapping, selecting, transforming, arrays, groups and the joinery generators. |
+| [Sheets](features/sheets.md) | Several sheets in one project, moving parts between them and nesting over them. |
 | [Text and import](features/text-and-import.md) | The text tool, single-line fonts, vector and picture import, tracing and the backdrop. |
 | [Operations and toolpaths](features/operations.md) | Profile, pocket, V-carve, drill, bore, inlay and their options: clearing, entries, rest machining, feeds, pauses and warnings. |
 | [Pen drawing, 3D relief and photo V-carve](features/pen-relief-photo.md) | Plotter mode and Draw operations, 3D models, relief from shapes and photo V-carve. |

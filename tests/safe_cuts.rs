@@ -712,7 +712,7 @@ fn a_change_to_a_pen_asks_to_stop_a_spindle_run_by_hand() {
     let change = o.lines.iter().find(|l| l.contains("to the pen")).unwrap();
     assert!(change.contains("Stop the spindle"), "{change}");
     // and the summary at the top counts it as the tool change it is
-    let rows = patiocnc_core::summary::describe(&d, &o, Units::Metric, false);
+    let rows = patiocnc_core::summary::describe(&d, &o, Units::Metric);
     assert!(
         rows.iter()
             .any(|r| r.text.contains("pauses 1 time for you to change the tool")),

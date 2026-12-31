@@ -30,6 +30,7 @@ fn list_action(change: &Change) -> Option<Action> {
         Change::Shape(edit) => action(edit, |id| id.get(), |shape| shape.id),
         Change::Part(edit) => action(edit, |id| id.get(), |part| part.id),
         Change::Instance(edit) => action(edit, |id| id.get(), |instance| instance.id),
+        Change::Sheet(edit) => action(edit, |id| id.get(), |sheet| sheet.id),
         Change::Layer(edit) => action(edit, |id| id.get() as u64, |layer| layer.id),
         Change::Group(edit) => action(edit, |id| id as u64, |group| group.id),
         Change::Array(edit) => action(edit, |id| id as u64, |array| array.id),

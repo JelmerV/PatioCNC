@@ -3,10 +3,11 @@ use super::seat::{bounds, Fit, Pair};
 use super::surface::{Blank, P2};
 use crate::toolpath_hunt::drawing;
 use patiocnc_core::document::Document;
-use patiocnc_core::model::{PlugPiece, ProjectData, Tool, Units};
+use patiocnc_core::model::{ProjectData, Stock, Tool, Units};
 use patiocnc_core::opkind::OpKind;
+use patiocnc_core::sheets::{self, PlugPlace};
 use patiocnc_core::toolpath::NoteCode;
-use patiocnc_core::{ids, pieces, shapes};
+use patiocnc_core::{ids, shapes};
 
 /// A cutter with a plain name, so the program's comments name it as the project does.
 pub fn tool(name: &str, shape: &str, dia: f64, angle: f64, tip: f64, pd: f64) -> Tool {
@@ -106,11 +107,11 @@ impl Job {
         }
         if let Some(t) = self.blank {
             let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-            let piece = PlugPiece {
+            let board = Stock {
                 t,
-                ..pieces::default_piece(&d.stock)
+                ..sheets::plug_stock(&d.stock)
             };
-            shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+            shapes::put_plug_on_sheet(d, pocket, plug, &PlugPlace::New(board)).expect("room");
         }
         if let Some((turn, mirror)) = self.grouped {
             let all = d.loops.iter().map(|l| l.id).collect();
@@ -130,11 +131,11 @@ impl Job {
             let by = |v: f64| (v * 1000.0).round() / 1000.0;
             (i.x, i.y) = (by(i.x + room - b[0]), by(i.y + room - b[1]));
             (d.stock.w, d.stock.h) = (b[2] - b[0] + 2.0 * room, b[3] - b[1] + 2.0 * room);
-            // the blank stays where it was when its plug turns: put round it again
+            // the sheet stays where it was when its plug turns: put round it again
             let b = bounds(&drawing::shapes(d)[1].closed);
-            if let Some(p) = &mut d.ops[1].p.piece {
-                (p.x, p.y) = (b[0] - room, b[1] - room);
-                (p.w, p.h) = (b[2] - b[0] + 2.0 * room, b[3] - b[1] + 2.0 * room);
+            if let Some(s) = d.sheets.first_mut() {
+                (s.x, s.y) = (b[0] - room, b[1] - room);
+                (s.stock.w, s.stock.h) = (b[2] - b[0] + 2.0 * room, b[3] - b[1] + 2.0 * room);
             }
         }
         // as the app opens it: the plug follows its place
@@ -248,7 +249,7 @@ pub fn cut(job: &Job) -> Result<Cut, String> {
     } else {
         Units::Metric
     };
-    let parts = pieces::generate_parts(&data, units)?;
+    let parts = sheets::generate(&data, units)?;
     // DUMP=<folder> keeps the programs, to read the line a verdict names
     if let Ok(dir) = std::env::var("DUMP") {
         let name: String = job
@@ -271,19 +272,12 @@ pub fn cut(job: &Job) -> Result<Cut, String> {
         [stock.w, stock.h],
         stock.t,
     );
-    // a separate blank has its own corner as zero
-    let (plug, origin) = match (&data.ops[1].p.piece, parts.get(1)) {
-        (Some(pc), Some(part)) => {
-            let pc = pc.effective(stock);
-            (
-                Some(Blank::replay(
-                    &part.out.lines,
-                    &data.tools,
-                    [pc.w, pc.h],
-                    pc.t,
-                )),
-                [pc.x, pc.y],
-            )
+    // a sheet of its own has its own corner as zero
+    let (plug, origin) = match (data.sheets.first(), parts.get(1)) {
+        (Some(s), Some(part)) => {
+            let size = [s.stock.w, s.stock.h];
+            let cut = Blank::replay(&part.out.lines, &data.tools, size, s.stock.t);
+            (Some(cut), [s.x, s.y])
         }
         _ => (None, [0.0, 0.0]),
     };

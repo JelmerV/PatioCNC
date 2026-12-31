@@ -321,3 +321,139 @@ fn an_untouched_curve_in_a_moved_set_stays_a_curve() {
         }
     }
 }
+
+type P = [f64; 2];
+
+/// Gives every shape of the set a tab at a third of each edge and a chosen start on the second, and says where the tabs are.
+fn with_tabs(s: &mut Set) {
+    use crate::model::{Place, TabPt};
+    commands::add_operation(&mut s.doc, &s.all, crate::opkind::OpKind::Outside).unwrap();
+    commands::run(&mut s.doc, None, |d| {
+        let ends = |l: &LoopData| (0..l.nodes().len()).map(|k| l.numbers().at(k)).collect();
+        let mut tabs = vec![];
+        for l in &mut d.loops {
+            let nodes: Vec<u32> = ends(l);
+            tabs.extend(nodes.iter().map(|n| TabPt {
+                s: l.id,
+                place: Place::new(*n, 1.0 / 3.0),
+            }));
+            l.start = Some(Place::new(nodes[1], 0.25));
+        }
+        let p = &mut d.ops.last_mut().unwrap().p;
+        (p.tabs, p.tab_pts) = (true, Some(tabs));
+    })
+    .unwrap();
+}
+
+/// Where the tabs and the start of each shape of the set are.
+fn places(s: &Set) -> Vec<(ObjectId, Vec<P>)> {
+    use crate::shapes::places::point_at;
+    let d = s.doc.data();
+    let at = |l: &LoopData| {
+        let tabs = d.ops.last().unwrap().p.tab_pts.iter().flatten();
+        let tabs = tabs.filter(|t| t.s == l.id).map(|t| t.place);
+        let all = tabs.chain(l.start);
+        all.map(|p| point_at(l, &p).unwrap().0).collect()
+    };
+    d.loops.iter().map(|l| (l.id, at(l))).collect()
+}
+
+fn assert_places(a: &[(ObjectId, Vec<P>)], b: &[(ObjectId, Vec<P>)], what: &str) {
+    for ((id, a), (_, b)) in a.iter().zip(b) {
+        assert_eq!(a.len(), b.len(), "{what}: {id:?}");
+        for p in a {
+            let off = |q: &P| (p[0] - q[0]).hypot(p[1] - q[1]);
+            let off = b.iter().map(off).fold(f64::INFINITY, f64::min);
+            assert!(off < 0.005, "{what}: {id:?}: {p:?} is {off} mm off");
+        }
+    }
+}
+
+/// Fitting and moving a set can be done in either order: every tab and start comes to the same place.
+#[test]
+fn tabs_and_starts_stay_on_their_edge_of_a_set_that_was_mirrored_or_turned() {
+    type Move = fn(&mut Set);
+    let moves: [(&str, Move); 4] = [
+        ("moved", |s| s.shift([12.0, 7.5])),
+        ("mirrored", |s| {
+            modify::mirror(&mut s.doc, &s.all, true).unwrap();
+        }),
+        ("turned", |s| {
+            modify::rotate(&mut s.doc, &s.all, [10.0, 20.0], 90.0).unwrap();
+        }),
+        ("mirrored and turned", |s| {
+            modify::mirror(&mut s.doc, &s.all, false).unwrap();
+            modify::rotate(&mut s.doc, &s.all, [10.0, 20.0], 180.0).unwrap();
+        }),
+    ];
+    for lifted in [false, true] {
+        for (what, moved) in moves {
+            let mut a = set(0.0, lifted, false);
+            with_tabs(&mut a);
+            let was = places(&a);
+            let mut b = set(0.0, lifted, false);
+            with_tabs(&mut b);
+            a.thick(8.0);
+            moved(&mut a);
+            moved(&mut b);
+            b.thick(8.0);
+            assert_eq!(b.doc.take_follow_note(), None, "{what}");
+            assert_places(&places(&a), &places(&b), what);
+            a.thick(6.0);
+            b.thick(6.0);
+            assert_places(&places(&a), &places(&b), what);
+            assert_ne!(was, places(&a), "{what}");
+        }
+    }
+}
+
+/// A plate that is its own mirror image lies where it did when it is mirrored about its own middle, whatever its points say.
+#[test]
+fn a_symmetric_plate_mirrored_or_turned_about_its_own_middle_stays_in_its_set() {
+    for lifted in [false, true] {
+        for how in 0..3 {
+            let mut s = set(0.0, lifted, false);
+            with_tabs(&mut s);
+            // (a wall has fingers at its lower side only)
+            for k in 0..if how == 0 { 2 } else { 1 } {
+                let plate = s.doc.data().loops[k].id;
+                let one: Selection = [plate].into();
+                let b = shapes::bbox(s.shape(plate)).unwrap();
+                let middle = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+                match how {
+                    0 => modify::mirror(&mut s.doc, &one, true).unwrap(),
+                    1 => modify::mirror(&mut s.doc, &one, false).unwrap(),
+                    _ => modify::rotate(&mut s.doc, &one, middle, 180.0).unwrap(),
+                };
+            }
+            let was = places(&s);
+            s.thick(8.0);
+            assert_eq!(s.doc.take_follow_note(), None);
+            s.thick(6.0);
+            assert_places(&was, &places(&s), &format!("{how}, {lifted}"));
+        }
+    }
+}
+
+/// A polyline moves by whole µm and a curve by what it is moved: after many small moves they are apart, which nobody did by hand.
+#[test]
+fn a_set_of_polylines_and_curves_is_one_after_many_small_moves() {
+    let mut s = set(0.0, false, false);
+    for _ in 0..150 {
+        s.shift([0.0004, 0.0]);
+    }
+    let ids = [s.doc.data().loops[0].id, s.plate];
+    let of = |s: &Set| ids.map(|id| shapes::bbox(s.shape(id)).unwrap()[0]);
+    assert_eq!(of(&s), [0.0, 600.06]);
+    s.thick(8.0);
+    s.is_upright("moved often");
+    // the polylines are put where they were moved to
+    assert_eq!(of(&s), [0.06, 600.06]);
+    // what is moved by hand is not that
+    let one: Selection = [s.plate].into();
+    commands::translate_selection(&mut s.doc, &one, 0.5, 0.0).unwrap();
+    let mut stock = s.doc.data().stock.clone();
+    stock.t = 9.0;
+    let note = set_stock(&mut s.doc, stock, false).unwrap().value;
+    assert!(note.is_some_and(|n| n.contains("was changed")));
+}

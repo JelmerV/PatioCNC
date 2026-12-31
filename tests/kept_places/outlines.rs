@@ -588,6 +588,59 @@ pub fn box_edited(s: &mut Stage) -> Option<Did> {
     Some(Did::edit().again(ids, made::plate).fewer())
 }
 
+/// The joints of the plates of a box fitted to the stock or to another thickness, and fitted again after that.
+pub fn joints_fitted(s: &mut Stage) -> Option<Did> {
+    use commands::fit_joints::{self as fit, FitParams, SetAt, SetGroup, Target};
+    use patiocnc_core::fit_joints::Fit;
+    use patiocnc_core::generators::SetScope;
+    use patiocnc_core::tools::fit_joints as tool;
+    let d = s.doc.data();
+    let parts = d.parts.iter().map(|p| (SetScope::Part(p.id), &p.groups));
+    let scopes = std::iter::once((SetScope::Drawing, &d.groups)).chain(parts);
+    let made = |g: &ShapeGroup| g.generated.clone();
+    let mut sets = scopes.flat_map(|(at, gs)| gs.iter().map(move |g| (at, g)));
+    let (scope, key, made) = sets.find_map(|(at, g)| Some((at, g.id, made(g)?)))?;
+    let plates = scope.loops(d)?.iter().filter(|l| l.grp == Some(key));
+    let ids: Selection = plates.map(|l| l.id).collect();
+    let target = match s.r.chance(4) {
+        true => Target::Stock,
+        false => Target::Fixed(s.r.from(4.0, 8.0)),
+    };
+    let params = FitParams {
+        groups: vec![SetGroup {
+            target,
+            fit: s.r.of(&[Fit::Press, Fit::Snug, Fit::Loose])?,
+            ..SetGroup::default()
+        }],
+        ..FitParams::default()
+    };
+    let at = SetAt { scope, key };
+    let form = [
+        (tool::TARGET, FieldValue::Choice(tool::FIXED)),
+        (tool::TARGET_MM, FieldValue::Length(s.r.from(4.0, 8.0))),
+    ];
+    match (made, s.r.below(5)) {
+        (Generated::FitJoints(_), 0) => {
+            let v = values(&tool::FIT_JOINTS, &form);
+            fit::afresh_fit_set(&mut s.doc, at, &v).ok()?;
+        }
+        (Generated::FitJoints(_), 1) => {
+            let v = values(&tool::FIT_JOINTS, &form);
+            fit::edit_fit_set(&mut s.doc, at, &v).ok()?;
+        }
+        (Generated::FitJoints(_), _) => {
+            fit::refit_set(&mut s.doc, scope, key, &params).ok()?;
+        }
+        (_, 0) => {
+            s.tool(&tool::FIT_JOINTS, &form, ids.clone());
+        }
+        _ => {
+            let _ = fit::fit_selection(&mut s.doc, &ids, &params).ok()?.value;
+        }
+    }
+    Some(Did::edit().again(ids, made::plate))
+}
+
 pub fn shapes_added(s: &mut Stage) -> Option<Did> {
     let l = closed(&mut s.r, [700.0, 1200.0]);
     commands::add_shapes(&mut s.doc, None, vec![l]).ok()?;

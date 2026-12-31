@@ -15,50 +15,46 @@ fn same_points(a: &LoopData, b: &LoopData) -> bool {
         && (a.pts.iter().zip(&b.pts)).all(|(p, q)| p.saturating_sub(*q).saturating_abs() <= SAME)
 }
 
-/// `member` with the outline of `fitted`, in the frame that one is in. The points are those of `fitted`, to a rounding for a curve.
-pub(super) fn with_outline(member: &LoopData, fitted: &LoopData) -> LoopData {
-    if member.is_native() && member.pts[..] == fitted.pts[..] {
-        return member.clone();
-    }
-    remade(member, fitted).unwrap_or_else(|| polyline(member, fitted))
+/// Which points of a member the points of a design are: pairs of the member's and the design's, and whether the member runs the other way.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Nodes {
+    pub(super) pairs: Vec<(usize, usize)>,
+    pub(super) back: bool,
 }
 
-fn polyline(member: &LoopData, fitted: &LoopData) -> LoopData {
+/// `member` with the outline of `fitted`, in the frame that one is in: it runs the way that one does, and `nodes` keep their numbers.
+/// The points are those of `fitted`, to a rounding for a curve.
+pub(super) fn with_outline(member: &LoopData, fitted: &LoopData, nodes: Nodes) -> LoopData {
+    if member.is_native() && !nodes.back && member.pts[..] == fitted.pts[..] {
+        return member.clone();
+    }
+    let polyline = polyline(member, fitted, nodes);
+    remade(member, &polyline).unwrap_or(polyline)
+}
+
+fn polyline(member: &LoopData, fitted: &LoopData, nodes: Nodes) -> LoopData {
     let mut l = member.clone();
     l.drop_native();
-    l.pts.redrawn(fitted.pts.to_vec());
+    l.pts = (l.pts).made_again(fitted.pts.to_vec(), nodes.pairs, nodes.back);
     (l.rc, l.cr, l.el) = (fitted.rc, fitted.cr, fitted.el);
     l
 }
 
-/// The curve shape that the curve shape `member` becomes with the points of `fitted`: a rectangle or one of straight lines.
-pub(super) fn remade(member: &LoopData, fitted: &LoopData) -> Option<LoopData> {
+/// The curve shape that the curve shape `member` becomes with the outline `polyline`: a rectangle or one of straight lines.
+pub(super) fn remade(member: &LoopData, polyline: &LoopData) -> Option<LoopData> {
     let n = member.native()?;
-    let polyline = polyline(member, fitted);
     let mut curve = polyline.clone();
-    let rect = corner_radius(member).and_then(|r| rect_along(&polyline, r));
-    if rect.is_some_and(|p| curve.set_primitive(p).is_ok()) && same_points(&curve, &polyline) {
+    let rect = corner_radius(member).and_then(|r| rect_along(polyline, r));
+    if rect.is_some_and(|p| curve.set_primitive(p).is_ok()) && same_points(&curve, polyline) {
         return Some(curve);
     }
     if (n.contour().segs.iter()).all(|s| matches!(s, Seg::Line { .. })) {
         let mut curve = polyline.clone();
-        if curve.lift_native().is_ok() && same_points(&curve, &polyline) {
+        if curve.lift_native().is_ok() && same_points(&curve, polyline) {
             return Some(curve);
         }
     }
     None
-}
-
-/// The place in a member's points of point `k` of the `n` the set's last shapes have. A mirrored member runs the other way round.
-pub(crate) fn point_on(member: &LoopData, reversed: bool, n: usize, k: usize) -> usize {
-    match reversed {
-        false => k,
-        // a polyline lists its points from the last back to the first, a curve keeps its first node
-        true => match member.is_native() {
-            true => (n - k) % n,
-            false => n - 1 - k,
-        },
-    }
 }
 
 impl Frame {

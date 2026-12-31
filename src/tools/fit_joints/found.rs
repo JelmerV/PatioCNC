@@ -167,14 +167,14 @@ fn state(f: &Feature, o: Option<&Outcome>) -> State {
     }
 }
 
-/// Where the segments of feature `f` are: for each, its points in the shapes `members` (by id), read in the drawn shapes
-/// `design`'s point order (reversed when `reversed`).
+/// Where the segments of feature `f` are: for each, its points in the shapes `members` (by id). `on` says which of these each point of
+/// the drawn shapes `design` is; without it they are listed as those are.
 fn lines(
     det: &Detection,
     f: &Feature,
     design: &BTreeMap<ObjectId, (&LoopData, Vec<usize>)>,
     members: &[&LoopData],
-    reversed: bool,
+    on: Option<&BTreeMap<ObjectId, Vec<Option<usize>>>>,
 ) -> Vec<Vec<[f64; 2]>> {
     let Some(c) = det
         .analysis
@@ -205,15 +205,19 @@ fn lines(
         let Some(m) = members.iter().find(|m| m.id == id.shape) else {
             continue;
         };
-        if m.pts.len() != drawn.pts.len() || np == 0 {
+        let on = on.map(|on| on.get(&id.shape));
+        if np == 0 || on.is_none() && m.pts.len() != drawn.pts.len() {
             continue;
         }
-        let n = m.pts.len() / 2;
         let line: Option<Vec<[f64; 2]>> = (0..=seg.edges)
             .map(|i| {
                 let r = *raw.get((seg.first + i) % np)?;
-                let j = (r < n).then(|| fitted::point_on(m, reversed, n, r))?;
-                Some([m.pts[2 * j] as f64 / S, m.pts[2 * j + 1] as f64 / S])
+                let j = match on {
+                    Some(on) => (*on?.get(r)?)?,
+                    None => r,
+                };
+                let p = m.pts.get(2 * j..2 * j + 2)?;
+                Some([p[0] as f64 / S, p[1] as f64 / S])
             })
             .collect();
         out.extend(line);
@@ -326,7 +330,7 @@ pub fn found_at(ctx: &ToolContext, values: Option<&Values>) -> Option<Found> {
 /// nothing to show.
 pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Option<Found> {
     let typed: Option<Params> = values.and_then(|v| params(v).ok());
-    let (design, members, reversed, p, set) = match selected_fit_set(d, sel) {
+    let (design, members, on, p, set) = match selected_fit_set(d, sel) {
         Some((key, saved)) => {
             let g = d.groups.iter().find(|g| g.id == key)?;
             let Some(Generated::FitJoints(rec)) = &g.generated else {
@@ -344,7 +348,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             (
                 design,
                 members,
-                fitted::reversed(&d.loops, g, rec),
+                fitted::points_of_drawn(&d.loops, g, rec).map(Some),
                 p,
                 Some(key),
             )
@@ -362,7 +366,7 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
             // as the plan takes them: shapes fitted before start from their drawing
             let design = fitted::seed(&d.loops, &d.groups, &members).design;
             let p = t.for_design(&design);
-            (design, members, Ok(false), p, None)
+            (design, members, Ok(None), p, None)
         }
     };
     let done = fitted::memo::fitted(&design, &p, d.stock.t);
@@ -375,7 +379,10 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
         .map(|(i, f)| Mark {
             kind: f.kind,
             key: f.key,
-            lines: reversed.map_or_else(|_| Vec::new(), |rev| lines(det, f, &raw, &members, rev)),
+            lines: (on.as_ref()).map_or_else(
+                |_| Vec::new(),
+                |on| lines(det, f, &raw, &members, on.as_ref()),
+            ),
             measure_mm: f.measure_mm,
             state: state(f, out.outcomes.get(i)),
             mates: f.mates.clone(),
@@ -393,6 +400,6 @@ pub fn found(d: &ProjectData, sel: &Selection, values: Option<&Values>) -> Optio
         kinds: kinds(det),
         rows: rows(det, &marks, &p),
         marks,
-        lost: reversed.err(),
+        lost: on.err(),
     })
 }

@@ -124,13 +124,19 @@ const COMMANDS: &[(&str, Does)] = &[
         ]),
     ),
     ("drawing::replace_shape", Runs(&[outlines::simplify])),
-    ("fit_joints::afresh_fit_set", Other(FITTED)),
+    (
+        "fit_joints::afresh_fit_set",
+        Runs(&[outlines::joints_fitted]),
+    ),
     ("fit_joints::carried_overrides", Other("reads")),
     ("fit_joints::carried_overrides_at", Other("reads")),
-    ("fit_joints::edit_fit_set", Other(FITTED)),
-    ("fit_joints::fit_afresh", Other(FITTED)),
-    ("fit_joints::fit_selection", Other(FITTED)),
-    ("fit_joints::refit_set", Other(FITTED)),
+    ("fit_joints::edit_fit_set", Runs(&[outlines::joints_fitted])),
+    ("fit_joints::fit_afresh", Runs(&[outlines::joints_fitted])),
+    (
+        "fit_joints::fit_selection",
+        Runs(&[outlines::joints_fitted]),
+    ),
+    ("fit_joints::refit_set", Runs(&[outlines::joints_fitted])),
     ("fit_joints::selected_fit_set", Other("reads")),
     ("fit_joints::selected_fit_values", Other("reads")),
     ("fit_joints::selected_fit_values_at", Other("reads")),
@@ -304,9 +310,6 @@ const COMMANDS: &[(&str, Does)] = &[
     ("trim::trim", Runs(&[outlines::trimmed])),
 ];
 
-/// A fitted joint needs a design with joints in it: `fit_joints::sets` looks at its tabs.
-const FITTED: &str = "a design with joints: fit_joints::sets";
-
 /// Every tool of the registry.
 const TOOLS: &[(&str, Does)] = &[
     ("combine", Runs(&[outlines::combined])),
@@ -320,7 +323,7 @@ const TOOLS: &[(&str, Does)] = &[
     ("to_curve", Runs(&[outlines::tool_to_curve])),
     ("nest", Runs(&[whole::nested])),
     ("fingers", Runs(&[outlines::fingers])),
-    ("fit_joints", Other(FITTED)),
+    ("fit_joints", Runs(&[outlines::joints_fitted])),
     ("box", Runs(&[outlines::box_edited])),
 ];
 

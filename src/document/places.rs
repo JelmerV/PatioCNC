@@ -12,6 +12,10 @@ use crate::shapes::places::{self, Now};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+mod copies;
+use copies::Copied;
+pub(super) use copies::Copies;
+
 /// Two tabs this near each other (mm) are at one place when an edit brought them there.
 const ON_MM: f64 = 0.01;
 
@@ -29,10 +33,6 @@ pub(super) struct Told {
     /// The chosen start of a duplicate went with it.
     duplicate: bool,
 }
-
-/// The shapes a tool takes away because they were joined into another one or drawn twice, each with the shape that stays, as the tool
-/// says it ([`crate::tools::Removed`]). What they lose is said; what goes with a shape that is only deleted is not.
-pub(super) type Copies = HashMap<ObjectId, ObjectId>;
 
 impl Told {
     fn moved(&mut self, l: &LoopData) {
@@ -163,6 +163,7 @@ pub(super) fn keep(
     mut gesture: Option<&mut Gesture>,
 ) -> Told {
     let mut told = Told::default();
+    let copied = copies::tell(d, changes, copies, &mut told);
     let mut held: HashSet<ObjectId> = (d.loops.iter().filter(|l| l.start.is_some()))
         .map(|l| l.id)
         .collect();
@@ -177,14 +178,14 @@ pub(super) fn keep(
         _ => false,
     };
     if changes.iter().any(touches) {
-        loose(d, changes, &held, copies, &mut gesture, &mut told);
+        loose(d, changes, &held, &copied, &mut gesture, &mut told);
     }
     for c in changes.iter_mut() {
         let Change::Part(ListEdit::Replace { id, value }) = c else {
             continue;
         };
         if let Some(old) = d.parts.iter().find(|p| p.id == *id) {
-            in_part(old, value, copies, &mut gesture, &mut told);
+            in_part(old, value, &copied, &mut gesture, &mut told);
         }
     }
     mend(d, changes);
@@ -480,7 +481,7 @@ fn loose(
     d: &ProjectData,
     changes: &mut Vec<Change>,
     held: &HashSet<ObjectId>,
-    copies: &Copies,
+    copied: &Copied,
     gesture: &mut Option<&mut Gesture>,
     told: &mut Told,
 ) {
@@ -524,7 +525,7 @@ fn loose(
             _ => None,
         })
         .collect();
-    lost(d, changes, copies, &olds, &lists, told);
+    lost(d, changes, copied, &olds, &lists, told);
     let mut order: Vec<(usize, ObjectId)> = last.into_iter().map(|(id, k)| (k, id)).collect();
     order.sort_unstable();
     for (k, id) in order {
@@ -576,23 +577,12 @@ fn loose(
     }
 }
 
-/// Whether a shape a tool took away had a chosen start that `stays`, the one it went for, does not have at its place.
-fn lost_start(gone: &LoopData, stays: &LoopData) -> bool {
-    let Some(was) = places::start_point(gone) else {
-        return false;
-    };
-    // (one of the two can have fewer points now)
-    let there = places::nearest(stays, was).and_then(|p| places::point_at(stays, &p));
-    let has = there.zip(places::start_point(stays));
-    !has.is_some_and(|((p, _), q)| (p[0] - q[0]).hypot(p[1] - q[1]) <= ON_MM)
-}
-
 /// Says which tabs and starts are gone after a batch that took outlines apart or made one of several, by the tabs it gave itself. A shape that was only deleted
 /// takes them with it without a word, and one that went into a group has them there.
 fn lost(
     d: &ProjectData,
     changes: &[Change],
-    copies: &Copies,
+    copied: &Copied,
     olds: &HashMap<ObjectId, &LoopData>,
     lists: &BTreeMap<OperationId, (Vec<TabPt>, Option<usize>)>,
     told: &mut Told,
@@ -600,35 +590,22 @@ fn lost(
     let mut made: HashMap<ObjectId, &LoopData> = HashMap::new();
     let mut gone: Vec<&LoopData> = vec![];
     let mut changed: Vec<&LoopData> = vec![];
-    let mut grouped = false;
     for c in changes {
         match c {
-            Change::Part(_) => grouped = true,
+            Change::Part(_) => return,
             Change::Shape(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
                 made.insert(value.id, value);
                 let other = |old: &&&LoopData| !places::same_edges(old, value);
                 changed.extend(olds.get(&value.id).filter(other));
             }
-            Change::Shape(ListEdit::Remove { id }) => gone.extend(olds.get(id)),
+            Change::Shape(ListEdit::Remove { id }) if !copied.has(*id) => gone.extend(olds.get(id)),
             _ => {}
         }
     }
-    // what a tool took away for another shape on the drawing
-    let stays = |l: &LoopData| {
-        let to = copies.get(&l.id)?;
-        let there = made.get(to).copied();
-        there.or_else(|| d.loops.iter().find(|x| x.id == *to))
-    };
-    if grouped {
-        gone.retain(|l| stays(l).is_some());
-        changed.clear();
-    }
-    if (made.is_empty() || grouped) && !gone.iter().any(|l| stays(l).is_some()) {
+    if made.is_empty() {
         return;
     }
-    told.duplicate |= (gone.iter()).any(|l| stays(l).is_some_and(|to| lost_start(l, to)));
-    let start = |l: &&LoopData| l.start.is_some() && stays(l).is_none();
-    if gone.iter().any(start) && !made.values().any(|l| l.start.is_some()) {
+    if gone.iter().any(|l| l.start.is_some()) && !made.values().any(|l| l.start.is_some()) {
         told.start = Some(false);
     }
     let point = |t: &TabPt| {
@@ -643,7 +620,8 @@ fn lost(
         let away = |t: &&TabPt| gone.iter().chain(&changed).any(|l| l.id == t.s);
         let old = |t: &TabPt| places::point_at(olds.get(&t.s)?, &t.place).map(|p| p.0);
         let away: Vec<[f64; 2]> = was.iter().filter(away).filter_map(old).collect();
-        let fewer = was.len().saturating_sub(now.len()).min(away.len());
+        let fewer = copied.lost(ObjectId::NONE, o.id, was.len(), now.len());
+        let fewer = fewer.min(away.len());
         if fewer > 0 {
             let now: Vec<[f64; 2]> = now.iter().filter_map(point).collect();
             count_lost(told, &away, &now, fewer);
@@ -655,7 +633,7 @@ fn lost(
 fn in_part(
     old: &PartDef,
     new: &mut PartDef,
-    copies: &Copies,
+    copied: &Copied,
     gesture: &mut Option<&mut Gesture>,
     told: &mut Told,
 ) {
@@ -673,7 +651,10 @@ fn in_part(
     let mut gone: Vec<&LoopData> = vec![];
     for was in old.loops.iter().filter(held) {
         let Some(k) = new.loops.iter().position(|l| l.id == was.id) else {
-            gone.push(was);
+            // (what a tool took away for another shape was told)
+            if !copied.has(was.id) {
+                gone.push(was);
+            }
             continue;
         };
         let (now, batch) = (places(old, was), places(new, &new.loops[k]));
@@ -695,20 +676,10 @@ fn in_part(
     }
     let made = |l: &LoopData| old.loops.iter().all(|o| o.id != l.id);
     let instead: Vec<&LoopData> = new.loops.iter().filter(|l| made(l)).collect();
-    // what a tool took away for another shape of the group
-    let stays = |l: &LoopData| {
-        let to = copies.get(&l.id)?;
-        new.loops.iter().find(|x| x.id == *to)
-    };
-    if instead.is_empty() {
-        gone.retain(|l| stays(l).is_some());
-    }
-    if gone.is_empty() {
+    if gone.is_empty() || instead.is_empty() {
         return;
     }
-    told.duplicate |= (gone.iter()).any(|l| stays(l).is_some_and(|to| lost_start(l, to)));
-    let start = |l: &&LoopData| l.start.is_some() && stays(l).is_none();
-    if gone.iter().any(start) && !instead.iter().any(|l| l.start.is_some()) {
+    if gone.iter().any(|l| l.start.is_some()) && !instead.iter().any(|l| l.start.is_some()) {
         told.start = Some(false);
     }
     let points = |loops: &[LoopData], tabs: &mut dyn Iterator<Item = &PartTabPt>| {
@@ -723,7 +694,8 @@ fn in_part(
         let away = |t: &&PartTabPt| t.op == op && gone.iter().any(|l| l.id == t.s);
         let away = points(&old.loops, &mut old.tabs.iter().filter(away));
         let count = |p: &PartDef| p.tabs.iter().filter(|t| t.op == op).count();
-        let fewer = count(old).saturating_sub(count(new)).min(away.len());
+        let fewer = copied.lost(old.id, op, count(old), count(new));
+        let fewer = fewer.min(away.len());
         if fewer > 0 {
             let now = points(&new.loops, &mut new.tabs.iter().filter(|t| t.op == op));
             count_lost(told, &away, &now, fewer);

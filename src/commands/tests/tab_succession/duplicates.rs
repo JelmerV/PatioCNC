@@ -116,3 +116,170 @@ fn a_shape_that_is_only_deleted_goes_without_a_message() {
     assert!(d.data().loops.iter().all(|l| l.id != b));
     assert_eq!(d.take_follow_note(), None);
 }
+
+/// Where a shape is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Place {
+    Loose,
+    Grouped,
+    /// In a group that was mirrored and moved there.
+    Mirrored,
+    /// In a group within another.
+    Nested,
+}
+
+/// Puts the loose shape `id` in groups, where it stays in place: what to select for it.
+fn put_in(d: &mut Document, id: ObjectId, place: Place) -> Selection {
+    let mut sel = Selection::from([id]);
+    let by = [0, 1, 1, 2][place as usize];
+    for k in 0..by {
+        // with another shape around the same centre
+        let half = 2.0 + (2 * id.get() + k) as f64 / 10.0;
+        let (low, high) = ([225.0 - half, 25.0 - half], [225.0 + half, 25.0 + half]);
+        sel.insert(curves::add_contour(d, rect(low, high)).expect("adds").value);
+        let made = groups::group(d, &sel).expect("groups");
+        assert!(made.changed.any());
+        sel = made.value.selection;
+    }
+    if place == Place::Mirrored {
+        modify::mirror(d, &sel, true).expect("mirrors");
+    }
+    sel
+}
+
+/// Where the start and the tabs of shape `id` are on the stock.
+fn places_of(doc: &Document, id: ObjectId) -> (Option<Pt>, Vec<Pt>) {
+    let d = doc.data();
+    let l = crate::parts::lift::placed_shapes(d, &[id].into_iter().collect());
+    let l = l.first().expect("there");
+    let part = d.parts.iter().find(|p| p.loops.iter().any(|l| l.id == id));
+    let tabs: Vec<Pt> = match part {
+        None => tab_places(doc, 0, id),
+        Some(p) => {
+            let own = p.loops.iter().find(|l| l.id == id).expect("there");
+            let at = crate::parts::regroup::first_places(d, &[p.id].into_iter().collect());
+            let tabs = p.tabs.iter().filter(|t| t.s == id);
+            let on = |t: &crate::model::PartTabPt| shapes::places::point_at(own, &t.place);
+            let points = tabs.filter_map(on).map(|q| q.0);
+            points
+                .map(|q| crate::parts::to_world(&at[&p.id], q))
+                .collect()
+        }
+    };
+    (start_point(l), tabs)
+}
+
+#[test]
+fn nothing_goes_without_a_message_between_places() {
+    use Place::*;
+    let near = |p: Pt, q: Pt| apart(p, q) < 0.003;
+    let mut wrong = vec![];
+    for stays in [Loose, Grouped, Mirrored, Nested] {
+        for goes in [Loose, Grouped, Mirrored, Nested] {
+            // the shape that stays has no start, the same one or another; it is selected too, or only the one that goes
+            for (own, only) in [(0, false), (1, false), (2, false), (0, true), (2, true)] {
+                for by_layer in [false, true] {
+                    let (mut d, a, b) = twice(by_layer);
+                    let start = [None, Some(START), Some([200.0, 10.0])][own];
+                    crate::commands::run(&mut d, None, |d| {
+                        let l = d.loops.iter_mut().find(|l| l.id == a).expect("there");
+                        l.start = start.and_then(|p| shapes::places::nearest(l, p));
+                    })
+                    .expect("a start");
+                    // it can have the same tab too
+                    let tab = own == 1 && !by_layer;
+                    if tab {
+                        put_tabs(&mut d, 0, a, &[TAB, [200.0, 30.0]]);
+                    }
+                    let (one, other) = (put_in(&mut d, a, stays), put_in(&mut d, b, goes));
+                    d.take_follow_note();
+                    d.set_selection(if only { other } else { &one | &other });
+                    let ((had, _), (start, tabs)) = (places_of(&d, a), places_of(&d, b));
+                    let start = start.expect("a start");
+                    assert_eq!(tabs.len(), 1);
+                    run_tool(&mut d, &clean::CLEAN, &clean_all()).expect("runs");
+                    let there = |id| {
+                        let all = d.data().parts.iter().flat_map(|p| &p.loops);
+                        d.data().loops.iter().chain(all).any(|l| l.id == id)
+                    };
+                    let case = format!("{stays:?} {goes:?} own {own} only {only} {by_layer}");
+                    if there(b) {
+                        // in a group that is not selected, the other one is not looked at
+                        assert!(only && stays != Loose && there(a), "{case}");
+                        continue;
+                    }
+                    assert!(there(a), "{case}");
+                    let (now, on) = places_of(&d, a);
+                    let said = d.take_follow_note();
+                    let mut want = vec![];
+                    if tab {
+                        assert_eq!(on.len(), 2, "{case}: {on:?}");
+                        want.push("Tabs that came to the same place became one.");
+                    }
+                    if !on.iter().any(|p| near(*p, tabs[0])) {
+                        assert!(only && by_layer, "{case}: {on:?}");
+                        want.push("1 holding tab went with the part of the outline it was on.");
+                    }
+                    if !now.is_some_and(|p| near(p, start)) {
+                        assert!(only || had.is_some(), "{case}: {now:?}");
+                        want.push("The chosen start of a duplicate went with it.");
+                    }
+                    let want = (!want.is_empty()).then(|| want.join(" "));
+                    if said != want {
+                        wrong.push(format!("{case}: {said:?}, not {want:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn a_shape_in_copies_or_an_array_keeps_its_places() {
+    // the group of the second shape is repeated: Clean up leaves it, and the loose one, as they are
+    for array in [false, true] {
+        for select in [false, true] {
+            let (mut d, a, b) = twice(false);
+            let group = put_in(&mut d, b, Place::Grouped);
+            if array {
+                let g = crate::model::GridArray {
+                    cols: 2,
+                    rows: 1,
+                    sx: 90.0,
+                    ..Default::default()
+                };
+                groups::array(&mut d, &group, g).expect("an array");
+            } else {
+                groups::duplicate_linked(&mut d, &group, [90.0, 0.0]).expect("a copy");
+            }
+            d.take_follow_note();
+            let sel = match select {
+                true => &group | &Selection::from([a]),
+                false => Selection::new(),
+            };
+            d.set_selection(sel);
+            let before = (places_of(&d, a), places_of(&d, b));
+            run_tool(&mut d, &clean::CLEAN, &clean_all());
+            assert_eq!((places_of(&d, a), places_of(&d, b)), before);
+            assert_eq!(d.take_follow_note(), None, "{array} {select}");
+        }
+    }
+    // two loose shapes in one array: as without it
+    let (mut d, a, b) = twice(false);
+    let g = crate::model::GridArray {
+        cols: 2,
+        rows: 1,
+        sx: 90.0,
+        ..Default::default()
+    };
+    let both = Selection::from([a, b]);
+    crate::commands::arrays::create_for(&mut d, &both, g, false).expect("an array");
+    d.take_follow_note();
+    d.set_selection(both);
+    run_tool(&mut d, &clean::CLEAN, &clean_all()).expect("runs");
+    assert!(d.data().loops.iter().all(|l| l.id != b));
+    let (l, tabs) = (shape(&d, a).clone(), tab_places(&d, 0, a));
+    assert!(l.arr.is_some());
+    said_nothing_and_kept(&mut d, &l, &tabs);
+}

@@ -378,4 +378,5 @@ fn joints_fitted_afresh_leave_the_tabs_at_their_places() {
 }
 
 mod duplicates;
+mod overlaps;
 mod random;

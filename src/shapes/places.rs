@@ -14,6 +14,8 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 mod near;
+mod same;
+use same::Same;
 
 type P = [f64; 2];
 
@@ -22,7 +24,7 @@ type P = [f64; 2];
 const ON_MM: f64 = 0.007;
 /// A node this near (mm) to where it was did not move: two roundings.
 const STILL_MM: f64 = 0.003;
-/// An outline without any node of the old one that has less than this part of it at another size is no stretched one.
+/// An outline without any node of the old one that has less than this part of it, where it was or at another size, is another one.
 const SAME_OUTLINE: f64 = 0.2;
 /// Shorter than this (mm), a stretch has no length.
 const NO_LENGTH_MM: f64 = 1e-6;
@@ -491,8 +493,8 @@ struct Run {
     now: Vec<Part>,
     /// Where its nodes went; none when they went apart, and only the ends say where a place is.
     to: Option<Motion>,
-    /// [`Run::same_places`], once that was asked.
-    same: OnceCell<Vec<(f64, usize, f64)>>,
+    /// [`Run::same`], once that was asked.
+    is_same: OnceCell<Same>,
 }
 
 struct Part {
@@ -610,6 +612,27 @@ impl<'a> Stretches<'a> {
             0 if old.closed() && new.closed() => twice_area(old) * twice_area(new) < 0.0,
             _ => new.numbers().turned_from(old.numbers()),
         };
+        let out = Self::run_as(old, new, turned, &by_number)?;
+        if !there.is_empty() || !old.closed() || !new.closed() {
+            return Some(out);
+        }
+        // the area of an outline that crosses itself can be next to nothing, and its sign says nothing then
+        let long = |of: &Self| of.whole.get_or_init(|| of.whole()).long(of);
+        let had = long(&out);
+        if 2.0 * had >= out.old.len {
+            return Some(out);
+        }
+        let other = Self::run_as(old, new, !turned, &by_number)?;
+        Some(if long(&other) > had { other } else { out })
+    }
+
+    /// `turned`: the old one is run through the other way.
+    fn run_as(
+        old: &'a LoopData,
+        new: &'a LoopData,
+        turned: bool,
+        by_number: &HashMap<u32, usize>,
+    ) -> Option<Self> {
         let (old, new) = (Line::of(old, turned)?, Line::of(new, false)?);
         let along = |n: &(u32, f64)| Some((n.1, new.nodes[*by_number.get(&n.0)?].1));
         let both = old.nodes.iter().filter_map(along).collect();
@@ -656,13 +679,33 @@ impl<'a> Stretches<'a> {
         };
         if self.both.is_empty() && self.old.closed() != self.new.closed() {
             let p = self.old.at(s);
-            let on = self.new.on(0.0, self.new.len, p, ON_MM);
-            return on.map_or(Now::Gone, |(t, _)| Now::At(self.new.place(t)));
+            let still = Motion::Similar([1.0, 0.0, 0.0, 0.0]);
+            let on = self.passes(&still, s, 0.0, self.new.len, p);
+            return match on[..] {
+                [] => Now::Gone,
+                [t] => Now::At(self.new.place(t)),
+                // it passes there more than once, and which of them it was is not known
+                [t, ..] => Now::Moved(self.new.place(t)),
+            };
         }
         if self.both.is_empty() {
             return (self.whole.get_or_init(|| self.whole())).now(self, s);
         }
         self.run(s).now(self, s)
+    }
+
+    /// Where the new outline, on the stretch from `from` over `long`, passes `p` the way the old one does at `s`, where `to` took it.
+    fn passes(&self, to: &Motion, s: f64, from: f64, long: f64, p: P) -> Vec<f64> {
+        let (old, new) = (&self.old, &self.new);
+        let way = |a: P, b: P| [b[0] - a[0], b[1] - a[1]];
+        let was = way(to.of(old.at(s - ON_MM)), to.of(old.at(s + ON_MM)));
+        let mut out = vec![];
+        new.passes(from, long, p, to.near()[0], &mut out);
+        out.retain(|t| {
+            let now = way(new.at(t - ON_MM), new.at(t + ON_MM));
+            was[0] * now[0] + was[1] * now[1] > 0.0
+        });
+        out
     }
 
     /// `place` on the edge between the same two nodes.
@@ -693,13 +736,13 @@ impl<'a> Stretches<'a> {
                 ends: [false; 2],
             }],
             to: Some(to),
-            same: OnceCell::new(),
+            is_same: OnceCell::new(),
         };
         let still = run(Motion::Similar([1.0, 0.0, 0.0, 0.0]));
         let boxes = bbox(old.e.l).zip(bbox(new.e.l)).filter(|(a, b)| a != b);
         let sized = boxes.map(|(a, b)| run(Motion::stretched(a, b)));
-        let least = |still: &Run| still.lies_on(self).max(SAME_OUTLINE * old.len);
-        let sized = sized.filter(|r| r.lies_on(self) > least(&still));
+        let least = |still: &Run| still.long(self).max(SAME_OUTLINE * old.len);
+        let sized = sized.filter(|r| r.long(self) > least(&still));
         sized.unwrap_or(still)
     }
 
@@ -771,32 +814,20 @@ impl<'a> Stretches<'a> {
             long,
             now,
             to,
-            same: OnceCell::new(),
+            is_same: OnceCell::new(),
         }
     }
 }
 
 impl Run {
-    /// How much (mm) of the old outline is on the new one, on a whole outline of which no node is left.
-    fn lies_on(&self, of: &Stretches) -> f64 {
-        let Some(to) = &self.to else { return 0.0 };
-        let same = self.same.get_or_init(|| self.same_places(of));
-        let mut same: Vec<f64> = same.iter().map(|x| x.0).collect();
-        same.extend(
-            (same.first().copied()).map(|s| s + if of.old.closed() { of.old.len } else { 0.0 }),
-        );
-        let there = |w: &&[f64]| {
-            [0.2, 0.4, 0.6, 0.8].iter().all(|f| {
-                let p = to.of(of.old.at(w[0] + f * (w[1] - w[0])));
-                of.new.on(0.0, of.new.len, p, to.near()[0]).is_some()
-            })
-        };
-        same.windows(2).filter(there).map(|w| w[1] - w[0]).sum()
+    /// How much (mm) of it is on the new outline as it was.
+    fn long(&self, of: &Stretches) -> f64 {
+        self.is_same.get_or_init(|| self.same(of)).long
     }
 
     /// Where the place `s` of the old outline, on this stretch of it, is on the new one.
     fn now(&self, of: &Stretches, s: f64) -> Now {
-        let same = self.same.get_or_init(|| self.same_places(of));
+        let same = &self.is_same.get_or_init(|| self.same(of)).places;
         let whole = self.now.len() == 1 && same.is_empty();
         if whole {
             // nothing of the outline is left: the same share of the way round
@@ -830,99 +861,26 @@ impl Run {
             return Now::Moved(of.new.place(t));
         }
         // where the outline goes on as it did, there
-        if let Some(to) = &self.to {
-            let from = if t < 0.0 { t + of.new.len } else { t };
-            let p = to.of(of.old.at(s));
-            if let Some((x, _)) = of.new.on(from, u - t, p, to.near()[0]) {
-                return Now::At(of.new.place(x));
-            }
-        }
         let share = if b - a > 0.0 { (s - a) / (b - a) } else { 0.0 };
-        Now::At(of.new.place(t + share * (u - t)))
-    }
-
-    /// The places of the old stretch that are certain on the new one, in order: how far along the old outline, which part of the new
-    /// one, how far along that.
-    fn same_places(&self, of: &Stretches) -> Vec<(f64, usize, f64)> {
-        let mut out = vec![];
-        for (k, part) in self.now.iter().enumerate() {
-            if part.ends[0] {
-                out.push((self.from, k, part.from));
-            }
-            if part.ends[1] {
-                out.push((self.from + self.long, k, part.from + part.long));
-            }
-        }
+        let share = t + share * (u - t);
         if let Some(to) = &self.to {
-            self.between(of, to, &mut out);
-        }
-        out.sort_by(|a, b| {
-            a.0.total_cmp(&b.0)
-                .then(a.1.cmp(&b.1))
-                .then(a.2.total_cmp(&b.2))
-        });
-        if of.both.is_empty() && of.new.closed() {
-            // round the whole outline, which may begin elsewhere now
-            // (two nodes of a rounded corner can be 0.001 mm apart in the other order)
-            let first = out.first().map_or(0.0, |x| x.2 - ON_MM);
-            for x in out.iter_mut().filter(|x| x.2 < first) {
-                x.2 += of.new.len;
+            let p = to.of(of.old.at(s));
+            let off = |x: &f64| (x - share).abs();
+            let on = of.passes(to, s, t, u - t, p);
+            let sure = on.len() == 1;
+            if let Some(x) = on.into_iter().min_by(|a, b| off(a).total_cmp(&off(b))) {
+                let x = of.new.place(x);
+                return if sure { Now::At(x) } else { Now::Moved(x) };
             }
-            // the first of them again, once round
-            let round = first + of.new.len;
-            out.retain(|x| x.2 < round);
-        }
-        // in order on the new outline too; the ends are certain
-        let end = out
-            .last()
-            .filter(|_| self.now.last().is_some_and(|p| p.ends[1]))
-            .copied();
-        let mut kept: Vec<(f64, usize, f64)> = vec![];
-        for x in out {
-            let on = kept.last().is_none_or(|l| (l.1, l.2) <= (x.1, x.2 + 1e-9));
-            let fits = end.is_none_or(|e| (x.1, x.2) <= (e.1, e.2 + 1e-9));
-            if on && fits {
-                kept.push(x);
+            // it still passes there, but not where the order of the two says
+            if !of.passes(to, s, 0.0, of.new.len, p).is_empty() {
+                return Now::Moved(of.new.place(share));
             }
         }
-        kept
-    }
-
-    /// The nodes of either outline between the ends that lie on the other one, when `to` took it along.
-    fn between(&self, of: &Stretches, to: &Motion, out: &mut Vec<(f64, usize, f64)>) {
-        let (old, new) = (&of.old, &of.new);
-        let by = to.near();
-        // the ends are there already; round a whole outline both are the same node, and one could be taken for the other
-        let is_end = |ends: [bool; 2], from: f64, long: f64, s: f64| {
-            ends[0] && s - from < NO_LENGTH_MM || ends[1] && from + long - s < NO_LENGTH_MM
-        };
-        let mut ends = [false; 2];
-        for part in &self.now {
-            ends = [ends[0] || part.ends[0], ends[1] || part.ends[1]];
-        }
-        for s in inside(old, self.from, self.long) {
-            if is_end(ends, self.from, self.long, s) {
-                continue;
-            }
-            let p = to.of(old.at(s));
-            let on = |(k, part): (usize, &Part)| Some((k, new.on(part.from, part.long, p, by[0])?));
-            let near = (self.now.iter().enumerate()).filter_map(on);
-            if let Some((k, (t, _))) = near.min_by(|a, b| a.1 .1.total_cmp(&b.1 .1)) {
-                out.push((s, k, t));
-            }
-        }
-        for (k, part) in self.now.iter().enumerate() {
-            for t in inside(new, part.from, part.long) {
-                if is_end(part.ends, part.from, part.long, t) {
-                    continue;
-                }
-                let Some(p) = to.back(new.at(t)) else {
-                    continue;
-                };
-                if let Some((s, _)) = old.on(self.from, self.long, p, by[1]) {
-                    out.push((s, k, t));
-                }
-            }
+        // an outline with hardly anything of the old one is another one, which only touches it
+        match of.both.is_empty() && self.long(of) < SAME_OUTLINE * of.old.len {
+            true => Now::Moved(of.new.place(share)),
+            false => Now::At(of.new.place(share)),
         }
     }
 }

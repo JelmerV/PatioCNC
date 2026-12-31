@@ -3,6 +3,8 @@
 use super::*;
 use crate::shapes::loop_from;
 
+mod crossing;
+
 const SQUARE: [P; 4] = [[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]];
 
 fn square() -> LoopData {

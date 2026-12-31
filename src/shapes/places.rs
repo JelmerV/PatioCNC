@@ -9,7 +9,11 @@ use super::query::bbox;
 use super::S;
 use crate::curve::Numbers;
 use crate::model::{LoopData, Place};
+use near::Boxes;
+use std::cell::OnceCell;
 use std::collections::HashMap;
+
+mod near;
 
 type P = [f64; 2];
 
@@ -241,18 +245,32 @@ pub(crate) fn same_edges(old: &LoopData, new: &LoopData) -> bool {
 
 /// Where the place of `old` is on `new`, which an edit made of it.
 pub fn follow(old: &LoopData, new: &LoopData, place: Place) -> Now {
+    following(old, new, |now| now(place))
+}
+
+/// [`follow`] for several places of `old`: `each` asks it for them. What the outlines have in common is looked up once.
+pub(crate) fn following<R>(
+    old: &LoopData,
+    new: &LoopData,
+    each: impl FnOnce(&dyn Fn(Place) -> Now) -> R,
+) -> R {
     if same_edges(old, new) {
-        return Now::At(place);
+        return each(&Now::At);
     }
-    let on = |old: &LoopData, place| Stretches::new(old, new).map_or(Now::Gone, |s| s.now(place));
+    let found = OnceCell::new();
+    let on = |place| {
+        let found: &Option<Stretches> = found.get_or_init(|| Stretches::new(old, new));
+        found.as_ref().map_or(Now::Gone, |s| s.now(place))
+    };
     // the curve of an older shape comes first, and the edit is one of that
-    match as_curve(old, new) {
-        Some(curve) => match Stretches::new(old, &curve).map(|s| s.now(place)) {
-            Some(Now::At(p)) => on(&curve, p),
-            _ => on(old, place),
-        },
-        None => on(old, place),
-    }
+    let Some(curve) = as_curve(old, new) else {
+        return each(&on);
+    };
+    let (first, then) = (Stretches::new(old, &curve), Stretches::new(&curve, new));
+    each(&|place| match first.as_ref().map(|s| s.now(place)) {
+        Some(Now::At(p)) => then.as_ref().map_or(Now::Gone, |s| s.now(p)),
+        _ => on(place),
+    })
 }
 
 /// The curve that the first edit of the circle, ellipse or rounded rectangle `old` of an older project began with, when `new` was made
@@ -341,6 +359,8 @@ struct Line<'a> {
     /// The same of each drawn point, with the end of the last piece.
     points: Vec<(f64, P)>,
     len: f64,
+    /// Where its pieces lie, once that was asked.
+    boxes: OnceCell<Boxes>,
 }
 
 impl<'a> Line<'a> {
@@ -381,6 +401,7 @@ impl<'a> Line<'a> {
             nodes,
             points,
             len,
+            boxes: OnceCell::new(),
         })
     }
 
@@ -400,24 +421,29 @@ impl<'a> Line<'a> {
     }
 
     /// How far along the stretch from `from` over `long` its point nearest to `p` is, counted from the start of the outline (past
-    /// the end of a closed one when the stretch goes on there, and below nothing when it begins before the first node), and how far it is from `p`.
-    fn on(&self, from: f64, long: f64, p: P) -> (f64, f64) {
+    /// the end of a closed one when the stretch goes on there, and below nothing when it begins before the first node), and how far it is from `p`; none
+    /// when that is more than `within`.
+    fn on(&self, from: f64, long: f64, p: P, within: f64) -> Option<(f64, f64)> {
+        let boxes = self.boxes.get_or_init(|| Boxes::of(&self.points));
         let mut best = (from, far(self.at(from), p));
         let end = from + long;
         let mut look = |by: f64| {
-            for w in self.points.windows(2) {
-                let ((a, q), (b, r)) = (w[0], w[1]);
-                let (lo, hi) = (from.max(a + by), end.min(b + by));
-                if hi < lo || b <= a {
-                    continue;
+            boxes.near(p, within, &mut |some| {
+                let last = self.points.len().min(some.end + 1);
+                for w in self.points[some.start..last].windows(2) {
+                    let ((a, q), (b, r)) = (w[0], w[1]);
+                    let (lo, hi) = (from.max(a + by), end.min(b + by));
+                    if hi < lo || b <= a {
+                        continue;
+                    }
+                    let at = |s: f64| lerp(q, r, (s - by - a) / (b - a));
+                    let (t, there) = on_piece(at(lo), at(hi), p);
+                    let off = far(there, p);
+                    if off < best.1 {
+                        best = (lo + t * (hi - lo), off);
+                    }
                 }
-                let at = |s: f64| lerp(q, r, (s - by - a) / (b - a));
-                let (t, there) = on_piece(at(lo), at(hi), p);
-                let off = far(there, p);
-                if off < best.1 {
-                    best = (lo + t * (hi - lo), off);
-                }
-            }
+            });
         };
         look(0.0);
         if from < 0.0 {
@@ -426,7 +452,7 @@ impl<'a> Line<'a> {
         if end > self.len {
             look(self.len);
         }
-        best
+        (best.1 <= within).then_some(best)
     }
 
     /// The place `s` along it.
@@ -465,6 +491,8 @@ struct Run {
     now: Vec<Part>,
     /// Where its nodes went; none when they went apart, and only the ends say where a place is.
     to: Option<Motion>,
+    /// [`Run::same_places`], once that was asked.
+    same: OnceCell<Vec<(f64, usize, f64)>>,
 }
 
 struct Part {
@@ -552,6 +580,8 @@ pub(crate) struct Stretches<'a> {
     turned: bool,
     /// The nodes both have, in the order of the old outline: how far along each.
     both: Vec<(f64, f64)>,
+    /// The only stretch when they have none, once that was asked.
+    whole: OnceCell<Run>,
 }
 
 impl<'a> Stretches<'a> {
@@ -588,6 +618,7 @@ impl<'a> Stretches<'a> {
             new,
             turned,
             both: vec![],
+            whole: OnceCell::new(),
         };
         out.both = out.in_order(both);
         Some(out)
@@ -625,11 +656,11 @@ impl<'a> Stretches<'a> {
         };
         if self.both.is_empty() && self.old.closed() != self.new.closed() {
             let p = self.old.at(s);
-            let (t, off) = self.new.on(0.0, self.new.len, p);
-            return match off <= ON_MM {
-                true => Now::At(self.new.place(t)),
-                false => Now::Gone,
-            };
+            let on = self.new.on(0.0, self.new.len, p, ON_MM);
+            return on.map_or(Now::Gone, |(t, _)| Now::At(self.new.place(t)));
+        }
+        if self.both.is_empty() {
+            return (self.whole.get_or_init(|| self.whole())).now(self, s);
         }
         self.run(s).now(self, s)
     }
@@ -649,26 +680,34 @@ impl<'a> Stretches<'a> {
         }
     }
 
+    /// The whole outline as one stretch, when no node is left: it stayed where it was, as when all corners are rounded, or it was
+    /// stretched.
+    fn whole(&self) -> Run {
+        let (old, new) = (&self.old, &self.new);
+        let run = |to: Motion| Run {
+            from: 0.0,
+            long: old.len,
+            now: vec![Part {
+                from: 0.0,
+                long: new.len,
+                ends: [false; 2],
+            }],
+            to: Some(to),
+            same: OnceCell::new(),
+        };
+        let still = run(Motion::Similar([1.0, 0.0, 0.0, 0.0]));
+        let boxes = bbox(old.e.l).zip(bbox(new.e.l)).filter(|(a, b)| a != b);
+        let sized = boxes.map(|(a, b)| run(Motion::stretched(a, b)));
+        let least = |still: &Run| still.lies_on(self).max(SAME_OUTLINE * old.len);
+        let sized = sized.filter(|r| r.lies_on(self) > least(&still));
+        sized.unwrap_or(still)
+    }
+
     /// The stretch between two nodes still there that has the place `s` of the old outline.
     fn run(&self, s: f64) -> Run {
         let (old, new) = (&self.old, &self.new);
         let Some((&first, &last)) = self.both.first().zip(self.both.last()) else {
-            let run = |to: Option<Motion>| Run {
-                from: 0.0,
-                long: old.len,
-                now: vec![Part {
-                    from: 0.0,
-                    long: new.len,
-                    ends: [false; 2],
-                }],
-                to,
-            };
-            // no node is left: it stayed where it was, as when all corners are rounded, or it was stretched
-            let still = run(Some(Motion::Similar([1.0, 0.0, 0.0, 0.0])));
-            let boxes = bbox(old.e.l).zip(bbox(new.e.l));
-            let sized = boxes.map(|(a, b)| run(Some(Motion::stretched(a, b))));
-            let least = still.lies_on(self).max(SAME_OUTLINE * old.len);
-            return sized.filter(|r| r.lies_on(self) > least).unwrap_or(still);
+            return self.whole();
         };
         let i = self.both.iter().rposition(|b| b.0 <= s);
         let next = i.map_or(0, |i| i + 1);
@@ -732,6 +771,7 @@ impl<'a> Stretches<'a> {
             long,
             now,
             to,
+            same: OnceCell::new(),
         }
     }
 }
@@ -740,14 +780,15 @@ impl Run {
     /// How much (mm) of the old outline is on the new one, on a whole outline of which no node is left.
     fn lies_on(&self, of: &Stretches) -> f64 {
         let Some(to) = &self.to else { return 0.0 };
-        let mut same: Vec<f64> = (self.same_places(of).iter()).map(|x| x.0).collect();
+        let same = self.same.get_or_init(|| self.same_places(of));
+        let mut same: Vec<f64> = same.iter().map(|x| x.0).collect();
         same.extend(
             (same.first().copied()).map(|s| s + if of.old.closed() { of.old.len } else { 0.0 }),
         );
         let there = |w: &&[f64]| {
             [0.2, 0.4, 0.6, 0.8].iter().all(|f| {
                 let p = to.of(of.old.at(w[0] + f * (w[1] - w[0])));
-                of.new.on(0.0, of.new.len, p).1 <= to.near()[0]
+                of.new.on(0.0, of.new.len, p, to.near()[0]).is_some()
             })
         };
         same.windows(2).filter(there).map(|w| w[1] - w[0]).sum()
@@ -755,7 +796,7 @@ impl Run {
 
     /// Where the place `s` of the old outline, on this stretch of it, is on the new one.
     fn now(&self, of: &Stretches, s: f64) -> Now {
-        let same = self.same_places(of);
+        let same = self.same.get_or_init(|| self.same_places(of));
         let whole = self.now.len() == 1 && same.is_empty();
         if whole {
             // nothing of the outline is left: the same share of the way round
@@ -791,8 +832,8 @@ impl Run {
         // where the outline goes on as it did, there
         if let Some(to) = &self.to {
             let from = if t < 0.0 { t + of.new.len } else { t };
-            let (x, off) = of.new.on(from, u - t, to.of(of.old.at(s)));
-            if off <= to.near()[0] {
+            let p = to.of(of.old.at(s));
+            if let Some((x, _)) = of.new.on(from, u - t, p, to.near()[0]) {
                 return Now::At(of.new.place(x));
             }
         }
@@ -864,12 +905,10 @@ impl Run {
                 continue;
             }
             let p = to.of(old.at(s));
-            let on = |(k, part): (usize, &Part)| (k, new.on(part.from, part.long, p));
-            let near = (self.now.iter().enumerate()).map(on);
-            if let Some((k, (t, off))) = near.min_by(|a, b| a.1 .1.total_cmp(&b.1 .1)) {
-                if off <= by[0] {
-                    out.push((s, k, t));
-                }
+            let on = |(k, part): (usize, &Part)| Some((k, new.on(part.from, part.long, p, by[0])?));
+            let near = (self.now.iter().enumerate()).filter_map(on);
+            if let Some((k, (t, _))) = near.min_by(|a, b| a.1 .1.total_cmp(&b.1 .1)) {
+                out.push((s, k, t));
             }
         }
         for (k, part) in self.now.iter().enumerate() {
@@ -880,8 +919,7 @@ impl Run {
                 let Some(p) = to.back(new.at(t)) else {
                     continue;
                 };
-                let (s, off) = old.on(self.from, self.long, p);
-                if off <= by[1] {
+                if let Some((s, _)) = old.on(self.from, self.long, p, by[1]) {
                     out.push((s, k, t));
                 }
             }

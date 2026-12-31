@@ -305,8 +305,12 @@ pub(crate) fn refresh(d: &mut ProjectData, memo: &mut Memo) {
 
 /// The places of a shape after an edit made `new` of `old`; `now`, those the edit left it with, are the places it had.
 fn follow(old: &LoopData, new: &LoopData, was: &Places) -> (Places, Told) {
+    places::following(old, new, |now| followed(new, was, now))
+}
+
+fn followed(new: &LoopData, was: &Places, to: &dyn Fn(Place) -> Now) -> (Places, Told) {
     let mut told = Told::default();
-    let start = was.start.and_then(|s| match places::follow(old, new, s) {
+    let start = was.start.and_then(|s| match to(s) {
         _ if !new.closed() => {
             told.start = Some(false);
             None
@@ -325,7 +329,7 @@ fn follow(old: &LoopData, new: &LoopData, was: &Places) -> (Places, Told) {
     for (op, was) in &was.tabs {
         let mut now: Vec<(Place, Option<[f64; 2]>)> = vec![];
         for t in was {
-            let place = match places::follow(old, new, *t) {
+            let place = match to(*t) {
                 Now::At(p) => p,
                 Now::Moved(p) => {
                     told.moved(new);
@@ -397,33 +401,36 @@ fn after(
     let mut left = now.clone();
     left.start.take_if(|s| batch.start != Some(*s));
     left.tabs.retain(|op, v| batch.tabs.get(op) == Some(v));
-    let (mut got, mut said) = follow(old, new, &left);
-    if now.start.is_some() && batch.start.is_none() {
-        said.start = Some(false);
-    }
-    // those the batch put there: one it brought to another part of the outline is said too
-    let there = |p: &Place, now: Option<&[Place]>| match places::follow(old, new, *p) {
-        Now::Moved(q) => now.is_some_and(|now| now.contains(&q)),
-        _ => false,
-    };
-    if left.start.is_none() {
-        got.start = batch.start;
-        let on = now.start.zip(batch.start);
-        if on.is_some_and(|(s, q)| there(&s, Some(&[q]))) {
-            said.start = Some(true);
+    let (got, said) = places::following(old, new, |to| {
+        let (mut got, mut said) = followed(new, &left, to);
+        if now.start.is_some() && batch.start.is_none() {
+            said.start = Some(false);
         }
-    }
-    for (op, was) in &now.tabs {
-        if !left.tabs.contains_key(op) {
-            let batch = batch.tabs.get(op).map(Vec::as_slice);
-            (was.iter().filter(|p| there(p, batch))).for_each(|_| said.moved(new));
+        // those the batch put there: one it brought to another part of the outline is said too
+        let there = |p: &Place, now: Option<&[Place]>| match to(*p) {
+            Now::Moved(q) => now.is_some_and(|now| now.contains(&q)),
+            _ => false,
+        };
+        if left.start.is_none() {
+            got.start = batch.start;
+            let on = now.start.zip(batch.start);
+            if on.is_some_and(|(s, q)| there(&s, Some(&[q]))) {
+                said.start = Some(true);
+            }
         }
-    }
-    for (op, v) in &batch.tabs {
-        if !left.tabs.contains_key(op) {
-            got.tabs.insert(*op, v.clone());
+        for (op, was) in &now.tabs {
+            if !left.tabs.contains_key(op) {
+                let batch = batch.tabs.get(op).map(Vec::as_slice);
+                (was.iter().filter(|p| there(p, batch))).for_each(|_| said.moved(new));
+            }
         }
-    }
+        for (op, v) in &batch.tabs {
+            if !left.tabs.contains_key(op) {
+                got.tabs.insert(*op, v.clone());
+            }
+        }
+        (got, said)
+    });
     match gesture {
         Some(g) if now == batch => {
             let first = First {

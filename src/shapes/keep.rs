@@ -3,13 +3,15 @@
 //! calls [`Succession::carry`]. What a place becomes on the same shape with another outline is worked out in [`super::places`]; a shape
 //! on the drawing that goes on under its id needs nothing here, as the document follows it (`document::places`).
 use super::nearest_on_loop;
-use super::places::{follow, nearest, point_at};
+use super::places::{follow, following, nearest, point_at, Now};
 use crate::curve::Moves;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, Place, ProjectData, TabPt};
 use std::collections::HashMap;
 
 type P = [f64; 2];
+/// What became of places on shapes that go on under their ids.
+type Went = HashMap<ObjectId, Vec<(Place, Now)>>;
 
 /// How far (mm) a place may be from the piece that has it; farther from all pieces, its part was cut away. A piece of a curve
 /// that became a polyline lies within 0.01 mm of it.
@@ -83,7 +85,8 @@ impl Succession {
             return;
         }
         let at = places(&d.loops);
-        self.starts(&mut d.loops, &at);
+        let went = self.went(d, &at);
+        self.starts(&mut d.loops, &at, &went);
         let olds: HashMap<ObjectId, &(LoopData, Became)> =
             self.0.iter().map(|s| (s.0.id, s)).collect();
         let mut lists = vec![];
@@ -95,7 +98,7 @@ impl Succession {
             }
             let place = |t: &TabPt| match olds.get(&t.s) {
                 Some((old, became)) => {
-                    let (i, t) = tab_to(d, &at, o, t, old, became)?;
+                    let (i, t) = tab_to(d, &at, &went, o, t, old, became)?;
                     if !d.loops[i].uses_operation(o.id) && *became != Became::Itself {
                         linked.push((i, o.id));
                     }
@@ -115,7 +118,24 @@ impl Succession {
         }
     }
 
-    fn starts(&self, loops: &mut [LoopData], at: &HashMap<ObjectId, usize>) {
+    /// Where the places on each shape that goes on under its id are now.
+    fn went(&self, d: &ProjectData, at: &HashMap<ObjectId, usize>) -> Went {
+        let mut had: HashMap<ObjectId, Vec<Place>> = HashMap::new();
+        for t in d.ops.iter().flat_map(|o| o.p.tab_pts.iter().flatten()) {
+            had.entry(t.s).or_default().push(t.place);
+        }
+        let itself = self.0.iter().filter(|s| s.1 == Became::Itself);
+        let went = itself.filter_map(|(old, _)| {
+            let had = had.remove(&old.id).unwrap_or_default();
+            let had: Vec<Place> = had.into_iter().chain(old.start).collect();
+            let new = &d.loops[*at.get(&old.id).filter(|_| !had.is_empty())?];
+            let to = |now: &dyn Fn(Place) -> Now| had.iter().map(|p| (*p, now(*p))).collect();
+            Some((old.id, following(old, new, to)))
+        });
+        went.collect()
+    }
+
+    fn starts(&self, loops: &mut [LoopData], at: &HashMap<ObjectId, usize>, went: &Went) {
         for (old, became) in &self.0 {
             let ids = match became {
                 Became::Itself => std::slice::from_ref(&old.id),
@@ -127,7 +147,7 @@ impl Succession {
             for i in ids.iter().filter_map(|id| at.get(id)) {
                 loops[*i].start = None;
             }
-            start_to(loops, at, old, became);
+            start_to(loops, at, went, old, became);
         }
     }
 }
@@ -141,13 +161,14 @@ fn places(loops: &[LoopData]) -> HashMap<ObjectId, usize> {
 fn start_to(
     loops: &mut [LoopData],
     at: &HashMap<ObjectId, usize>,
+    went: &Went,
     old: &LoopData,
     became: &Became,
 ) {
     let Some(start) = old.start else {
         return;
     };
-    if let Some((i, place)) = successor(loops, at, old, became, start, &|_| true) {
+    if let Some((i, place)) = successor(loops, at, went, old, became, start, &|_| true) {
         if loops[i].closed() {
             loops[i].start = Some(place);
         }
@@ -159,6 +180,7 @@ fn start_to(
 fn successor(
     loops: &[LoopData],
     at: &HashMap<ObjectId, usize>,
+    went: &Went,
     old: &LoopData,
     became: &Became,
     place: Place,
@@ -178,7 +200,7 @@ fn successor(
     match became {
         Became::Itself => {
             let i = find(&old.id)?;
-            let now = follow(old, &loops[i], place);
+            let now = went.get(&old.id)?.iter().find(|w| w.0 == place)?.1;
             Some((i, now.place()?))
         }
         Became::Into(id) | Became::CopyOf(id) => {
@@ -189,7 +211,7 @@ fn successor(
         Became::Moved(..) if !old.is_native() => {
             let curve = old.lifted().ok().filter(|l| l.is_native())?;
             let place = follow(old, &curve, place).place()?;
-            successor(loops, at, &curve, became, place, takes)
+            successor(loops, at, went, &curve, became, place, takes)
         }
         Became::Moved(ids, moves) => {
             let n = old.native()?.contour();
@@ -210,6 +232,7 @@ fn successor(
 fn tab_to(
     d: &ProjectData,
     at: &HashMap<ObjectId, usize>,
+    went: &Went,
     o: &Operation,
     t: &TabPt,
     old: &LoopData,
@@ -219,7 +242,7 @@ fn tab_to(
         Became::CopyOf(_) => l.uses_operation(o.id),
         _ => d.op_cuts(o, l),
     };
-    let (i, place) = successor(&d.loops, at, old, became, t.place, &takes)?;
+    let (i, place) = successor(&d.loops, at, went, old, became, t.place, &takes)?;
     Some((
         i,
         TabPt {

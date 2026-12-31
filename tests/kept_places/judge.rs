@@ -612,6 +612,10 @@ pub fn judge(
             say = say.or((!want.corners.is_empty()).then_some(What::Corner));
             want.corners.clear();
         }
+        // (fingers deeper than half the plate cross each other: which side is which can't be said, so that has to be)
+        if again.is_some() && did.said && after[k].line.over_itself() {
+            want.tolerate(f64::INFINITY);
+        }
         if did.opened && b.start.is_some() && !same_start(b, &after[k]) {
             (want.start, say) = (None, Some(What::Start));
         }

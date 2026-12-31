@@ -89,7 +89,11 @@ impl<'a> Follow<'a> {
         // (made again and hardly another: its nodes are the same ones all the same)
         let near = |x: &(f64, f64)| far(to(old.at(x.0)), new.at(x.1)) < CHANGED;
         let by_place = rounded && !pairs.is_empty() && !(as_many && numbered().iter().all(near));
-        if as_many && !one_for_one && !by_place {
+        let place = |k: usize| far(to(old.node(k).0), new.node(k).0) <= SAME;
+        if as_many && (0..count).all(place) {
+            // (an open path can pass one of its nodes again)
+            pairs = (0..count).map(|k| (old.node(k).1, new.node(k).1)).collect();
+        } else if as_many && !one_for_one && !by_place {
             pairs = numbered();
         } else if still {
             for k in 0..new.nodes.len() {

@@ -128,7 +128,7 @@ fn corners(l: &Line, [c, s]: P, sign: f64) -> [[usize; 2]; 4] {
             q[0] * to[0] + q[1] * to[1]
         };
         let most = (0..n).map(far).fold(f64::NEG_INFINITY, f64::max);
-        let there = |i: &usize| far(*i) > most - 0.002;
+        let there = |i: &usize| far(*i) > most - 0.0025;
         let all: Vec<usize> = (0..n).filter(there).collect();
         // a corner that is cut out can be where the list begins
         let (first, long) = match all.windows(2).find(|w| w[1] - w[0] > n / 2) {

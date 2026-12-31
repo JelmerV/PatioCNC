@@ -72,10 +72,13 @@ impl<'a> Edges<'a> {
             return None;
         }
         let first = l.native().map(|_| {
-            // each node is one of the points drawn for the curve, in the same order
+            // each node is one of the points drawn for the curve, in the same order; the last of a closed one can lie on the first,
+            // which is drawn once
             let mut from = 0;
+            let ends = points + usize::from(l.closed());
             let node = |p: [i64; 2]| {
-                let there = (from..points).find(|&k| l.pts[2 * k..2 * k + 2] == p);
+                let at = |k: usize| 2 * (k % points);
+                let there = (from..ends).find(|&k| l.pts[at(k)..at(k) + 2] == p);
                 from = there.unwrap_or(from);
                 from
             };
@@ -130,10 +133,8 @@ impl<'a> Edges<'a> {
     /// The point a share `at` along edge `k`, and the direction of the outline there.
     fn along(&self, k: usize, at: f64) -> (P, P) {
         let mut left = at * self.length(k);
-        let mut last = (
-            self.pieces(k).next().map_or([0.0; 2], |[a, _]| a),
-            [1.0, 0.0],
-        );
+        let node = self.first.as_ref().map_or(k, |v| v[k]);
+        let mut last = (self.point(node), [1.0, 0.0]);
         for [a, b] in self.pieces(k) {
             let len = far(a, b);
             if len < 1e-9 {
@@ -309,7 +310,7 @@ pub fn points_of(l: &LoopData, of: impl IntoIterator<Item = u32>) -> Vec<usize> 
     };
     let point = |n: u32| {
         let k = e.index(n)?;
-        Some(e.first.as_ref().map_or(k, |v| v[k]))
+        Some(e.first.as_ref().map_or(k, |v| v[k] % l.pts.count()))
     };
     of.into_iter().filter_map(point).collect()
 }

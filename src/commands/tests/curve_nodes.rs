@@ -283,6 +283,34 @@ fn half_a_disc_broken_at_either_node_and_joined_again_keeps_its_tabs() {
     }
 }
 
+/// The last node of a path that was closed where it began can lie on the first one in whole micrometres, and is drawn once.
+#[test]
+fn tabs_stay_on_a_curve_whose_last_node_lies_on_its_first() {
+    let c = Contour::new([0.0, 0.0])
+        .line([40.0, 0.0])
+        .line([40.0, 20.0])
+        .line([0.0, 20.0])
+        .line([0.0003, 0.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("closes");
+    let on = [[0.0, 7.0], [40.0, 7.0], [30.0, 0.0]];
+    let (mut d, id) = with(c);
+    put_tabs(&mut d, 0, id, &on);
+    let places = tab_places(&d, 0, id);
+    assert!((0..3).all(|k| at(places[k], on[k])), "{places:?}");
+    // on the side that the fourth node begins, not on the last one, which is 0.0003 mm
+    let tabs = d.data().ops[0].p.tab_pts.as_ref().expect("tabs");
+    let first = tabs.iter().find(|t| t.s == id).expect("a tab");
+    assert_eq!(first.place.node, 4);
+    // and when another node goes
+    one_step(&mut d, |d| {
+        curves::delete_nodes(d, id, &BTreeSet::from([2]), false).expect("deletes")
+    });
+    let places = tab_places(&d, 0, id);
+    assert!(at(places[0], on[0]) && at(places[2], on[2]), "{places:?}");
+}
+
 #[test]
 fn two_curves_joined_keep_the_first_shape_and_the_operations_of_both() {
     let (mut d, first) = with(wave(0.0));

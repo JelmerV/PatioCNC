@@ -160,31 +160,28 @@ pub(crate) fn again(own: &[&LoopData], words: (&str, &str), new: Vec<LoopData>) 
 }
 
 /// How far apart, as a part of the length, two points may be for the same point of a letter: one that is bent along another path.
-const SAME_SHARE: f64 = 0.02;
+const BENT: f64 = 0.02;
+/// And how far (1/1000 mm) for that of one that is not bent. A font draws its points about 0.12 mm apart.
+const SAME: f64 = 40.0;
 
 /// The points of `new`, an outline that a font has made in the place of `old`: the first point of the one is that of the other, and
-/// everything else keeps its share of the way round from there. With as many points, each at the same share, they are the same ones.
+/// everything else keeps its share of the way round from there. Points of the same letter in the same font are the same ones.
 fn points(old: &LoopData, new: &LoopData) -> Points {
     let (a, b) = (Made::of(old), Made::of(new));
-    let ends = match old.closed() || a.order.len() < 2 {
-        true => 1,
-        false => 2,
+    let nodes = match old.is_native() {
+        true => vec![],
+        false => a.same(&b),
     };
-    let ends = (a.order.first().zip(b.order.first()).into_iter())
-        .chain(a.order.last().zip(b.order.last()))
-        .take(ends);
-    let same = !old.is_native() && a.order.len() == b.order.len() && {
-        let mut shares = a.shares.iter().zip(&b.shares);
-        shares.all(|(a, b)| (a - b).abs() < SAME_SHARE)
-    };
-    let nodes: Vec<(usize, usize)> = match same {
-        true => a
-            .order
-            .iter()
-            .copied()
-            .zip(b.order.iter().copied())
-            .collect(),
-        false => ends.map(|(a, b)| (*a, *b)).collect(),
+    let nodes = match nodes.is_empty() {
+        true => {
+            let first = a.order.first().zip(b.order.first());
+            let last = a.order.last().zip(b.order.last());
+            let last = last.filter(|_| !old.closed() && a.order.len() > 1);
+            (first.into_iter().chain(last))
+                .map(|(a, b)| (*a, *b))
+                .collect()
+        }
+        false => nodes,
     };
     let mut out = new.pts.clone();
     let (n, m) = (a.order.len(), b.order.len());
@@ -199,9 +196,41 @@ struct Made {
     order: Vec<usize>,
     /// How far along each is, as a part of the length.
     shares: Vec<f64>,
+    /// The length (1/1000 mm).
+    long: f64,
 }
 
 impl Made {
+    /// The points this has in common with `new`; none when that is another letter, or from another font.
+    fn same(&self, new: &Made) -> Vec<(usize, usize)> {
+        let (a, b) = (&self.shares, &new.shares);
+        let near = SAME / new.long;
+        // (an edge can be twice as long, where a point between two others in line was left out)
+        let edge = |v: &[f64], k: usize| v.get(k + 1).unwrap_or(&1.0) - v[k];
+        let alike = |k: usize| {
+            let (x, y) = (edge(a, k), edge(b, k));
+            (a[k] - b[k]).abs() < BENT && (x - y).abs() < near / 4.0 + 0.4 * x.max(y)
+        };
+        if a.len() == b.len() && (0..a.len()).all(alike) {
+            let all = self.order.iter().zip(&new.order);
+            return all.map(|(a, b)| (*a, *b)).collect();
+        }
+        let mut pairs = vec![];
+        let (mut i, mut k) = (0, 0);
+        while i < a.len() && k < b.len() {
+            let off = a[i] - b[k];
+            if off.abs() < near {
+                pairs.push((self.order[i], new.order[k]));
+            }
+            i += usize::from(off < near);
+            k += usize::from(off > -near);
+        }
+        if 10 * pairs.len() < 9 * a.len().max(b.len()) {
+            pairs.clear();
+        }
+        pairs
+    }
+
     fn of(l: &LoopData) -> Self {
         let nodes = l.nodes();
         let n = nodes.len();
@@ -226,11 +255,13 @@ impl Made {
         if let (true, Some(a), Some(b)) = (l.closed(), order.first(), order.last()) {
             long += far(*b, *a);
         }
-        shares.iter_mut().for_each(|s| *s /= f64::max(long, 1.0));
+        let long = f64::max(long, 1.0);
+        shares.iter_mut().for_each(|s| *s /= long);
         Self {
             backwards,
             order,
             shares,
+            long,
         }
     }
 }
@@ -264,3 +295,6 @@ pub(crate) fn put(d: &mut ProjectData, gid: i64, made: Vec<LoopData>) -> Vec<Obj
     let ids = (d.loops.iter().enumerate()).filter(|(k, l)| own(l) || fresh.contains(k));
     ids.map(|(_, l)| l.id).collect()
 }
+
+#[cfg(test)]
+mod tests;

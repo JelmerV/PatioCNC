@@ -408,7 +408,7 @@ fn geometry_dialog(
                             }
                             if corners.is_some() && ui.button(tr("Use all corners")).clicked() {
                                 *corners = None;
-                                }
+                            }
                         });
                     }
                     Feature::InlayPlug { .. } => {

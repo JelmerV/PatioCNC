@@ -570,6 +570,8 @@ impl<'a> Stretches<'a> {
                 let steps: usize = (there.iter().zip(next)).map(|(a, b)| (b + n - a) % n).sum();
                 steps > n
             }
+            // (a closed outline of two that is opened at its second node begins with that one, turned round or not)
+            2 if old.closed() != new.closed() => new.numbers().turned_from(old.numbers()),
             2.. if !old.closed() || !new.closed() => {
                 let down = there.windows(2).filter(|w| w[1] < w[0]).count();
                 2 * down > there.len() - 1
@@ -742,8 +744,10 @@ impl Run {
             (same.first().copied()).map(|s| s + if of.old.closed() { of.old.len } else { 0.0 }),
         );
         let there = |w: &&[f64]| {
-            let p = to.of(of.old.at((w[0] + w[1]) / 2.0));
-            of.new.on(0.0, of.new.len, p).1 <= to.near()[0]
+            [0.2, 0.4, 0.6, 0.8].iter().all(|f| {
+                let p = to.of(of.old.at(w[0] + f * (w[1] - w[0])));
+                of.new.on(0.0, of.new.len, p).1 <= to.near()[0]
+            })
         };
         same.windows(2).filter(there).map(|w| w[1] - w[0]).sum()
     }
@@ -842,7 +846,18 @@ impl Run {
     fn between(&self, of: &Stretches, to: &Motion, out: &mut Vec<(f64, usize, f64)>) {
         let (old, new) = (&of.old, &of.new);
         let by = to.near();
+        // the ends are there already; round a whole outline both are the same node, and one could be taken for the other
+        let is_end = |ends: [bool; 2], from: f64, long: f64, s: f64| {
+            ends[0] && s - from < NO_LENGTH_MM || ends[1] && from + long - s < NO_LENGTH_MM
+        };
+        let mut ends = [false; 2];
+        for part in &self.now {
+            ends = [ends[0] || part.ends[0], ends[1] || part.ends[1]];
+        }
         for s in inside(old, self.from, self.long) {
+            if is_end(ends, self.from, self.long, s) {
+                continue;
+            }
             let p = to.of(old.at(s));
             let on = |(k, part): (usize, &Part)| (k, new.on(part.from, part.long, p));
             let near = (self.now.iter().enumerate()).map(on);
@@ -854,6 +869,9 @@ impl Run {
         }
         for (k, part) in self.now.iter().enumerate() {
             for t in inside(new, part.from, part.long) {
+                if is_end(part.ends, part.from, part.long, t) {
+                    continue;
+                }
                 let Some(p) = to.back(new.at(t)) else {
                     continue;
                 };

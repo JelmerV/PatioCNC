@@ -484,7 +484,7 @@ fn up_to_date<'a>(
     matches(&own, shapes, 0) && placed::same_outlines(paths, &own)
 }
 
-/// `before`: what a fillet was made from.
+/// `before`: the feature as the edit found it.
 fn materialize(
     d: &mut ProjectData,
     group: i64,

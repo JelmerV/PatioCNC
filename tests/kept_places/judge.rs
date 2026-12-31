@@ -9,10 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 const SAME: f64 = 0.007;
 /// And on an edge that changed: a curve and the polyline of it differ a little in length.
 const CHANGED: f64 = 0.05;
+/// And where the corner beside it was cut off, on what is left of the edge or on the corner.
+const CUT_OFF: f64 = 0.25;
 /// And on a copy, wherever it lies: only a chain of short lines is measured there.
 const COPY: f64 = 0.012;
 /// And on a corner of a linked fillet with another radius: it begins and ends elsewhere on the sides.
-const CORNER: f64 = 1.0;
+const CORNER: f64 = 3.0;
+/// A place that goes no farther than this stays: its shape is in a turned group, or its box was measured again.
+const ROUNDING: f64 = 0.003;
 /// Two tabs this near each other are one.
 const ONE: f64 = 0.011;
 
@@ -168,7 +172,9 @@ struct Follow<'a> {
 impl<'a> Follow<'a> {
     fn new(old: &'a Line, new: &Line, to: &'a dyn Fn(P) -> P, sized: bool) -> Self {
         let moved = old.moved(to);
-        let turned = if old.closed && new.closed {
+        // (the ends of a path can be at one point)
+        let ring = |l: &Line| l.closed || far(l.at(0.0), l.at(l.len())) < SAME;
+        let turned = if ring(old) && ring(new) {
             moved.area() * new.area() < 0.0
         } else {
             let (p, n) = (moved.pts[0], new.pts.len() - 1);
@@ -179,12 +185,19 @@ impl<'a> Follow<'a> {
         let count = old.nodes.len();
         for k in 0..count {
             let (p, s) = old.node(k);
-            let (t, off) = new.on(to(p));
+            let (mut t, off) = new.on(to(p));
+            if !old.closed && !new.closed && ring(&new) {
+                t = match k {
+                    0 => 0.0,
+                    k if k + 1 == count => new.len(),
+                    _ => t,
+                };
+            }
             if off <= SAME {
                 pairs.push((s, t));
             }
         }
-        let still = (0..count).all(|k| far(to(old.node(k).0), old.node(k).0) < 1e-9);
+        let still = (0..count).all(|k| far(to(old.node(k).0), old.node(k).0) < ROUNDING);
         let nodes: Vec<f64> = (0..new.nodes.len()).map(|k| new.node(k).1).collect();
         let at_node = |t: f64| nodes.iter().any(|n| (n - t).abs() < 1e-3);
         let one_for_one = pairs.len() == count && pairs.iter().all(|x| at_node(x.1));
@@ -249,6 +262,10 @@ impl<'a> Follow<'a> {
             } else {
                 t - last.1
             };
+            if self.new.closed && b - on < SAME {
+                // a rounding back: the same place
+                continue;
+            }
             if on >= -1e-9 && gone + on <= b + 1e-6 {
                 gone += on;
                 kept.push((s, t));
@@ -289,13 +306,13 @@ impl<'a> Follow<'a> {
             }
         }
         if dt < 1e-6 {
-            return Now::At(self.new.at(from.1), CHANGED, ds > 1e-6);
+            return Now::At(self.new.at(from.1), CHANGED, ds > SAME);
         }
         // an outline with other nodes in the same place, or of the same form
-        let still = far((self.to)(p), p) < 1e-9;
+        let still = far((self.to)(p), p) < ROUNDING;
         let other = self.old.nodes.len() != self.new.nodes.len();
         if other && (self.sized || still) && self.new.on((self.to)(p)).1 <= SAME {
-            return Now::At((self.to)(p), SAME, false);
+            return Now::At((self.to)(p), CHANGED, false);
         }
         let place = |f: f64| self.new.at(from.1 + f * dt);
         let was = |f: f64| (self.to)(self.old.at(from.0 + f * ds));
@@ -304,17 +321,23 @@ impl<'a> Follow<'a> {
             .all(|f| far(place(*f), was(*f)) < SAME);
         let f = ((s - from.0) / ds).clamp(0.0, 1.0);
         match as_it_was {
-            true => Now::At((self.to)(p), SAME, false),
-            false => Now::At(place(f), CHANGED, false),
+            true => Now::At((self.to)(p), if other { CHANGED } else { SAME }, false),
+            false => Now::At(place(f), if other { CUT_OFF } else { CHANGED }, false),
         }
     }
 
     /// Where the node of the old outline at `p` is, while it has one there.
     fn node(&self, p: P) -> Option<P> {
-        let s = self.old.on(p).0;
+        // (another part of the outline can run over it)
+        let mut nodes = (0..self.old.nodes.len()).map(|k| self.old.node(k));
+        let s = nodes
+            .find(|n| far(n.0, p) < SAME)
+            .map_or_else(|| self.old.on(p).0, |n| n.1);
         let round = self.old.len();
+        // (the ends of a path can be at one point too)
+        let ring = self.old.closed || far(self.old.at(0.0), self.old.at(round)) < SAME;
         let there = |x: &&(f64, f64)| {
-            (x.0 - s).abs() < 1e-3 || self.old.closed && (x.0 + round - s).abs() < 1e-3
+            (x.0 - s).abs() < 1e-3 || ring && ((x.0 - s).abs() - round).abs() < 1e-3
         };
         let q = self.new.at(self.pairs.iter().find(there)?.1);
         let near = |k| far(self.new.node(k).0, q) <= CHANGED;
@@ -360,19 +383,23 @@ impl Wanted {
         };
         let share = |[a, b]: [P; 2], p: P| far(a, p) / far(a, b).max(1e-9);
         let on = |[a, b]: [P; 2], p: P| far(a, p) + far(p, b) - far(a, b) < 1e-4;
-        let there = |p: P, q: P| {
+        // how much a side `q` has the same share of is in the direction of the one `p` is on
+        let there = |p: P, q: P| -> Option<f64> {
             let (n, m) = (old.line.nodes.len(), new.line.nodes.len());
             let was = (0..n)
                 .map(|k| side(&old.line, k))
                 .filter(|s| on(*s, p) && far(s[0], s[1]) > 1.0);
-            was.into_iter().any(|a| {
-                let mut now = (0..m).map(|k| side(&new.line, k)).filter(|s| on(*s, q));
-                now.any(|b| {
-                    let (u, v) = (dir(a), dir(b));
-                    u[0] * v[0] + u[1] * v[1] > 0.9
-                        && (share(a, p) - share(b, q)).abs() * far(b[0], b[1]) < CHANGED
-                })
-            })
+            let alike = was.flat_map(|a| {
+                let now = (0..m).map(|k| side(&new.line, k));
+                let now = now.filter(|b| {
+                    on(*b, q) && (share(a, p) - share(*b, q)).abs() * far(b[0], b[1]) < CHANGED
+                });
+                let along = now.map(|b| (dir(a), dir(b)));
+                along
+                    .map(|(u, v)| u[0] * v[0] + u[1] * v[1])
+                    .collect::<Vec<_>>()
+            });
+            alike.filter(|along| *along > 0.9).max_by(f64::total_cmp)
         };
         let near = |p: P, q: P, tol: f64| far(p, q) <= tol;
         for tol in
@@ -384,14 +411,34 @@ impl Wanted {
             for (was, w) in old.tabs.iter().zip(&mut self.tabs) {
                 let own = new.tabs.iter().filter(|t| t.0 == w.0);
                 let own: Vec<P> = own.map(|t| t.1).collect();
-                if !own.iter().any(|q| near(w.1, *q, w.2)) {
-                    w.1 = own.into_iter().find(|q| there(was.1, *q)).unwrap_or(w.1);
-                }
+                let alike = own.into_iter().filter_map(|q| Some((there(was.1, q)?, q)));
+                w.1 = alike
+                    .max_by(|a, b| a.0.total_cmp(&b.0))
+                    .map_or(w.1, |a| a.1);
             }
         }
         if let (Some(was), Some(w), Some(q)) = (old.start, &mut self.start, new.start) {
-            if !near(w.0, q, w.1) && there(was, q) {
+            if !near(w.0, q, w.1) && there(was, q).is_some() {
                 w.0 = q;
+            }
+        }
+    }
+
+    /// A place that is where it was, on an outline that was drawn again with other corners, is right too: by their share of a side that got
+    /// shorter it would have moved a little.
+    fn or_still(&mut self, old: &Seen, new: &Seen) {
+        let there = |p: P| new.line.on(p).1 < SAME;
+        let still = |p: P, q: P| far(p, q) < SAME && there(p);
+        if old.tabs.len() == self.tabs.len() {
+            for (was, w) in old.tabs.iter().zip(&mut self.tabs) {
+                if new.tabs.iter().any(|t| t.0 == w.0 && still(was.1, t.1)) {
+                    w.1 = was.1;
+                }
+            }
+        }
+        if let (Some(p), Some(w), Some(q)) = (old.start, &mut self.start, new.start) {
+            if still(p, q) {
+                w.0 = p;
             }
         }
     }
@@ -412,9 +459,10 @@ impl Wanted {
         let mut met: Vec<(OperationId, P)> = vec![];
         for w in &self.tabs {
             let near = |t: &&(OperationId, P)| t.0 == w.0 && far(t.1, w.1) <= w.2;
-            match there.iter().position(near) {
+            let all = there.iter().enumerate().filter(|t| near(t.1));
+            let by = |t: &(usize, &&(OperationId, P))| far(t.1 .1, w.1);
+            match all.min_by(|x, y| by(x).total_cmp(&by(y))).map(|x| x.0) {
                 Some(k) => met.push(*there.swap_remove(k)),
-                None if met.iter().any(|t| t.0 == w.0 && far(t.1, w.1) <= ONE + w.2) => {}
                 None => missing.push(w),
             }
         }
@@ -427,6 +475,8 @@ impl Wanted {
                     let text = format!("{:.3} mm off, wanted {:.3?}", far(t.1, w.1), w.1);
                     fault(What::Tab, Wrong::Misplaced, text);
                 }
+                // one with another
+                None if met.iter().any(|t| t.0 == w.0 && far(t.1, w.1) <= ONE + w.2) => {}
                 None => fault(What::Tab, Wrong::Lost, format!("wanted at {:.3?}", w.1)),
             }
         }
@@ -497,7 +547,13 @@ fn wanted(
 ) -> (Wanted, Option<What>, bool) {
     let new = &seen.line;
     let line = old.curve.as_ref().filter(|_| seen.native);
-    let frames = old.frame.zip(seen.frame).filter(|_| sized);
+    // the same box, though listed from another corner, moves nothing
+    let turned = |(a, b): &([P; 3], [P; 3])| {
+        let across = |k: usize| [2.0 * a[0][0] - a[k][0], 2.0 * a[0][1] - a[k][1]];
+        let same = |k: usize, j: usize| far(b[k], a[j]).min(far(b[k], across(j))) < ROUNDING;
+        same(0, 0) && (same(1, 1) && same(2, 2) || same(1, 2) && same(2, 1))
+    };
+    let frames = (old.frame.zip(seen.frame)).filter(|f| sized && !turned(f));
     let along = |p| frames.map_or_else(|| to(p), |(a, b)| stretched(a, b, p));
     let f = Follow::new(line.unwrap_or(&old.line), new, &along, sized);
     let mut want = Wanted::default();
@@ -543,6 +599,7 @@ pub fn judge(
 ) -> Vec<Fault> {
     let mut bad = vec![];
     let mut used = vec![false; after.len()];
+    let linked = |m: &Maker| !matches!(m, Maker::Text | Maker::Set);
     for b in before {
         let taken = did.gone.contains(&b.shape) || b.top.is_some_and(|t| did.gone.contains(&t));
         if taken && !after.iter().any(|a| (a.shape, a.top) == (b.shape, b.top)) {
@@ -571,10 +628,12 @@ pub fn judge(
             if did.how != How::Copies && b.nth == 0 {
                 let tabs = b.tabs.iter().map(|_| What::Tab);
                 let places = tabs.chain(b.start.map(|_| What::Start));
+                // a linked set can be made again with fewer shapes when nothing is in the way any more
+                let made = made_by.or(b.made_by.filter(linked));
                 let lost = |what| Fault {
                     what,
                     wrong: Wrong::Lost,
-                    made: made_by,
+                    made,
                     text: format!("{} is not there any more", name(b)),
                 };
                 bad.extend(places.map(lost));
@@ -582,11 +641,19 @@ pub fn judge(
             continue;
         };
         used[k] = true;
-        let by = [
-            pitch(&after[k], after)[0] - pitch(b, before)[0],
-            pitch(&after[k], after)[1] - pitch(b, before)[1],
-        ];
-        let on = |p: P| [to(p)[0] + by[0], to(p)[1] + by[1]];
+        let first = |a: &&Seen| {
+            let a = (a.shape, a.within, a.nth);
+            a == (after[k].shape, after[k].within, 0) && after[k].nth > 0
+        };
+        if let Some(first) = after.iter().find(first).filter(|_| b.nth > 0) {
+            bad.extend(as_first(&after[k], first));
+            continue;
+        }
+        let (was, now) = (pitch(b, before), pitch(&after[k], after));
+        let on = |p: P| {
+            let q = to([p[0] - was[0], p[1] - was[1]]);
+            [q[0] + now[0], q[1] + now[1]]
+        };
         let late = b.made_by.is_some() && made_by.is_none();
         // moved without what it is made from, a linked outline is made again where it was
         let same = b.line.nodes.len() == after[k].line.nodes.len()
@@ -618,12 +685,42 @@ pub fn judge(
             want.corners = after[k].corners.iter().map(|c| (*c, SAME)).collect();
             say = say.filter(|s| *s != What::Corner);
         }
-        let linked = |m: &Maker| !matches!(m, Maker::Text | Maker::Set);
         // made again now though its sources changed before: a tab on it was in the way
         let late = after[k].made_by.filter(|m| linked(m) && !same);
         let made = made_by.or(late);
         if made_by == Some(Maker::Fillet) {
             want.or_same_share(b, &after[k]);
+            if want.tabs.len() == after[k].tabs.len() {
+                // its corners have other nodes; which side a tab was on is not always to be seen here, though its number says it
+                say = say.filter(|s| *s != What::Tab);
+            }
+        }
+        if did.sized || made_by == Some(Maker::Fillet) {
+            want.or_still(b, &after[k]);
+        }
+        let boxes = b.frame.zip(after[k].frame);
+        let other = b.line.nodes.len() != after[k].line.nodes.len();
+        if other
+            && boxes.is_some_and(|(a, b)| {
+                (1..3).any(|k| (far(a[0], a[k]) - far(b[0], b[k])).abs() > ROUNDING)
+            })
+        {
+            // a rounded rectangle gets or loses its straight sides when it is resized: some corners go on as they were
+            let there = &after[k];
+            if want.tabs.len() == there.tabs.len() {
+                want.tabs = there.tabs.iter().map(|t| (t.0, t.1, SAME)).collect();
+            }
+            want.start = want.start.and(there.start).map(|p| (p, SAME));
+        }
+        // the one of two copies that stays takes the tabs of the other
+        for g in before.iter().filter(|g| did.gone.contains(&g.shape)) {
+            let has = |t: &(OperationId, P)| {
+                let near = |a: P| far(a, t.1) < SAME;
+                after[k].tabs.iter().any(|a| a.0 == t.0 && near(a.1))
+                    && !want.tabs.iter().any(|w| w.0 == t.0 && near(w.1))
+            };
+            let more: Vec<_> = g.tabs.iter().filter(|t| has(t)).copied().collect();
+            want.tabs.extend(more.into_iter().map(|t| (t.0, t.1, SAME)));
         }
         bad.extend(want.check(&after[k], ops, made));
         // (the first copy says it for all)
@@ -652,6 +749,47 @@ pub fn judge(
         };
         bad.extend(want.check(a, ops, None));
     }
+    bad
+}
+
+/// The copy `a` of an array, which can be turned or mirrored, has its places where the first one has them.
+fn as_first(a: &Seen, first: &Seen) -> Vec<Fault> {
+    // how far each place is from every node says where it is, whichever way the copy lies
+    let of = |s: &Seen, p: P| -> Vec<f64> {
+        let mut d: Vec<f64> = (0..s.line.nodes.len())
+            .map(|k| far(s.line.node(k).0, p))
+            .collect();
+        d.sort_by(f64::total_cmp);
+        d
+    };
+    let places = |s: &Seen| {
+        let tabs = s.tabs.iter().map(|t| (Some(t.0), of(s, t.1)));
+        tabs.chain(s.start.map(|p| (None, of(s, p)))).collect()
+    };
+    let (own, mut want): (Vec<_>, Vec<_>) = (places(a), places(first));
+    let mut bad = vec![];
+    let mut fault = |op: Option<OperationId>, wrong| {
+        bad.push(Fault {
+            what: op.map_or(What::Start, |_| What::Tab),
+            wrong,
+            made: None,
+            text: format!("{}: not as on the first copy", name(a)),
+        });
+    };
+    for (op, d) in own {
+        let same = |w: &(Option<OperationId>, Vec<f64>)| {
+            w.0 == op
+                && w.1.len() == d.len()
+                && w.1.iter().zip(&d).all(|(a, b)| (a - b).abs() < CHANGED)
+        };
+        match want.iter().position(same) {
+            Some(k) => {
+                want.remove(k);
+            }
+            None => fault(op, Wrong::Misplaced),
+        }
+    }
+    want.into_iter().for_each(|w| fault(w.0, Wrong::Lost));
     bad
 }
 

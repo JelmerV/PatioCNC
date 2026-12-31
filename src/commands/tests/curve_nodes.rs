@@ -259,6 +259,30 @@ fn a_closed_curve_broken_at_a_node_and_joined_again_is_the_same_curve() {
     assert!(at(tab_places(&d, 0, id)[0], [20.0, 0.0]));
 }
 
+/// Opened at its second node it begins with that one, and still runs the same way round.
+#[test]
+fn half_a_disc_broken_at_either_node_and_joined_again_keeps_its_tabs() {
+    let mut half = Contour::new([0.0, 0.0]);
+    half.segs.push(Seg::Arc {
+        to: [40.0, 0.0],
+        bulge: -1.0,
+    });
+    let half = half.line([0.0, 0.0]).close().expect("closes");
+    let on = [[20.0, 20.0], [12.0, 0.0]];
+    for node in [0, 1] {
+        let (mut d, id) = with(half.clone());
+        put_tabs(&mut d, 0, id, &on);
+        one_step(&mut d, |d| {
+            curves::break_at_node(d, id, node).expect("breaks")
+        });
+        one_step(&mut d, |d| {
+            curves::join_nodes(d, (id, 0), (id, 2), JoinEnds::Line).expect("closes")
+        });
+        let places = tab_places(&d, 0, id);
+        assert!(at(places[0], on[0]) && at(places[1], on[1]), "{places:?}");
+    }
+}
+
 #[test]
 fn two_curves_joined_keep_the_first_shape_and_the_operations_of_both() {
     let (mut d, first) = with(wave(0.0));

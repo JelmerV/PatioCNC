@@ -6,7 +6,7 @@ use crate::shapes;
 
 /// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with `data`: empty when
 /// there is no linked feature or every result already follows its sources. The refresh runs on a private copy, which never
-/// reaches the journal; a refused refresh refuses the edit it follows ([`EditError::FollowUp`]), so every state an edit
+/// reaches the journal; a refused refresh refuses the edit it follows ([`super::edit::EditError::FollowUp`]), so every state an edit
 /// leaves has its results up to date. `frame`: of the open gesture.
 pub(super) fn linked_changes(
     data: &ProjectData,

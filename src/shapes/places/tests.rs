@@ -145,3 +145,55 @@ fn points(l: &LoopData) -> Vec<P> {
     let xy = l.pts.as_chunks::<2>().0.iter();
     xy.map(|p| [p[0] as f64 / S, p[1] as f64 / S]).collect()
 }
+
+/// The tips of a star are cut off by the fillet, so its box is smaller. Its sides are where they were all the same, and not resized with it.
+#[test]
+fn a_rounded_star_keeps_places_on_its_sides() {
+    let star = [
+        [517.690, 327.667],
+        [509.768, 328.752],
+        [511.654, 336.523],
+        [505.285, 331.687],
+        [501.123, 338.516],
+        [500.039, 330.593],
+        [492.268, 332.479],
+        [497.103, 326.110],
+        [490.274, 321.949],
+        [498.197, 320.864],
+        [496.311, 313.093],
+        [502.680, 317.929],
+        [506.841, 311.100],
+        [507.926, 319.023],
+        [515.697, 317.137],
+        [510.862, 323.506],
+    ];
+    let mut old = loop_from(&star, true, None);
+    old.lift_native().expect("a curve");
+    for r in [1.0, 1.1, 1.2, 2.0] {
+        let new = crate::shapes::round_corners(&old, crate::shapes::CornerKind::Fillet, r);
+        let new = new.expect("rounds").0;
+        for k in 0..16 {
+            // in the middle of what is left of the side
+            let (a, b) = (star[k], star[(k + 1) % 16]);
+            let (from, to) = if k % 2 == 0 { (a, b) } else { (b, a) };
+            let p = lerp(from, to, 0.6);
+            stays(&old, &new, p, p);
+        }
+    }
+}
+
+/// Of a triangle that is rounded at two corners one node stays: the outline goes from it all the way round to it.
+#[test]
+fn a_triangle_with_one_corner_left_keeps_its_places() {
+    let corners = [[33.832, 121.880], [72.848, 121.880], [72.848, 160.280]];
+    let old = loop_from(&corners, true, None);
+    let mut to = vec![[37.0, 125.0], [36.0, 123.5], [38.7, 121.880]];
+    to.extend([corners[1], [72.848, 155.5], [71.0, 157.4], [69.4, 156.9]]);
+    let new = edited(&old, &to, &[(1, 3)]);
+    stays(&old, &new, [72.848, 140.0], [72.848, 140.0]);
+    stays(&old, &new, [50.0, 121.880], [50.0, 121.880]);
+    for (corner, near) in [(corners[0], [36.0, 123.5]), (corners[2], [71.0, 157.4])] {
+        let (p, _) = goes(&old, &new, corner).expect("is there");
+        assert!(far(p, near) < 3.0, "{corner:?}: {p:?}");
+    }
+}

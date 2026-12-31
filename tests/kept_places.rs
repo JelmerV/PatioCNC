@@ -496,8 +496,11 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         assert!(on_nothing.is_empty(), "{seed}.{n} {name}: {on_nothing:?}");
         let mut whose = BTreeSet::new();
         for f in &faults {
+            // an offset in the place of what it is made from takes a set linked to that with it
+            let taken = f.wrong == Wrong::Lost && name == "offset (without the originals)";
             let by = f
                 .made
+                .filter(|_| !taken)
                 .map_or(name.to_string(), |m| format!("{m:?} made again"));
             if !show.is_empty() && (show == "all" || by.contains(&show)) {
                 let (what, wrong) = (f.what, f.wrong);

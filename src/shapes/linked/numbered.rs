@@ -113,8 +113,8 @@ fn shifted(a: &[[i64; 2]], b: &[[i64; 2]]) -> Option<usize> {
     firsts.next().filter(|_| firsts.next().is_none())
 }
 
-/// Gives `now`, which is made in the place of the result `was`, the numbers of the points it still has. `before` and `f` with its
-/// `source`: what a fillet was made from, and what it is made from now.
+/// Gives `now`, which is made in the place of the result `was`, the numbers of the points it still has. `before`: the
+/// feature as the edit found it; `after`: the source and settings a fillet is made from now.
 pub(super) fn again(
     was: &LoopData,
     now: &mut LoopData,

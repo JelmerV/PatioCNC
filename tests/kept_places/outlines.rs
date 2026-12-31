@@ -206,6 +206,10 @@ pub fn move_points(s: &mut Stage) -> Option<Did> {
     let k = s.r.below(l.pts.len() / 2);
     let by = s.step();
     let from = shapes::points(&l)[k];
+    if shapes::points(&l).iter().filter(|p| **p == from).count() > 1 {
+        // which of the two went is not to be seen
+        return None;
+    }
     for f in [0.5, 1.0] {
         points::edit_points(&mut s.doc, id, true, |now| {
             shapes::move_points(now, &BTreeSet::from([k]), by[0] * f, by[1] * f);

@@ -645,6 +645,13 @@ pub fn judge(
             continue;
         };
         used[k] = true;
+        let as_it_was = |a: &Seen| {
+            (a.line.pts == b.line.pts && a.line.closed == b.line.closed)
+                && (a.tabs == b.tabs && a.start == b.start && a.corners == b.corners)
+        };
+        if did.how == How::Same && !did.opened && as_it_was(&after[k]) {
+            continue;
+        }
         let first = |a: &&Seen| {
             let a = (a.shape, a.within, a.nth);
             a == (after[k].shape, after[k].within, 0) && after[k].nth > 0

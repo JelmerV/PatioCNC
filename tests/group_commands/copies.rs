@@ -373,8 +373,7 @@ fn shapes_with_tabs_that_are_off_are_grouped() {
     let mut d = grid(OpKind::Outside);
     let tab = |s: u64| TabPt {
         s: ObjectId::from_wire(s),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     };
     (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (false, Some(vec![tab(1), tab(3)]));
     let mut doc = document(d);

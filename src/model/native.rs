@@ -355,17 +355,9 @@ impl LoopData {
             return false;
         };
         if let Some(p) = n.pr.and_then(|p| p.transformed(m, keep_direction)) {
-            // a turned circle that is stretched starts at another node, and the chosen start is counted from the first
-            let start = (self.start).and_then(|f| crate::shapes::point_at_fraction(self, f));
-            let first = m.apply(n.contour.start);
+            let was = n.contour.clone();
             if self.set_primitive(p).is_ok() {
-                let moved = self.native().is_some_and(|n| {
-                    let s = n.contour.start;
-                    (s[0] - first[0]).hypot(s[1] - first[1]) > 1e-3
-                });
-                if let Some(s) = start.filter(|_| moved) {
-                    self.start = crate::shapes::fraction_at(self, m.apply(s)).map(|(f, _)| f);
-                }
+                self.number_axes_anew(&was, m);
                 return true;
             }
         }
@@ -386,6 +378,25 @@ impl LoopData {
             (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
         };
         self.set_native(c, ce).is_ok()
+    }
+
+    /// A turned circle that is stretched gets the axes of its ellipse, and so other nodes than `was` had where `m` puts them.
+    fn number_axes_anew(&mut self, was: &Contour, m: &Affine) {
+        let Some(n) = self.cv.as_mut().filter(|n| {
+            (n.pr).is_some_and(|p| matches!(p.form(), crate::curve::primitive::Form::Ellipse))
+        }) else {
+            return;
+        };
+        let (old, new) = (was.node_count(), n.contour.node_count());
+        let stays = |k: usize| {
+            let to = n.contour.numbers().find(was.numbers().at(k), new)?;
+            let (p, q) = (m.apply(was.node(k)?), n.contour.node(to)?);
+            Some((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01)
+        };
+        if !(0..old).all(|k| stays(k) == Some(true)) {
+            let numbers = was.numbers().replaced(old, new);
+            n.contour.renumber(numbers);
+        }
     }
 
     /// Turn the way a native shape runs round, from the same first node; a primitive stays one. Nothing happens to another shape.
@@ -457,6 +468,24 @@ impl LoopData {
             numbers = numbers.turned();
         }
         self.renumber(numbers);
+    }
+
+    /// Give the nodes the numbers they had in `was`, for a generator that builds the outline again: with as many nodes and the same
+    /// corners in and out it has them in the same order, and else those at the same place have theirs.
+    pub(crate) fn number_again(&mut self, was: &LoopData) {
+        let turns = |l: &LoopData| {
+            let p = l.nodes();
+            let n = p.len();
+            let side = |i: usize| {
+                let [a, b, c] = [p[i], p[(i + 1) % n], p[(i + 2) % n]].map(|q| q.map(i128::from));
+                ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])).signum()
+            };
+            (l.closed(), (0..n).map(side).collect::<Vec<_>>())
+        };
+        match turns(self) == turns(was) {
+            true => self.renumber(was.numbers().clone()),
+            false => self.number_as(was),
+        }
     }
 
     /// Put `numbers`, one per node, on the nodes.

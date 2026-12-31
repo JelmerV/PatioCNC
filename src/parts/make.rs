@@ -1,20 +1,18 @@
 //! Making a Part out of loose shapes ([`make_part`]).
-use super::{exact, live, shape_world};
+use super::{live, shape_world};
 use crate::i18n::tr_f;
-use crate::ids::{ObjectId, OperationId};
-use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
+use crate::ids::ObjectId;
+use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup};
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Frame};
 use crate::shapes::{self, S};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeSet, HashSet};
 
 /// Moves the shapes `sel` (and the text or import groups they use) into a new Part, places one instance there, and
 /// returns the instance's id. The shapes keep their ids and operations; their manual tabs become the Part's tabs, and a linked
 /// feature or generated set goes along with its sources. The Part's origin is the centre of the shapes' joint bounding box, rounded
-/// to 1/1000 mm so the move is exact, or the drawing's origin when a curve, a start point, a tab or a feature's result cannot be kept exactly
-/// from there: nothing may take it for the centre. Start points and tabs then stay where they were, nearly always to the last bit
-/// (`exact`): one that is right from neither origin, or that the search has no work left for ([`exact::SEARCH_WORK`]), moves by a
-/// rounding error of some 1e-14 mm, which can change the last digit the program writes. Nothing happens when the selection may not be grouped (`why::make_part`).
+/// to 1/1000 mm so the move is exact, or the drawing's origin when a curve or a feature's result cannot be kept exactly
+/// from there: nothing may take it for the centre. Nothing happens when the selection may not be grouped (`why::make_part`).
 pub fn make_part(d: &mut ProjectData, sel: &Selection, name: &str) -> Option<ObjectId> {
     make_part_noting(d, sel, name).map(|(id, _)| id)
 }
@@ -79,25 +77,20 @@ fn gathered(d: &mut ProjectData, sel: &Selection, name: String, arr: Option<i64>
     let (gone, stay): (Vec<LoopData>, Vec<LoopData>) =
         (std::mem::take(&mut d.loops).into_iter()).partition(|l| sel.contains(&l.id));
     (taken.loops, d.loops) = (gone, stay);
-    let own: HashMap<ObjectId, &LoopData> = taken.loops.iter().map(|l| (l.id, l)).collect();
     for o in &mut d.ops {
         let Some(v) = o.p.tab_pts.as_mut() else {
             continue;
         };
         v.retain(|t| {
-            let Some(l) = own.get(&t.s) else {
-                return true;
-            };
-            if let Some((p, along)) = tab_place(l, o.id, t) {
+            let stays = !sel.contains(&t.s);
+            if !stays {
                 taken.tabs.push(PartTabPt {
                     op: o.id,
                     s: t.s,
-                    x: p[0],
-                    y: p[1],
+                    place: t.place,
                 });
-                taken.along.push(along);
             }
-            false
+            stays
         });
     }
     // a text or import group goes with its shapes; one that other shapes still use is copied
@@ -106,7 +99,7 @@ fn gathered(d: &mut ProjectData, sel: &Selection, name: String, arr: Option<i64>
     let groups = (d.groups.iter().filter(|g| used.contains(&g.id)))
         .cloned()
         .collect();
-    let (mut part, mut inst) = settled(d, taken, groups, &broken, &mut { exact::SEARCH_WORK });
+    let (mut part, mut inst) = settled(d, taken, groups, &broken);
     d.groups
         .retain(|g| !used.contains(&g.id) || still.contains(&g.id));
     part.name = name;
@@ -120,47 +113,23 @@ fn gathered(d: &mut ProjectData, sel: &Selection, name: String, arr: Option<i64>
     id
 }
 
-/// Where a manual tab on shape `l` sits, and the direction of the outline there. A tab that is on no outline (an open shape has
-/// none that holds one) keeps the place it has in the shape's box, so it is not lost.
-pub(crate) fn tab_place(
-    l: &LoopData,
-    op: OperationId,
-    t: &TabPt,
-) -> Option<([f64; 2], Option<[f64; 2]>)> {
-    if let Some((p, along)) = shapes::tab_resolve(std::slice::from_ref(l), op, t) {
-        return Some((p, Some(along)));
-    }
-    let b = shapes::bbox(l)?;
-    let at = [b[0] + t.u * (b[2] - b[0]), b[1] + t.v * (b[3] - b[1])];
-    Some((at, None))
-}
-
 /// The shapes and tabs of a new Part, still where they are on the drawing.
 #[derive(Default)]
 struct Taken {
     loops: Vec<LoopData>,
     tabs: Vec<PartTabPt>,
-    /// Each tab's direction of the outline, when it is on one.
-    along: Vec<Option<[f64; 2]>>,
 }
 
 /// The Part of `taken` and the instance that places it where it was: about the centre, or about the drawing's own origin, which adds
-/// nothing to round, when not every curve, start point, tab and result of a linked feature comes out right from there. `broken` is the
+/// nothing to round, when not every curve and result of a linked feature comes out right from there. `broken` is the
 /// features that were out of date before. A generated set, or a text along a shape, keeps the drawing's origin.
 fn settled(
     d: &ProjectData,
     taken: Taken,
     groups: Vec<ShapeGroup>,
     broken: &HashSet<i64>,
-    search: &mut u64,
 ) -> (PartDef, PartInstance) {
-    let Taken { loops, tabs, along } = taken;
-    let starts: Vec<Option<[f64; 2]>> = (loops.iter())
-        .map(|l| l.start.and_then(|f| shapes::point_at_fraction(l, f)))
-        .collect();
-    let wanted: Vec<_> = (tabs.iter().zip(along))
-        .map(|(t, along)| along.map(|a| ([t.x, t.y], a)))
-        .collect();
+    let Taken { loops, tabs } = taken;
     let mut whole = PartDef {
         loops,
         groups,
@@ -179,9 +148,6 @@ fn settled(
         for l in &mut part.loops {
             // a native shape (CV2a) moves by its contour, or it would lose it
             shapes::translate(l, -c[0], -c[1]);
-        }
-        for t in &mut part.tabs {
-            (t.x, t.y) = (t.x - c[0], t.y - c[1]);
         }
         // a text that follows a path keeps it beside its letters, in the Part's coordinates
         for q in (part.groups.iter_mut())
@@ -211,14 +177,9 @@ fn settled(
         // the contour of a curve is not on a grid (10.000000278 in an SVG file), so it can come back a rounding error away
         let curves = (part.loops.iter().zip(&whole.loops))
             .all(|(l, was)| was.native().is_none() || shape_world(&inst, l).cv == was.cv);
-        if curves
-            && (!linked || follows())
-            && exact::settle(&inst, &mut part, &starts, &wanted, true, search)
-        {
+        if curves && (!linked || follows()) {
             return (part, inst);
         }
     }
-    let inst = PartInstance::default();
-    exact::settle(&inst, &mut whole, &starts, &wanted, false, search);
-    (whole, inst)
+    (whole, PartInstance::default())
 }

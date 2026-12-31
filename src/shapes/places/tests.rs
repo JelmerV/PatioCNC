@@ -1,0 +1,147 @@
+//! The rules of contract 7 on one outline at a time: a square of 40 mm with the nodes 1 to 4 at its corners, edited in every way that
+//! replaces edges.
+use super::*;
+use crate::shapes::loop_from;
+
+const SQUARE: [P; 4] = [[0.0, 0.0], [40.0, 0.0], [40.0, 40.0], [0.0, 40.0]];
+
+fn square() -> LoopData {
+    loop_from(&SQUARE, true, None)
+}
+
+/// `l` with the points `to` instead, of which each pair of `stay` says which old one is which new one.
+fn edited(l: &LoopData, to: &[P], stay: &[(usize, usize)]) -> LoopData {
+    let mut l = l.clone();
+    let xy = to
+        .iter()
+        .flatten()
+        .map(|v| (v * S).round() as i64)
+        .collect();
+    l.pts.edited(xy, stay.iter().copied());
+    l
+}
+
+/// Where a place of `old` at the point `p` is on `new`, and whether it had to move along the outline; `None` when it is gone.
+fn goes(old: &LoopData, new: &LoopData, p: P) -> Option<(P, bool)> {
+    let place = nearest(old, p).expect("a place");
+    let (moved, to) = match follow(old, new, place) {
+        Now::At(q) => (false, q),
+        Now::Moved(q) => (true, q),
+        Now::Gone => return None,
+    };
+    assert!(has(new, &to), "{to:?}");
+    Some((point_at(new, &to)?.0, moved))
+}
+
+fn stays(old: &LoopData, new: &LoopData, from: P, to: P) {
+    let (p, moved) = goes(old, new, from).expect("is there");
+    assert!(far(p, to) < 0.002 && !moved, "{from:?}: {p:?} not {to:?}");
+}
+
+#[test]
+fn an_edge_that_stays_keeps_its_places_wherever_it_goes() {
+    let old = square();
+    let new = edited(
+        &old,
+        &[[0.0, 0.0], [40.0, 0.0], [60.0, 50.0], [0.0, 40.0]],
+        &[(0, 0), (1, 1), (2, 2), (3, 3)],
+    );
+    stays(&old, &new, [10.0, 0.0], [10.0, 0.0]);
+    stays(&old, &new, [40.0, 10.0], [45.0, 12.5]);
+    let mut back = old.clone();
+    back.pts.reverse();
+    for p in [[10.0, 0.0], [40.0, 7.0], [0.0, 39.0]] {
+        stays(&old, &back, p, p);
+        stays(&back, &old, p, p);
+    }
+}
+
+#[test]
+fn a_node_more_or_less_leaves_places_where_they_are() {
+    let old = square();
+    let mut more = old.clone();
+    more.pts.insert(1, [25_000, 0]);
+    for p in [[10.0, 0.0], [30.0, 0.0], [40.0, 5.0]] {
+        stays(&old, &more, p, p);
+        stays(&more, &old, p, p);
+    }
+    // without the corner at (40, 0) its two sides are one edge, and a place is at the same share of both together
+    let mut less = old.clone();
+    less.pts.keep(&[0, 2, 3]);
+    stays(&old, &less, [20.0, 0.0], [10.0, 10.0]);
+    stays(&old, &less, [40.0, 20.0], [30.0, 30.0]);
+    stays(&old, &less, [0.0, 20.0], [0.0, 20.0]);
+}
+
+/// The corner at each node is cut off, node 1 too, before which the outline ends.
+#[test]
+fn a_corner_that_is_cut_off_moves_nothing_on_the_sides_beside_it() {
+    let old = square();
+    for k in 0..4 {
+        let (c, before, after) = (SQUARE[k], SQUARE[(k + 3) % 4], SQUARE[(k + 1) % 4]);
+        let mut to = SQUARE.to_vec();
+        to.splice(k..=k, [lerp(c, before, 0.25), lerp(c, after, 0.25)]);
+        let stay = (0..4).filter(|i| *i != k);
+        let stay: Vec<_> = stay.map(|i| (i, i + usize::from(i > k))).collect();
+        let new = edited(&old, &to, &stay);
+        for p in [lerp(c, before, 0.5), lerp(c, after, 0.4)] {
+            stays(&old, &new, p, p);
+        }
+        // the parts cut off become the two halves of the new edge
+        let mid = lerp(lerp(c, before, 0.25), lerp(c, after, 0.25), 0.5);
+        stays(&old, &new, c, mid);
+        let half = lerp(lerp(c, after, 0.25), mid, 0.5);
+        stays(&old, &new, lerp(c, after, 0.125), half);
+    }
+}
+
+#[test]
+fn an_outline_with_all_new_nodes_keeps_places_on_what_lies_where_it_lay() {
+    let old = square();
+    let round: Vec<P> = (0..4)
+        .flat_map(|k| {
+            let c = SQUARE[k];
+            [
+                lerp(c, SQUARE[(k + 3) % 4], 0.1),
+                lerp(c, SQUARE[(k + 1) % 4], 0.1),
+            ]
+        })
+        .collect();
+    stays(&old, &edited(&old, &round, &[]), [20.0, 0.0], [20.0, 0.0]);
+    // twice as wide: along with it
+    let wide = SQUARE.map(|p| [2.0 * p[0], p[1]]);
+    stays(&old, &edited(&old, &wide, &[]), [10.0, 0.0], [20.0, 0.0]);
+    stays(&old, &edited(&old, &wide, &[]), [40.0, 10.0], [80.0, 10.0]);
+}
+
+#[test]
+fn an_opened_outline_loses_what_was_on_the_part_cut_away() {
+    let old = square();
+    // the side from (40, 0) to (40, 40) is deleted: the path begins behind it
+    let mut new = edited(
+        &old,
+        &[[40.0, 40.0], [0.0, 40.0], [0.0, 0.0], [40.0, 0.0]],
+        &[(2, 0), (3, 1), (0, 2), (1, 3)],
+    );
+    new.c = 0;
+    assert_eq!(goes(&old, &new, [40.0, 20.0]), None);
+    for p in [[10.0, 0.0], [0.0, 30.0], [30.0, 40.0]] {
+        stays(&old, &new, p, p);
+    }
+}
+
+#[test]
+fn nothing_left_of_an_outline_is_the_same_share_of_the_way_round_and_said() {
+    let old = square();
+    let new = loop_from(&[[100.0, 3.0], [130.0, 9.0], [111.0, 45.0]], true, None);
+    let mut new = edited(&old, &points(&new), &[]);
+    new.start = None;
+    let (p, moved) = goes(&old, &new, [40.0, 40.0]).expect("is there");
+    let half = point_at(&new, &round(&new, 0.5).expect("a place")).expect("a point");
+    assert!(moved && far(p, half.0) < 0.01, "{p:?} {half:?}");
+}
+
+fn points(l: &LoopData) -> Vec<P> {
+    let xy = l.pts.as_chunks::<2>().0.iter();
+    xy.map(|p| [p[0] as f64 / S, p[1] as f64 / S]).collect()
+}

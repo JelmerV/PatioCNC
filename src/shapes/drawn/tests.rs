@@ -147,11 +147,13 @@ fn a_turned_circle_that_is_stretched_is_an_ellipse_with_its_start_in_place() {
     .shape()
     .unwrap();
     rotate_about(&mut l, c[0], c[1], 37.0);
-    l.start = Some(0.3);
-    let was = crate::shapes::point_at_fraction(&l, 0.3).unwrap();
+    l.start = crate::shapes::places::round(&l, 0.3);
+    let was = crate::shapes::places::point_round(&l, 0.3).unwrap();
+    let circle = l.clone();
     scale_about(&mut l, 0.0, 0.0, 2.0, 1.0);
+    l.start = (l.start).map(|s| crate::shapes::places::moved(&circle, &l, s));
     assert_eq!(drawn_as(&l), Some(DrawnAs::Ellipse));
-    let is = crate::shapes::point_at_fraction(&l, l.start.unwrap()).unwrap();
+    let is = crate::shapes::places::start_point(&l).unwrap();
     assert!(dist(is, [2.0 * was[0], was[1]]) < 0.02, "{was:?} {is:?}");
 }
 

@@ -473,8 +473,7 @@ mod tests {
             tabs: vec![PartTabPt {
                 op: crate::ids::OperationId::from_wire(1).unwrap(),
                 s: ObjectId::from_wire(shape),
-                x: 0.0,
-                y: 0.0,
+                place: crate::model::Place::new(1, 0.0),
             }],
             ..PartDef::default()
         };

@@ -465,8 +465,7 @@ fn inside_profile_with_tabs_cuts_clear_corners_full_depth_and_tabbed_corner_at_t
         // Place one manual tab right on the BL corner (10, 10) -> offset vertex (13, 13)
         d.ops[0].p.tab_pts = Some(vec![TabPt {
             s: d.loops[0].id,
-            u: 0.0,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.0),
         }]);
 
         let (_, sim) = run_sim(&d);

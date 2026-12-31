@@ -333,42 +333,18 @@ const MORE: &[(&str, Edit)] = &[
 
 /// The edits that lose a place or put it wrong today, or made outlines that do, and the step that takes them off this list.
 const KNOWN: &[(&str, &str)] = &[
-    ("Fillet made again", IDS),
     ("Offset made again", "AC3c"),
     ("Tile made again", "AC3c"),
     ("Plug made again", "AC3c"),
-    ("arrays::copy_steps", IDS),
     ("combine", "AC3d"),
-    ("curves::convert::convert_to_polylines", IDS),
-    ("curves::convert::set_primitive_value", IDS),
-    ("curves::nodes::break_at_node", IDS),
-    ("curves::nodes::delete_nodes", IDS),
-    ("curves::nodes::delete_segment", IDS),
-    ("curves::nodes::join_nodes", IDS),
-    ("curves::nodes::set_node_types", IDS),
-    ("curves::reverse_curves", IDS),
-    ("curves::set_contour", IDS),
-    ("curves::set_contour (a node added)", IDS),
     ("curves::set_primitive_value (corners)", GENERATED),
-    ("curves::set_primitive_value (radius)", IDS),
-    ("curves::set_seg_kinds", IDS),
-    ("drawing::edit_points (points deleted)", IDS),
-    ("drawing::replace_shape", IDS),
     ("fingers", GENERATED),
     ("generate::place_text", GENERATED),
-    ("groups::resize::fit_to_stock", IDS),
-    ("groups::resize::resize_drag", IDS),
-    ("modify::resize_drag", IDS),
     ("offset (without the originals)", "AC3c"),
     ("regen::edit_box", GENERATED),
-    ("tool corners (chamfer)", IDS),
     ("tool corners (dogbone)", "AC3b"),
-    ("tool corners (fillet)", IDS),
-    ("tools::commit_at", IDS),
     ("trim::trim", "AC3a"),
 ];
-/// Places on node ids: the first part of AC2b.
-const IDS: &str = "AC2b, first part";
 /// What makes its outlines from settings: the second part.
 const GENERATED: &str = "AC2b, second part";
 

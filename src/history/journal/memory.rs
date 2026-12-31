@@ -127,7 +127,7 @@ fn linked_bytes(feature: &Feature) -> usize {
         Feature::Offset { .. } => 0,
         Feature::Fillet { corners, .. } => corners
             .as_ref()
-            .map_or(0, |corners| corners.len() * size_of::<usize>()),
+            .map_or(0, |corners| corners.len() * size_of::<u32>()),
     }
 }
 

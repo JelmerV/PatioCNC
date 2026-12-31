@@ -147,7 +147,7 @@ fn drawing(rng: &mut Rng, kind: OpKind) -> (ProjectData, Vec<Drawn>) {
     d.loops = order.iter().map(|&k| all[k].0.clone()).collect();
     for l in &mut d.loops {
         if l.closed() && rng.below(3) == 0 {
-            l.start = Some(rng.below(8) as f64 / 8.0);
+            l.start = shapes::places::round(l, rng.below(8) as f64 / 8.0);
         }
     }
     patiocnc_core::persistence::validate_and_normalize(&mut d);

@@ -155,8 +155,7 @@ fn owned_project() -> (ProjectData, InstanceKey, InstanceKey) {
     part.tabs.push(PartTabPt {
         op: op_id(),
         s: part.loops[1].id,
-        x: 9.5,
-        y: 9.0,
+        place: crate::model::Place::new(1, 0.5),
     });
     let key = |scope| InstanceKey {
         generator: GeneratorId("own"),

@@ -30,8 +30,7 @@ fn project(turned: f64, mirror: bool) -> (App, ObjectId) {
         d.ops[0].p.tabs = true;
         let on = |s: &ObjectId| TabPt {
             s: *s,
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         };
         d.ops[0].p.tab_pts = Some(all.iter().map(on).collect());
     });

@@ -106,7 +106,7 @@ fn decorated(doc: &Document, key: i64) -> Document {
         .enumerate()
     {
         l.name = format!("Part {k}");
-        l.start = Some(0.25 + k as f64 / 100.0);
+        l.start = shapes::places::round(l, 0.25 + k as f64 / 100.0);
         l.ops = vec![op];
         l.lock = k == 0;
         l.hide = k == 1;
@@ -114,8 +114,7 @@ fn decorated(doc: &Document, key: i64) -> Document {
     }
     f.data.ops[0].p.tab_pts = Some(vec![patiocnc_core::model::TabPt {
         s: first.unwrap(),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     let doc = Document::new(f, String::new());
     let kept = kept_of(doc.data(), key);
@@ -131,7 +130,7 @@ type Kept = (
     String,
     bool,
     bool,
-    Option<f64>,
+    Option<patiocnc_core::model::Place>,
     Vec<patiocnc_core::ids::OperationId>,
     Option<i64>,
 );

@@ -167,25 +167,12 @@ pub fn copies_of(d: &ProjectData, g: &GridArray) -> Vec<Copy> {
     }
 }
 
-/// Adds one copy under `id`, with the manual tabs of its original (mirrored with it, as a tab is anchored to a spot in its shape's
-/// bounding box so a mirrored copy has it on the other side).
+/// Adds one copy under `id`, with the manual tabs of its original.
 pub(crate) fn add_copy(d: &mut ProjectData, mut cp: Copy, id: ObjectId) {
-    for o in d.ops.iter_mut() {
-        let Some(v) = o.p.tab_pts.as_mut() else {
-            continue;
-        };
-        let extra: Vec<TabPt> = v
-            .iter()
-            .filter(|t| t.s == cp.src)
-            .map(|t| TabPt {
-                s: id,
-                u: if cp.cell.flip_x { 1.0 - t.u } else { t.u },
-                v: if cp.cell.flip_y { 1.0 - t.v } else { t.v },
-            })
-            .collect();
-        v.extend(extra);
-    }
     cp.shape.id = id;
+    if let Some(from) = d.loops.iter().find(|l| l.id == cp.src) {
+        shapes::tabs_to_copy(&mut d.ops, from, &cp.shape);
+    }
     d.loops.push(cp.shape);
 }
 
@@ -538,8 +525,7 @@ mod tests {
         d.ops[0].p.tabs = true;
         d.ops[0].p.tab_pts = Some(vec![TabPt {
             s: src,
-            u: 0.25,
-            v: 0.0,
+            place: crate::model::Place::new(1, 0.25),
         }]);
         create(
             &mut d,
@@ -552,7 +538,8 @@ mod tests {
         let e = crate::expand::cutting(&d);
         let t = e.ops[0].p.tab_pts.as_ref().unwrap();
         assert_eq!(t.len(), 2);
-        assert_eq!((t[1].u, t[1].v), (0.75, 0.0));
+        // the edge from node 1 to node 2 runs from 2 to 1 on the mirrored copy
+        assert_eq!(t[1].place, crate::model::Place::new(2, 0.75));
         assert_eq!(
             t[1].s, e.loops[1].id,
             "the copied tab is anchored to the copy"
@@ -605,8 +592,7 @@ mod tests {
         // manual tabs: the original's first, in its own list's order, then the copies'
         d.ops[0].p.tab_pts = Some(vec![TabPt {
             s: d.loops[0].id,
-            u: 0.5,
-            v: 0.0,
+            place: crate::model::Place::new(1, 0.5),
         }]);
         let m = tab_spots(&d, 0, None);
         assert_eq!(count(&m), vec![1, 1, 1]);

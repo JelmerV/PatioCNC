@@ -49,8 +49,7 @@ fn scoped_undo_refuses_a_tab_dependency_and_leaves_everything_in_place() {
     let mut value = data.ops[0].clone();
     value.p.tab_pts = Some(vec![TabPt {
         s: id(1),
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     h.record(
         &mut data,
@@ -144,8 +143,7 @@ fn branching_clears_transitive_redo_dependencies_but_keeps_disjoint_redo() {
     let mut tabbed = cut;
     tabbed.p.tab_pts = Some(vec![TabPt {
         s: id(1),
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     let mut linked = data.loops[0].clone();
     linked.ops.push(op(1));
@@ -213,8 +211,7 @@ fn redo_invalidation_follows_a_removed_predecessor_into_the_other_scope() {
     let mut value = data.ops[0].clone();
     value.p.tab_pts = Some(vec![TabPt {
         s: id(1),
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     h.record(
         &mut data,
@@ -410,8 +407,7 @@ fn failed_replay_validation_preserves_the_entry_and_the_whole_project() {
     // reference the journal never observed.
     data.ops[0].p.tab_pts = Some(vec![TabPt {
         s: id(1),
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     let before = data.clone();
     let bytes = h.retained_bytes();

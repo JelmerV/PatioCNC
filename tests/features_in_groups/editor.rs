@@ -71,9 +71,9 @@ fn held(tabs: bool, by_hand: bool) -> Document {
         }
     }
     let result = part.loops.iter().find(|l| l.grp.is_some()).unwrap();
-    let [x, y] = [result.pts[0], result.pts[1]].map(|v| v as f64 / shapes::S);
+    let place = shapes::places::round(result, 0.0).unwrap();
     let s = result.id;
-    part.tabs.push(PartTabPt { op, s, x, y });
+    part.tabs.push(PartTabPt { op, s, place });
     (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (tabs, by_hand.then(Vec::new));
     let doc = document(d);
     assert!(check_cutting(doc.data()).is_err());
@@ -139,8 +139,7 @@ fn features_made_in_the_part_editor_open_as_they_are() {
     let fillet = |_: &ProjectData| Feature::Fillet {
         source: id(1),
         radius_mm: 1.0,
-        corners: Some([1].into_iter().collect()),
-        point_count: Some(4),
+        corners: Some([2].into_iter().collect()),
     };
     let tile = |d: &ProjectData| {
         let b = shapes::bbox(d.loops.iter().find(|l| l.id == id(5)).unwrap()).unwrap();

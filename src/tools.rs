@@ -109,7 +109,7 @@ pub enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Points<'a> {
     pub shape: ObjectId,
-    /// Its nodes as Edit points shows them, a polyline's as the curve it can become (`LoopData::points_at_nodes`).
+    /// Its nodes, in the order Edit points shows them (`LoopData::numbers_of_nodes`).
     pub picked: &'a BTreeSet<usize>,
 }
 

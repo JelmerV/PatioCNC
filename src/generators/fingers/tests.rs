@@ -84,8 +84,7 @@ fn project() -> ProjectFile {
     if let Some(v) = d.ops[0].p.tab_pts.as_mut() {
         v.push(TabPt {
             s: first,
-            u: 0.5,
-            v: 1.0,
+            place: crate::model::Place::new(3, 0.5),
         });
     }
     f
@@ -315,7 +314,7 @@ fn a_refit_keeps_what_the_person_set_on_a_plate() {
         l.name = "Side".into();
         l.lock = true;
         l.hide = true;
-        l.start = Some(0.25);
+        l.start = crate::shapes::places::round(l, 0.25);
         l.arr = Some(4);
     }
     let before = d.clone();

@@ -67,13 +67,13 @@ impl Rig {
     }
 
     fn link(&mut self, source: ObjectId) {
-        let at = points(super::curve_nodes::shape(&self.d, source));
+        let l = super::curve_nodes::shape(&self.d, source);
+        let at = points(l);
         let k = at.iter().position(|p| near(*p, self.pick)).expect("there");
         let f = Feature::Fillet {
             source,
             radius_mm: 3.0,
-            corners: Some(BTreeSet::from([k])),
-            point_count: Some(at.len()),
+            corners: Some(BTreeSet::from([l.numbers().at(k)])),
         };
         let made = linked::put(&mut self.d, None, f, None).expect("puts");
         let made = made.value.expect("a result");
@@ -445,32 +445,82 @@ fn a_fillet_that_comes_out_of_a_mirrored_group_is_cut_as_it_was() {
     }
 }
 
-/// While round corners give the outline more points, the fillet waits for the number it was picked at. What is done meanwhile is
-/// followed, or the link goes.
+/// Round corners of its own take the corners of a drawn rectangle away, and with them what was picked. While the radius is dragged or
+/// typed nothing is decided.
 #[test]
-fn a_typed_radius_there_and_back_leaves_the_corner_picked() {
+fn a_typed_radius_takes_the_picked_corner_away() {
     for corner in 0..4 {
-        for between in KEEP
-            .iter()
-            .filter(|e| e.0.starts_with("mirror") || e.0.starts_with("turn"))
-        {
-            let mut r = Rig::new(Kind::Drawn, &RECT, corner);
-            value(&mut r, Value::Radius(5.0));
-            let e = r.look("round").expect_err("it has more points");
-            assert!(e.contains("outdated geometry"), "{e}");
-            // the result does not follow for now
-            if between.0 != "mirror with its result" {
-                between.1(&mut r);
-            }
-            assert!(r.look("round").is_err());
-            value(&mut r, Value::Radius(0.0));
-            r.holds(&format!("corner {corner}, {}", between.0));
-        }
         let mut r = Rig::new(Kind::Drawn, &RECT, corner);
         value(&mut r, Value::Radius(5.0));
-        let sel = r.sel();
-        curves::reverse_curves(&mut r.d, &sel).expect("reverses");
         unlinked(&mut r);
+        r.holds("undone");
+        let sel = r.sel();
+        for radius in [5.0, 8.0, 0.0] {
+            let v = Value::Radius(radius);
+            curves::set_primitive_value(&mut r.d, &sel, v, true).expect("a frame");
+        }
+        r.d.end_continuous();
+        assert_eq!(r.d.take_follow_note(), None);
+        r.holds("there and back");
+    }
+}
+
+/// A tab and the start on a fillet stay on its sides when it is made again: at the same share of a side that got shorter with another
+/// radius, and along with its source; mirroring its outline alone comes to nothing.
+#[test]
+fn a_fillet_that_is_made_again_keeps_its_tabs_and_start() {
+    use super::curve_nodes::{put_tabs, shape, tab_places};
+    for kind in [Kind::Polyline, Kind::Curve, Kind::Drawn] {
+        for corner in 0..4 {
+            let mut r = Rig::new(kind, &RECT, corner);
+            let (source, group) = r.feature().expect("linked");
+            let own = |l: &&LoopData| l.grp == Some(group);
+            let made = (r.d.data().loops.iter().find(own)).expect("a result").id;
+            let mut tabs = vec![[50.0, 20.0], [80.0, 40.0], [50.0, 60.0]];
+            put_tabs(&mut r.d, 0, made, &tabs);
+            crate::commands::run(&mut r.d, None, |d| {
+                let l = d.loops.iter_mut().find(|l| l.id == made).expect("there");
+                l.start = shapes::places::nearest(l, [20.0, 40.0]);
+            })
+            .expect("a start");
+            let there = |r: &Rig, tabs: &[Pt], start: Pt, said: &str| {
+                let now = tab_places(&r.d, 0, made);
+                let same = now.len() == 3 && now.iter().zip(tabs).all(|(p, q)| near(*p, *q));
+                assert!(same, "{kind:?} {corner} {said}: {now:?}");
+                let now = shapes::places::start_point(shape(&r.d, made)).expect("a start");
+                assert!(near(now, start), "{kind:?} {corner} {said}: {now:?}");
+            };
+            let f = Feature::Fillet {
+                source,
+                radius_mm: 6.0,
+                corners: Some(BTreeSet::from([shape(&r.d, source).numbers().at(corner)])),
+            };
+            linked::put(&mut r.d, Some(group), f, None).expect("another radius");
+            let now = tab_places(&r.d, 0, made);
+            let mut start = shapes::places::start_point(shape(&r.d, made)).expect("a start");
+            let all = now.iter().chain([&start]);
+            for (p, q) in all.zip(tabs.iter().chain([&[20.0, 40.0]])) {
+                let off = [(p[0] - q[0]).abs(), (p[1] - q[1]).abs()];
+                assert!(
+                    off[0].min(off[1]) < 0.002 && off[0].max(off[1]) < 2.0,
+                    "{p:?} {q:?}"
+                );
+            }
+            tabs = now;
+            modify::mirror(&mut r.d, &Selection::from([made]), true).expect("mirrors");
+            there(&r, &tabs, start, "its outline mirrored");
+            r.d.undo(Scope::Drawing);
+            let sel = r.sel();
+            edit_shapes(&mut r.d, None, &sel, false, |l| {
+                shapes::translate(l, 7.0, 5.0)
+            })
+            .expect("moves");
+            for p in tabs.iter_mut().chain([&mut start]) {
+                *p = [p[0] + 7.0, p[1] + 5.0];
+            }
+            there(&r, &tabs, start, "its source moved");
+            assert_eq!(r.d.take_follow_note(), None);
+        }
     }
 }
 
@@ -485,11 +535,15 @@ fn let_go(r: &mut Rig) {
     assert_eq!(r.feature(), None);
     let note = r.d.take_follow_note().unwrap_or_default();
     let note = format!("{note}{}", r.notices.concat());
-    assert!(note.contains("no longer follows its source"), "{note}");
+    let says = |s| note.contains(s);
+    assert!(
+        says("no longer follows its source") || says("rounded are gone"),
+        "{note}"
+    );
 }
 
 #[test]
-fn the_number_of_sides_there_and_back_leaves_the_corner_picked() {
+fn a_polygon_with_other_values_keeps_its_picked_corner_while_it_has_as_many() {
     for (sides, ratio) in [(6, None), (5, Some(0.5))] {
         let mut d = doc();
         let drawing = Drawing::Polygon {
@@ -500,7 +554,7 @@ fn the_number_of_sides_there_and_back_leaves_the_corner_picked() {
             ratio,
         };
         let id = curves::add_drawn(&mut d, &drawing).expect("adds").value;
-        let pick = points(super::curve_nodes::shape(&d, id))[1];
+        let pick = points(super::curve_nodes::shape(&d, id))[2];
         let mut r = Rig {
             d,
             pick,
@@ -508,21 +562,15 @@ fn the_number_of_sides_there_and_back_leaves_the_corner_picked() {
         };
         r.link(id);
         r.holds("drawn");
+        // the outer corners of a star stay where they are
+        value(&mut r, Value::Ratio(ratio.map(|_| 0.3)));
+        r.holds("another ratio");
         value(&mut r, Value::Corners(sides + 2));
-        assert!(r.look("more sides").is_err());
-        let sel = r.sel();
-        r.mirror(&sel, true);
-        value(&mut r, Value::Corners(sides));
-        r.holds("as many sides again");
-        // its outer corners stay where they are
-        value(&mut r, Value::Ratio(Some(0.3)));
-        if ratio.is_none() {
-            r.holds("a star");
-        }
+        unlinked(&mut r);
     }
 }
 
-/// A corner that is gone, or lies on a curve now, is not another corner.
+/// A corner that is gone is not another corner. One beside a curve is still there.
 #[test]
 fn a_fillet_lets_go_of_a_corner_that_is_gone() {
     for (kind, at) in outlines() {
@@ -552,7 +600,7 @@ fn a_fillet_lets_go_of_a_corner_that_is_gone() {
                 r.holds("without another corner");
                 let c = r.contour().expect("a curve");
                 r.set(c.with_kind(0, SegKind::Arc(0.2), 0.01).expect("an arc"));
-                unlinked(&mut r);
+                assert!(r.feature().is_some());
             }
             r.holds("without another corner");
         }
@@ -576,10 +624,9 @@ fn a_drag_counts_the_corners_from_where_it_began() {
     r.holds("after the drag");
 }
 
-/// A side bent, or handles pulled out of a corner: the fillet lets go and says so, also when the side is not one of the picked
-/// corner. Bent and put back within the drag it stays, and undo links it again.
+/// A side bent, or handles pulled out of a corner: the picked corner is still there, and the fillet goes on with it.
 #[test]
-fn a_side_that_is_bent_lets_the_fillet_go() {
+fn a_side_that_is_bent_keeps_the_picked_corner() {
     for kind in [Kind::Polyline, Kind::Curve, Kind::Drawn] {
         for side in 0..4 {
             let mut r = Rig::new(kind, &RECT, 2);
@@ -593,18 +640,16 @@ fn a_side_that_is_bent_lets_the_fillet_go() {
             }
             r.d.end_continuous();
             r.holds("bent and put back");
-            assert_eq!(r.d.take_follow_note(), None);
             curves::set_contour(&mut r.d, id, bent(6.0), true).expect("a frame");
             r.d.end_continuous();
-            unlinked(&mut r);
-            assert_eq!(r.d.data().groups, groups);
-            r.holds("linked again");
+            r.holds("bent");
             let at = c.node(side).expect("a corner");
             let to = [at[0] + 5.0, at[1] + 9.0];
             let c = c.with_handles_pulled(side, crate::curve::Handle::Start, to);
             curves::set_contour(&mut r.d, id, c.expect("pulls"), true).expect("a frame");
             r.d.end_continuous();
-            unlinked(&mut r);
+            assert_eq!(r.d.data().groups, groups);
+            assert_eq!(r.d.take_follow_note(), None);
         }
     }
 }
@@ -683,7 +728,8 @@ fn drag_node(d: &mut Document, id: ObjectId) {
     let picked = *fillets.next().expect("a corner");
     let l = curves::shape_to_edit(d, id).expect("opens");
     let c = l.native().expect("a curve").contour();
-    let k = (picked + 2) % c.segs.len();
+    let picked = c.numbers().find(picked, c.segs.len());
+    let k = (picked.expect("the corner") + 2) % c.segs.len();
     let c = c.with_nodes_moved(&BTreeSet::from([k]), [1.2, 1.6]);
     curves::set_contour(d, id, c.expect("moves"), false).expect("sets");
 }

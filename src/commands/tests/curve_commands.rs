@@ -121,10 +121,10 @@ fn a_locked_shape_or_one_that_is_not_there_is_refused() {
 fn reversing_keeps_the_start_in_place_and_converting_is_undone() {
     let (mut d, id) = with_curve();
     edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
-        l.start = Some(0.25)
+        l.start = shapes::places::round(l, 0.25)
     })
     .expect("starts");
-    let before = shapes::point_at_fraction(shape(&d, id), 0.25).expect("point");
+    let before = shapes::places::point_round(shape(&d, id), 0.25).expect("point");
     let area = slot().signed_area();
     let n = curves::reverse_curves(&mut d, &[id].into_iter().collect())
         .expect("reverses")
@@ -132,7 +132,7 @@ fn reversing_keeps_the_start_in_place_and_converting_is_undone() {
     assert_eq!(n, 1);
     let l = shape(&d, id);
     assert!(l.native().expect("curve").contour().signed_area() * area < 0.0);
-    let after = shapes::point_at_fraction(l, l.start.expect("start")).expect("point");
+    let after = shapes::places::start_point(l).expect("point");
     assert!((after[0] - before[0]).abs() < 0.01 && (after[1] - before[1]).abs() < 0.01);
 
     let n = curves::convert_to_polylines(&mut d, &[id].into_iter().collect())

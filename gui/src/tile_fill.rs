@@ -23,8 +23,6 @@ pub struct TileFillTool {
     whole: bool,
     min_area_mm2: f64,
     pub revision: u64,
-    /// For the corners of a fillet, which can change in the project meanwhile.
-    seen: Option<patiocnc_core::shapes::Seen>,
 }
 
 impl Default for TileFillTool {
@@ -56,19 +54,11 @@ impl Default for TileFillTool {
             whole: false,
             min_area_mm2: 1.0,
             revision: 0,
-            seen: None,
         }
     }
 }
 
 impl TileFillTool {
-    /// Has the picked corners of a fillet keep up with what changed in the project while the window is open.
-    pub fn keep_up(&mut self, d: &patiocnc_core::model::ProjectData) {
-        if let Some(f) = &mut self.geometry {
-            patiocnc_core::shapes::keep_up(d, self.editing, f, &mut self.seen);
-        }
-    }
-
     pub fn feature(&self) -> Feature {
         self.geometry.clone().unwrap_or_else(|| Feature::Tile {
             fill: self.fill.clone(),
@@ -173,8 +163,7 @@ pub fn tile_scene(
 
 pub struct PickedCorners {
     pub source: ObjectId,
-    pub points: std::collections::BTreeSet<usize>,
-    pub point_count: usize,
+    pub nodes: std::collections::BTreeSet<u32>,
 }
 
 impl TileFillTool {
@@ -387,12 +376,10 @@ fn geometry_dialog(
                         source,
                         radius_mm,
                         corners,
-                        point_count,
                     } => {
                         if let Some(new) = source_control(ui, *source, candidate) {
                             *source = new;
                             *corners = None;
-                            *point_count = None;
                         }
                         ui.horizontal(|ui| {
                             ui.label(tr("Radius"));
@@ -416,14 +403,12 @@ fn geometry_dialog(
                             {
                                 if let Some(picked) = picked {
                                     *source = picked.source;
-                                    *corners = Some(picked.points.clone());
-                                    *point_count = Some(picked.point_count);
+                                    *corners = Some(picked.nodes.clone());
                                 }
                             }
                             if corners.is_some() && ui.button(tr("Use all corners")).clicked() {
                                 *corners = None;
-                                *point_count = None;
-                            }
+                                }
                         });
                     }
                     Feature::InlayPlug { .. } => {

@@ -208,7 +208,6 @@ fn a_linked_shape_refusal_is_coded_on_every_entry_point() {
         source: patiocnc_core::ids::ObjectId::from_wire(1),
         radius_mm: 1.0,
         corners: None,
-        point_count: None,
     });
     // a result in a placed group, cut there, whose source is gone
     d.parts[0].groups.push(g);

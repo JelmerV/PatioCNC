@@ -13,9 +13,9 @@ pub(crate) mod keep;
 mod lift;
 pub mod linked;
 mod linked_offset;
-pub(crate) mod numbers;
 mod offset;
 mod ops;
+pub mod places;
 mod plug;
 mod query;
 pub mod tile_fill;
@@ -37,22 +37,20 @@ pub use edit::{
 pub use lift::LiftError;
 pub(crate) use lift::{rect_along, twice_area};
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
-pub use numbers::{keep_up, nodes_after, Seen};
 pub use offset::{offset_loop, offset_loop_with_join};
 pub(crate) use ops::keep_new_tabs;
 pub use ops::{
     add_inlay, add_operation, as_copy, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,
     default_op_params, delete_shapes, edit_operation_shapes, link_new_operation, new_op_params,
     photo_tool, remove_operation, reorder_operation, reorder_target, repair_refs,
-    retain_operation_geometry, tab_anchor, tab_positions, tab_resolve, tabs_copy, tabs_drop,
-    tool_missing, with_fresh_ids, Membership,
+    retain_operation_geometry, tab_anchor, tab_resolve, tabs_drop, tabs_to_copy, tool_missing,
+    with_fresh_ids, Membership,
 };
 pub use plug::put_plug_on_piece;
 pub(crate) use query::within_reach;
 pub use query::{
-    bbox, bbox_many, corner_count, dist_to_loop, fraction_at, has_corners, inside_box, iter_points,
-    nearest_on_loop, pick, pick_distance, pick_where, point_at_fraction, point_in_loop, points,
-    touches_box,
+    bbox, bbox_many, corner_count, dist_to_loop, has_corners, inside_box, iter_points,
+    nearest_on_loop, pick, pick_distance, pick_where, point_in_loop, points, touches_box,
 };
 pub use values::{drawn_values, radius_held, DrawnKind, DrawnValues, OfAll};
 

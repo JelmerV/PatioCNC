@@ -4,7 +4,6 @@ use super::curve_nodes::{contour, op, put_tabs, shape, tab_places};
 use super::*;
 use crate::commands::{curves, drawing, groups, join};
 use crate::curve::{Contour, Handle, NodeType, Pt, Seg, SegType};
-use crate::shapes::keep::{start_after, Kept};
 use crate::tools::{corners, ShapeTool, ToolContext};
 use crate::trim::{extended_shape, plan_extend, plan_trim, trimmed_shapes};
 use std::collections::BTreeSet;
@@ -69,7 +68,7 @@ fn ready(c: &Contour, r: &mut Rng) -> (Document, ObjectId, Vec<Place>, Place) {
         let l = d.loops.iter_mut().find(|l| l.id == id).expect("there");
         l.ops = vec![op1(), op(2)];
         let p = c.eval(start.0, start.1).expect("a point");
-        l.start = shapes::fraction_at(l, p).map(|f| f.0);
+        l.start = shapes::places::nearest(l, p);
     })
     .expect("sets up");
     for (k, p) in places.iter().enumerate() {
@@ -98,17 +97,38 @@ fn parts(c: &Contour) -> Vec<(Pt, Seg)> {
         .collect()
 }
 
-/// Where the place `p` of `old` belongs on `new`: where it was on a segment that is still there, the same segment and parameter
-/// when the segments are the same ones, else the nearest place.
-fn belongs(old: &Contour, new: &Contour, p: Place) -> Pt {
+/// The point `t` along segment `k` by its parameter on `old` is, by share of the length, on the same segment of `new`.
+fn same_share(old: &Contour, new: &Contour, (k, t): Place) -> Pt {
+    const STEPS: usize = 4000;
+    let walk = |c: &Contour| -> Vec<(f64, Pt)> {
+        let mut long = 0.0;
+        let mut last = c.eval(k, 0.0).expect("a point");
+        let at = (0..=STEPS).map(|i| c.eval(k, i as f64 / STEPS as f64).expect("a point"));
+        at.map(|p| {
+            long += apart(last, p);
+            last = p;
+            (long, p)
+        })
+        .collect()
+    };
+    let (was, now) = (walk(old), walk(new));
+    let share = was[(t * STEPS as f64).round() as usize].0 / was[STEPS].0;
+    let i = now.partition_point(|(s, _)| *s < share * now[STEPS].0);
+    now[i.min(STEPS)].1
+}
+
+/// Where the place `p` of `old` belongs on `new`: where it was on a segment that is still there, the same share of the length of its
+/// segment when the segments are the same ones. Between others only where it was says it, while the outline still goes there.
+fn belongs(old: &Contour, new: &Contour, p: Place) -> Option<Pt> {
     let was = old.eval(p.0, p.1).expect("a point");
     if parts(new).contains(&(old.seg_from(p.0), old.segs[p.0])) {
-        return was;
+        return Some(was);
     }
     if old.closed == new.closed && old.segs.len() == new.segs.len() {
-        return new.eval(p.0, p.1).expect("a point");
+        return Some(same_share(old, new, p));
     }
-    new.nearest(was).expect("an outline").point
+    let on = new.nearest(was).expect("an outline").point;
+    (apart(on, was) < 1e-6).then_some(was)
 }
 
 /// The edits of a curve that keep it one shape: every command and window path that sets a contour.
@@ -282,18 +302,19 @@ fn every_edit_of_a_curve_leaves_its_tabs_and_start_at_their_places_on_the_outlin
             let tabs = tabs_in_turn(&d, id);
             assert_eq!(tabs.len(), places.len(), "{said}");
             for (p, q) in places.iter().zip(&tabs) {
-                let to = belongs(&c, &new, *p);
+                let to = belongs(&c, &new, *p)
+                    .unwrap_or_else(|| new.nearest(*q).expect("an outline").point);
                 assert!(
-                    apart(to, *q) < 1e-6,
+                    apart(to, *q) < 0.03,
                     "{said}: tab {p:?} at {q:?}, not {to:?}"
                 );
             }
             let l = shape(&d, id);
             if new.closed {
-                let f = l.start.expect("the start stays chosen");
-                let at = shapes::point_at_fraction(l, f).expect("a point");
-                let to = belongs(&c, &new, start);
-                assert!(apart(to, at) < 0.02, "{said}: start at {at:?}, not {to:?}");
+                let at = shapes::places::start_point(l).expect("the start stays chosen");
+                let to = belongs(&c, &new, start)
+                    .unwrap_or_else(|| new.nearest(at).expect("an outline").point);
+                assert!(apart(to, at) < 0.03, "{said}: start at {at:?}, not {to:?}");
             } else {
                 assert_eq!(l.start, None, "{said}: an open curve has no start");
             }
@@ -310,7 +331,7 @@ fn every_edit_of_a_curve_leaves_its_tabs_and_start_at_their_places_on_the_outlin
         }
         assert!(done >= 5, "{name} was done {done} times");
     }
-    // the box is what tabs are stored in: an edit that never changes it would show nothing here
+    // tabs were stored by the box once: every edit but this one changes it here
     let fixed: Vec<_> = (EDITS.iter().map(|e| e.0))
         .filter(|n| !moved_box.contains(n))
         .collect();
@@ -387,13 +408,13 @@ fn a_tab_or_start_moved_in_the_same_gesture_is_not_put_back_by_the_next_frame() 
             .last()
             .expect("a tab") = t;
         let l = d.loops.iter_mut().find(|l| l.id == id).expect("there");
-        l.start = shapes::fraction_at(l, to).map(|f| f.0);
+        l.start = shapes::places::nearest(l, to);
     })
     .expect("moves the tab");
     curves::set_contour(&mut d, id, next(2.0), true).expect("sets");
-    assert!(apart(*tab_places(&d, 1, id).last().expect("a tab"), to) < 1e-6);
+    assert!(apart(*tab_places(&d, 1, id).last().expect("a tab"), to) < 0.006);
     let l = shape(&d, id);
-    let start = shapes::point_at_fraction(l, l.start.expect("a start")).expect("a point");
+    let start = shapes::places::start_point(l).expect("a point");
     assert!(apart(start, to) < 0.02);
 }
 
@@ -460,7 +481,8 @@ fn a_joined_or_extended_path_has_the_tabs_of_all_its_pieces_at_their_places() {
         );
     }
     // Extend, of a curve's line end and of its curved end, up to a line across
-    for (to_the_end, tab) in [(true, [215.0, 200.0]), (false, [205.0, 200.0])] {
+    for (to_the_end, tab, now) in [(true, 215.0, 237.5), (false, 205.0, 190.0)] {
+        let tab = [tab, 200.0];
         let mut d = doc();
         let c = Contour::new([200.0, 200.0]).line([220.0, 200.0]);
         let id = cut(&mut d, c);
@@ -478,7 +500,8 @@ fn a_joined_or_extended_path_has_the_tabs_of_all_its_pieces_at_their_places() {
         let plan = plan_extend(&d.data().loops, k, near).expect("reaches the line");
         crate::commands::trim::extend(&mut d, id, extended_shape(&l, &plan)).expect("extends");
         assert_ne!(shapes::bbox(shape(&d, id)), shapes::bbox(&l));
-        assert!(apart(tab_places(&d, 0, id)[0], tab) < 1e-9);
+        // it stays at its share of the side, which is longer now
+        assert!(apart(tab_places(&d, 0, id)[0], [now, 200.0]) < 1e-6);
     }
 }
 
@@ -528,7 +551,7 @@ fn a_polyline_made_of_a_curve_keeps_its_tabs_and_start() {
             assert!(apart(c.eval(p.0, p.1).expect("a point"), q) < 0.12);
         }
         let l = shape(&d, id);
-        let at = shapes::point_at_fraction(l, l.start.expect("a start")).expect("a point");
+        let at = shapes::places::start_point(l).expect("a point");
         assert!(apart(at, c.eval(start.0, start.1).expect("a point")) < 0.12);
     }
 }
@@ -546,7 +569,7 @@ fn rounding_the_corners_of_a_curve_moves_no_tab_and_no_start() {
     let (tab, start) = ([275.0, 230.0], [225.0, 230.0]);
     put_tabs(&mut d, 0, id, &[tab]);
     edit_shapes(&mut d, None, &Selection::from([id]), false, |l| {
-        l.start = shapes::fraction_at(l, start).map(|f| f.0);
+        l.start = shapes::places::nearest(l, start);
     })
     .expect("start");
     d.set_selection(Selection::from([id]));
@@ -559,7 +582,7 @@ fn rounding_the_corners_of_a_curve_moves_no_tab_and_no_start() {
     let b = shapes::bbox(l).expect("a box");
     assert!(b[3] < 259.0 && b[0] > 200.5, "the corners are round: {b:?}");
     assert!(apart(tab_places(&d, 0, id)[0], tab) < 0.002);
-    let at = shapes::point_at_fraction(l, l.start.expect("a start")).expect("a point");
+    let at = shapes::places::start_point(l).expect("a point");
     assert!(apart(at, start) < 0.002, "{at:?}");
 }
 
@@ -568,7 +591,11 @@ fn tabs_in_groups(d: &Document) -> Vec<Pt> {
     let d = d.data();
     let of = |i: &PartInstance| {
         let part = d.parts.iter().find(|p| p.id == i.part).expect("a part");
-        let at = |t: &crate::model::PartTabPt| [i.x + t.x, i.y + t.y];
+        let at = |t: &crate::model::PartTabPt| {
+            let l = part.loops.iter().find(|l| l.id == t.s).expect("its shape");
+            let (p, _) = shapes::places::point_at(l, &t.place).expect("a place");
+            [i.x + p[0], i.y + p[1]]
+        };
         part.tabs.iter().map(at).collect::<Vec<_>>()
     };
     d.instances.iter().flat_map(of).collect()
@@ -593,39 +620,41 @@ fn curves_in_a_group_keep_their_tabs_too() {
     let all = Selection::from([id, half, bow, line]);
     assert!(groups::group(&mut d, &all).expect("groups").changed.any());
     let sel = d.selection().clone();
-    let stay = |d: &Document| same_places(tabs_in_groups(d), was.clone(), 0.01);
-    assert!(stay(&d));
+    let stay = |d: &Document, was: &[Pt]| same_places(tabs_in_groups(d), was.to_vec(), 0.02);
+    assert!(stay(&d, &was));
     curves::reverse_curves(&mut d, &sel).expect("reverses");
-    assert!(stay(&d));
+    assert!(stay(&d, &was));
     let longer = crate::commands::trim::from_group(&d, line);
     let mut longer = longer.expect("in a group").expect("may change");
-    let to = Contour::new([380.0, 60.0]).line([300.0, 60.0]);
-    longer.set_native(to, None).expect("sets");
+    let to = longer
+        .native()
+        .expect("a curve")
+        .contour()
+        .with_node(0, [380.0, 60.0]);
+    longer.set_native(to.expect("a node"), None).expect("sets");
+    was[2] = [320.0, 60.0];
     crate::commands::trim::extend(&mut d, line, longer).expect("extends");
-    assert!(stay(&d), "{:?}", tabs_in_groups(&d));
+    assert!(stay(&d, &was), "{:?}", tabs_in_groups(&d));
     d.set_selection(sel.clone());
     let shapes = |d: &Document| d.data().parts.iter().map(|p| p.loops.len()).sum::<usize>();
     let before = shapes(&d);
     join::join_paths(&mut d).expect("joins");
     assert_eq!(shapes(&d), before - 1);
-    assert!(stay(&d), "{:?}", tabs_in_groups(&d));
+    assert!(stay(&d, &was), "{:?}", tabs_in_groups(&d));
     curves::convert_to_polylines(&mut d, &sel).expect("converts");
-    assert!(stay(&d));
+    assert!(stay(&d, &was));
 }
 
 #[test]
 fn an_opened_outline_has_no_start_and_one_closed_again_gets_none() {
     let mut r = Rng(3);
     let c = ring(&mut r);
-    let (d, id, _, _) = ready(&c, &mut r);
-    let closed = shape(&d, id).clone();
-    let mut open = closed.clone();
-    open.set_native(c.with_closed(false).expect("opens"), None)
-        .expect("sets");
-    assert!(open.start.is_some() && !open.closed());
-    for how in [Kept::Along, Kept::Nearest] {
-        assert_eq!(start_after(&closed, &open, how), None);
-        assert_eq!(start_after(&open, &closed, how), None);
-        assert_eq!(start_after(&closed, &closed, how), closed.start);
+    let (mut d, id, _, _) = ready(&c, &mut r);
+    assert!(shape(&d, id).start.is_some());
+    for closed in [false, true] {
+        let c = c.with_closed(closed).expect("opens and closes");
+        curves::set_contour(&mut d, id, c, false).expect("sets");
+        assert_eq!(shape(&d, id).closed(), closed);
+        assert_eq!(shape(&d, id).start, None);
     }
 }

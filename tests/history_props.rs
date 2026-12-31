@@ -105,8 +105,7 @@ fn command(d: &ProjectData, rng: &mut Rng, tick: usize) -> (Vec<Change>, Option<
                 tabs: vec![PartTabPt {
                     op,
                     s: object(n + 1),
-                    x: 2.0,
-                    y: 1.0,
+                    place: patiocnc_core::model::Place::new(1, 0.0),
                 }],
                 ..PartDef::default()
             };
@@ -136,8 +135,7 @@ fn command(d: &ProjectData, rng: &mut Rng, tick: usize) -> (Vec<Change>, Option<
             let tabs = value.p.tab_pts.get_or_insert_with(Vec::new);
             tabs.push(TabPt {
                 s: outline.id,
-                u: rng.next(100) as f64 / 100.0,
-                v: 1.0,
+                place: patiocnc_core::model::Place::new(1, rng.next(100) as f64 / 100.0),
             });
             (
                 vec![

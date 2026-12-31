@@ -76,16 +76,14 @@ fn tabs_on_missing_or_foreign_shapes_are_ignored() {
     p.data.ops[0].p.tabs = true;
     p.data.ops[0].p.tab_pts = Some(vec![TabPt {
         s: patiocnc_core::ids::ObjectId::from_wire(99),
-        u: 0.5,
-        v: 0.5,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     assert!(shapes::tab_resolve(
         &p.data.loops,
         id,
         &TabPt {
             s: patiocnc_core::ids::ObjectId::from_wire(99),
-            u: 0.5,
-            v: 0.5
+            place: patiocnc_core::model::Place::new(1, 0.5),
         }
     )
     .is_none());
@@ -98,8 +96,7 @@ fn tabs_on_missing_or_foreign_shapes_are_ignored() {
         id,
         &TabPt {
             s: sid,
-            u: 0.5,
-            v: 0.0
+            place: patiocnc_core::model::Place::new(1, 0.5),
         }
     )
     .is_none());
@@ -135,18 +132,15 @@ fn deleting_and_duplicating_shapes_keeps_tab_anchors_right() {
     p.data.ops[0].p.tab_pts = Some(vec![
         TabPt {
             s: a,
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         },
         TabPt {
             s: b,
-            u: 0.0,
-            v: 0.5,
+            place: patiocnc_core::model::Place::new(4, 0.5),
         },
         TabPt {
             s: c,
-            u: 1.0,
-            v: 0.5,
+            place: patiocnc_core::model::Place::new(2, 0.5),
         },
     ]);
     shapes::tabs_drop(&mut p.data.ops, &[b]);
@@ -156,19 +150,16 @@ fn deleting_and_duplicating_shapes_keeps_tab_anchors_right() {
         vec![a, c],
         "the tab of the deleted shape goes, the others stay put"
     );
-    shapes::tabs_copy(
-        &mut p.data.ops,
-        a,
-        patiocnc_core::ids::ObjectId::from_wire(5),
-    );
+    let mut copy = p.data.loops[0].clone();
+    copy.id = patiocnc_core::ids::ObjectId::from_wire(5);
+    shapes::tabs_to_copy(&mut p.data.ops, &p.data.loops[0], &copy);
     let v = p.data.ops[0].p.tab_pts.clone().unwrap();
     assert_eq!(v.len(), 3);
     assert_eq!(
         v[2],
         TabPt {
             s: patiocnc_core::ids::ObjectId::from_wire(5),
-            u: 0.5,
-            v: 0.0
+            place: patiocnc_core::model::Place::new(1, 0.5),
         }
     );
 }
@@ -178,8 +169,7 @@ fn project_file_round_trips_tab_points() {
     let mut p = load_project(&sample()).unwrap();
     p.data.ops[0].p.tab_pts = Some(vec![TabPt {
         s: patiocnc_core::ids::ObjectId::from_wire(1),
-        u: 0.25,
-        v: 0.75,
+        place: patiocnc_core::model::Place::new(3, 0.75),
     }]);
     let s = patiocnc_core::save_project(&p).unwrap();
     assert!(s.contains("tabPts"));
@@ -188,8 +178,7 @@ fn project_file_round_trips_tab_points() {
         q.data.ops[0].p.tab_pts,
         Some(vec![TabPt {
             s: patiocnc_core::ids::ObjectId::from_wire(1),
-            u: 0.25,
-            v: 0.75
+            place: patiocnc_core::model::Place::new(3, 0.75),
         }])
     );
 }

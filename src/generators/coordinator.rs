@@ -11,7 +11,6 @@ use super::{
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartTabPt, ProjectData, Relief, ShapeGroup};
 use crate::settings::{same_form, FieldContext, Values};
-use crate::shapes::numbers;
 
 /// How much one edit may regenerate: more is refused as a whole ([`CoordError::Bounds`]), never cut short.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -333,14 +332,10 @@ fn apply(
                     .iter()
                     .position(|x| x.id == l.id)
                     .ok_or_else(|| invalid(l.id))?;
+                let mut l = l;
+                l.number_again(&loops[i]);
                 if loops[i] != l {
-                    let old = std::mem::replace(&mut loops[i], l.clone());
-                    for (i, g) in groups_mut(staged, scope).into_iter().flatten().enumerate() {
-                        if numbers::reads(g, |id| id == l.id) {
-                            log.push(Undo::Group(scope, i, g.clone()));
-                            numbers::remade(std::slice::from_mut(g), &old, &l);
-                        }
-                    }
+                    let old = std::mem::replace(&mut loops[i], l);
                     log.push(Undo::Replaced(scope, i, old));
                     changed = true;
                 }

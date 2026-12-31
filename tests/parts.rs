@@ -466,8 +466,7 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
         PartInstance::default(),
         TabPt {
             s: ObjectId::NONE,
-            u: 0.0,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.0),
         },
     );
 }

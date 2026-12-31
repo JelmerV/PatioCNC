@@ -592,7 +592,8 @@ fn a_rectangle_keeps_rc_while_it_is_one_and_other_shape_data_goes() {
     plate.name = "plate".into();
     let mut mortise = shapes::new_rect([30.0, 30.0], [50.0, 33.0], 0.0, None);
     mortise.name = "mortise".into();
-    mortise.start = Some(0.25);
+    mortise.start = shapes::places::round(&mortise, 0.25);
+    let start = mortise.start;
     let mut stadium = shapes::new_rect([30.0, 10.0], [50.0, 13.0], 1.5, None);
     stadium.el = Some(1.0);
     let drawn = [plate, mortise, stadium];
@@ -609,7 +610,7 @@ fn a_rectangle_keeps_rc_while_it_is_one_and_other_shape_data_goes() {
     let m = &out.loops[1];
     assert_eq!(
         (m.rc, m.start, m.name.as_str()),
-        (Some(0.0), Some(0.25), "mortise")
+        (Some(0.0), start, "mortise")
     );
     assert_eq!(m.pts, um(&rect(30.0, 29.5, 50.0, 33.5)));
     // the stadium is 4 mm wide now: no longer a rounded rectangle of radius 1.5

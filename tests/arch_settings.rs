@@ -274,8 +274,7 @@ fn preset_project() -> (ProjectData, OperationId) {
     o.p.tabs = true;
     o.p.tab_pts = Some(vec![TabPt {
         s: sid,
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     o.p.surf = true;
     o.p.pause = Some("Flip".into());
@@ -625,13 +624,11 @@ fn deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_bac
     f.data.ops[0].p.tab_pts = Some(vec![
         TabPt {
             s: ObjectId::from_wire(1),
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         },
         TabPt {
             s: ObjectId::from_wire(2),
-            u: 0.5,
-            v: 1.0,
+            place: patiocnc_core::model::Place::new(3, 0.5),
         },
     ]);
     for scope in [Scope::Drawing, Scope::All] {
@@ -646,8 +643,7 @@ fn deleting_a_shape_through_the_document_drops_its_tabs_and_undo_brings_both_bac
             Some(
                 &[TabPt {
                     s: ObjectId::from_wire(1),
-                    u: 0.5,
-                    v: 0.0
+                    place: patiocnc_core::model::Place::new(1, 0.5),
                 }][..]
             )
         );
@@ -748,8 +744,7 @@ fn a_part_defined_by_hand_round_trips_its_tabs_and_links() {
         tabs: vec![PartTabPt {
             op: OperationId::from_wire(1).unwrap(),
             s: ObjectId::from_wire(2),
-            x: 5.0,
-            y: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.0),
         }],
         ..PartDef::default()
     });

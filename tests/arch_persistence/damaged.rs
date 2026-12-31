@@ -129,10 +129,10 @@ fn tabs_that_hold_on_to_no_shape_are_noticed() {
         assert!(matches!(&notes[..], [Note::OldTabs(n)] if n.len() == 1));
         assert!(refused(&tabs(patio(), old)).contains("(tabPts.l)"));
     }
-    // the model reads a tab written as a list, the rule does not
+    // a tab written as a list is none
     let list = tabs(air_cut(), json!([1, 0.5, 0.0]));
     if let Err(e) = load_project_with_report(&list) {
-        assert!(e.contains("cannot be read"), "{e}");
+        assert!(e.contains("expected struct TabPt"), "{e}");
     } else {
         panic!("a tab written as a list was read past");
     }

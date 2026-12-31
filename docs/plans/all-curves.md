@@ -105,7 +105,7 @@ In a drag every frame counts from the shape as it was when the drag began. A ges
 
 ### 7. Node ids and places
 
-Design for AC2b, asked for by the maintainer on 26 December 2026; not built yet. Today a tab is stored relative to the shape's box, a start as a part of the way round and a picked corner as a point number. Every edit has to work them out again, and the reviews of #366 kept finding one more edit that did it wrong.
+Design for AC2b, asked for by the maintainer on 26 December 2026. The first PR (#397) built the ids, the places and rules 1 to 3; rules 4 to 6 are the second PR. Before it a tab was stored relative to the shape's box, a start as a part of the way round and a picked corner as a point number. Every edit had to work them out again, and the reviews of #366 kept finding one more edit that did it wrong.
 
 **Ids**
 
@@ -118,7 +118,7 @@ Design for AC2b, asked for by the maintainer on 26 December 2026; not built yet.
 
 - A tab and a chosen start are `{shape, node, at}`: the edge that leaves `node`, and how far along its length, 0 to 1. A linked and a live fillet hold node ids, and so does the selection in Edit points. A live fillet and a fitted set keep the ids of the outline they are made from. The result of a Linked Fillet has the numbers of its source's nodes, so what is on it can stay when it is made again; a tab no longer stops that (`can_replace`). A toolpath's cache key holds the point a place is at, not the ids.
 - An edit that keeps an edge rewrites nothing. Reversing a shape, which a mirror and a mirrored group do to a closed one, names each edge by its other end and turns `at` round, in one function.
-- An edit that replaces edges returns stretches: this stretch of old edges is now that stretch of new edges, by share of length; or it was cut away; or it is gone while the shape lives on. Split, join, Simplify, Convert to curve and to polyline, deleting a node (two edges become one), Fillet and Chamfer (the parts cut off at a corner become the two halves of the new corner) are all this one form.
+- An edit that replaces edges returns stretches: this stretch of old edges is now that stretch of new edges, by share of length; or it was cut away; or it is gone while the shape lives on. Split, join, Simplify, Convert to curve and to polyline, deleting a node (two edges become one), Fillet and Chamfer (the parts cut off at a corner become the two halves of the new corner) are all this one form. The edits do not return them one by one: the numbers of the nodes say which stretch is in the place of which, so one function works them out for every outline a step replaces (`shapes::places`), and the document applies them (`document::places`). Only an edit that makes several shapes of one, or one of several, says what became of what.
 
 **What is kept** (these rules replace rules 3 and 4 of contract 6)
 

@@ -177,7 +177,7 @@ pub fn commit_session_with(
     };
     let out = doc.on_purpose_for(
         |id| plain.contains(&id),
-        |doc| run(doc, Some(&label), write),
+        |doc| doc.told_there(|doc| run(doc, Some(&label), write)),
     )?;
     if let Some(note) = stock {
         doc.add_note(note);

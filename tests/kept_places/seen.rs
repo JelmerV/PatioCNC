@@ -149,6 +149,11 @@ pub struct Seen {
     pub within: Option<ObjectId>,
     pub nth: usize,
     pub line: Line,
+    /// The outline as the curve that the first edit of a circle, ellipse or rounded rectangle of an older project begins with.
+    pub curve: Option<Line>,
+    pub native: bool,
+    /// The centre of a drawn shape, and where its own axes leave its box.
+    pub frame: Option<[P; 3]>,
     /// Only those of a closed outline: on an open one they wait.
     pub tabs: Vec<(OperationId, P)>,
     pub start: Option<P>,
@@ -206,10 +211,20 @@ fn corners(l: &LoopData, groups: &[ShapeGroup]) -> Vec<P> {
             continue;
         };
         if *source == l.id {
-            out.extend(c.iter().filter_map(|&k| pts.get(k).copied()));
+            let at = shapes::places::points_of(l, c.iter().copied());
+            out.extend(at.into_iter().map(|k| pts[k]));
         }
     }
     out
+}
+
+fn frame(l: &LoopData) -> Option<[P; 3]> {
+    let p = l.primitive()?;
+    let ([x, y], [w, h], place) = (p.centre(), p.axes(), p.place());
+    let (s, c) = place.turn_deg.to_radians().sin_cos();
+    let up = if place.mirrored { -h / 2.0 } else { h / 2.0 };
+    let w = w / 2.0;
+    Some([[x, y], [x + w * c, y + w * s], [x - up * s, y + up * c]])
 }
 
 /// The shapes of `d` as they are cut, those that are left out included, each with its places.
@@ -250,6 +265,8 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
                 .find(|c| c.iter().all(|p| line.on(*p).1 < 0.003))
                 .unwrap_or_default(),
         };
+        let drawn = l.is_native() || l.rc.is_some() || l.cr.is_some() || l.el.is_some();
+        let lifted = drawn.then(|| l.lifted().ok()).flatten();
         let key = |s: &&Seen| (s.shape, s.within) == (r.shape, r.within);
         let nth = out.iter().filter(key).count();
         out.push(Seen {
@@ -257,9 +274,12 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
             top: r.instance,
             within: r.within,
             nth,
+            curve: (lifted.as_ref()).filter(|_| !l.is_native()).map(Line::of),
+            native: l.is_native(),
+            frame: lifted.as_ref().and_then(frame),
             line,
             tabs,
-            start: l.start.and_then(|f| shapes::point_at_fraction(l, f)),
+            start: shapes::places::start_point(l),
             // (not on the copies of an array)
             corners: if nth == 0 { placed } else { vec![] },
             made_by: g.and_then(maker),
@@ -291,7 +311,7 @@ pub fn on_nothing(d: &ProjectData) -> Vec<String> {
 
 /// The place of the outline of `l` nearest to `p`, as a chosen start.
 pub fn start_at(l: &mut LoopData, p: P) {
-    l.start = shapes::fraction_at(l, p).map(|(f, _)| f);
+    l.start = shapes::places::nearest(l, p);
 }
 
 /// The corners `picked` (numbers in the order of the outline) of a linked fillet of radius `mm` on `l`.
@@ -299,12 +319,11 @@ pub fn fillet(l: &LoopData, mm: f64, picked: &[usize]) -> Feature {
     Feature::Fillet {
         source: l.id,
         radius_mm: mm,
-        corners: Some(picked.iter().copied().collect()),
-        point_count: Some(l.pts.len() / 2),
+        corners: Some(l.numbers_of_nodes(&picked.iter().copied().collect())),
     }
 }
 
 /// The place of `l` nearest to `p`, as the command that sets a start takes it.
-pub fn place_on(l: &LoopData, p: P) -> Option<f64> {
-    shapes::fraction_at(l, p).map(|(f, _)| f)
+pub fn place_on(l: &LoopData, p: P) -> Option<Place> {
+    shapes::places::nearest(l, p)
 }

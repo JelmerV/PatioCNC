@@ -183,8 +183,10 @@ pub fn primitive_value(s: &mut Stage) -> Option<Did> {
     curves::set_primitive_value(&mut s.doc, &sel, value, drag).ok()?;
     s.doc.end_continuous();
     Some(match value {
-        PrimitiveValue::Radius(_) => Did::edit().named("curves::set_primitive_value (radius)"),
-        _ => Did::edit(),
+        PrimitiveValue::Radius(_) => {
+            (Did::edit().sized()).named("curves::set_primitive_value (radius)")
+        }
+        _ => Did::edit().sized(),
     })
 }
 
@@ -263,7 +265,7 @@ fn corner_tool(s: &mut Stage, corner: &'static str) -> Option<bool> {
 
 pub fn fillet(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::FILLET)?;
-    Some(Did::edit().named("tool corners (fillet)"))
+    Some(Did::edit().sized().named("tool corners (fillet)"))
 }
 
 pub fn chamfer(s: &mut Stage) -> Option<Did> {

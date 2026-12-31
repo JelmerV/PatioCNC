@@ -234,84 +234,6 @@ pub fn dist_to_loop(l: &LoopData, p: [f64; 2]) -> f64 {
     d
 }
 
-/// Total perimeter length of a closed loop in mm.
-fn closed_perimeter(pts: &[i64], n: usize) -> f64 {
-    let mut total = 0.0;
-    let first = pt_mm(pts, 0);
-    let mut prev = first;
-    for i in 1..n {
-        let cur = pt_mm(pts, i);
-        total += (cur[0] - prev[0]).hypot(cur[1] - prev[1]);
-        prev = cur;
-    }
-    total += (first[0] - prev[0]).hypot(first[1] - prev[1]);
-    total
-}
-
-/// The point a fraction `f` (0 to 1) of the way round a closed shape's outline from its first point; `None` for an open shape or a point.
-pub fn point_at_fraction(l: &LoopData, f: f64) -> Option<[f64; 2]> {
-    let n = l.pts.len() / 2;
-    if !l.closed() || l.pt.is_some() || n < 3 || !f.is_finite() {
-        return None;
-    }
-    let total = closed_perimeter(&l.pts, n);
-    if total <= 0.0 {
-        return None;
-    }
-    let mut left = f.rem_euclid(1.0) * total;
-    let first = pt_mm(&l.pts, 0);
-    let mut prev = first;
-    for i in 1..=n {
-        let cur = if i == n { first } else { pt_mm(&l.pts, i) };
-        let len = (cur[0] - prev[0]).hypot(cur[1] - prev[1]);
-        if left <= len && len > 0.0 {
-            let t = left / len;
-            return Some([
-                prev[0] + (cur[0] - prev[0]) * t,
-                prev[1] + (cur[1] - prev[1]) * t,
-            ]);
-        }
-        left -= len;
-        prev = cur;
-    }
-    Some(first)
-}
-
-/// How far round a closed shape's outline (0 to 1, from its first point) the point of the outline nearest to `p` is, and that point.
-pub fn fraction_at(l: &LoopData, p: [f64; 2]) -> Option<(f64, [f64; 2])> {
-    let n = l.pts.len() / 2;
-    if !l.closed() || l.pt.is_some() || n < 3 {
-        return None;
-    }
-    let total = closed_perimeter(&l.pts, n);
-    if total <= 0.0 {
-        return None;
-    }
-    let first = pt_mm(&l.pts, 0);
-    let (mut best, mut along, mut walked) = ((f64::INFINITY, 0.0, first), 0.0, 0.0);
-    let mut prev = first;
-    for i in 1..=n {
-        let cur = if i == n { first } else { pt_mm(&l.pts, i) };
-        let (dx, dy) = (cur[0] - prev[0], cur[1] - prev[1]);
-        let len2 = dx * dx + dy * dy;
-        let len = len2.sqrt();
-        let t = if len2 > 0.0 {
-            (((p[0] - prev[0]) * dx + (p[1] - prev[1]) * dy) / len2).clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
-        let q = [prev[0] + dx * t, prev[1] + dy * t];
-        let d = (p[0] - q[0]).hypot(p[1] - q[1]);
-        if d < best.0 {
-            best = (d, walked + t * len, q);
-            along = best.1;
-        }
-        walked += len;
-        prev = cur;
-    }
-    Some(((along / total).rem_euclid(1.0), best.2))
-}
-
 pub fn point_in_loop(l: &LoopData, p: [f64; 2]) -> bool {
     if !l.closed() || !p[0].is_finite() || !p[1].is_finite() {
         return false;
@@ -557,12 +479,12 @@ mod crossing_tests {
         assert_eq!(pick(&loops, [200.0, 200.0], f64::INFINITY), Some(0)); // outer corner (100,100) is closest when tol = inf
         assert!(dist_to_loop(&outer, [1e150, 1e150]).is_finite());
 
-        // point_at_fraction / fraction_at round trip
+        // places there and back
         for f in [0.0, 0.125, 0.25, 0.5, 0.75, 0.99] {
-            let pt = point_at_fraction(&outer, f).unwrap();
-            let (back, q) = fraction_at(&outer, pt).unwrap();
-            assert!((pt[0] - q[0]).hypot(pt[1] - q[1]) < 1e-9);
-            assert!((back - f).abs() < 1e-9, "f={f} back={back}");
+            let pt = crate::shapes::places::point_round(&outer, f).unwrap();
+            let back = crate::shapes::places::nearest(&outer, pt).unwrap();
+            let (q, _) = crate::shapes::places::point_at(&outer, &back).unwrap();
+            assert!((pt[0] - q[0]).hypot(pt[1] - q[1]) < 1e-6);
         }
 
         // empty & 1-point loops

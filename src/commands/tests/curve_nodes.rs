@@ -66,12 +66,12 @@ pub(super) fn put_tabs(d: &mut Document, k: usize, id: ObjectId, at: &[[f64; 2]]
     .expect("tabs");
 }
 
-/// Where the tabs on shape `id` are, by the box of the shape.
+/// Where the tabs on shape `id` are.
 pub(super) fn tab_places(d: &Document, k: usize, id: ObjectId) -> Vec<[f64; 2]> {
-    let b = shapes::bbox(shape(d, id)).expect("a box");
+    let l = shape(d, id);
     let tabs = d.data().ops[k].p.tab_pts.iter().flatten();
     tabs.filter(|t| t.s == id)
-        .map(|t| [b[0] + t.u * (b[2] - b[0]), b[1] + t.v * (b[3] - b[1])])
+        .map(|t| shapes::places::point_at(l, &t.place).expect("a place").0)
         .collect()
 }
 
@@ -153,7 +153,7 @@ fn deleted_nodes_leave_the_tabs_and_the_start_where_they_were() {
     put_tabs(&mut d, 0, id, &[[20.0, 0.0], [40.0, 15.0]]);
     crate::commands::run(&mut d, None, |d| {
         let l = d.loops.iter_mut().find(|l| l.id == id).expect("there");
-        l.start = shapes::fraction_at(l, [40.0, 10.0]).map(|f| f.0);
+        l.start = shapes::places::nearest(l, [40.0, 10.0]);
     })
     .expect("start");
     let new = BTreeSet::from([3]);
@@ -174,7 +174,7 @@ fn deleted_nodes_leave_the_tabs_and_the_start_where_they_were() {
     let places = tab_places(&d, 0, id);
     assert!(at(places[1], [40.0, 15.0]), "{places:?}");
     let l = shape(&d, id);
-    let start = shapes::point_at_fraction(l, l.start.expect("a start")).expect("a point");
+    let start = shapes::places::start_point(l).expect("a point");
     assert!(at(start, [40.0, 10.0]), "{start:?}");
     let all = BTreeSet::from([0, 1]);
     let e = refused(&mut d, |d| curves::delete_nodes(d, id, &all, true));
@@ -428,7 +428,7 @@ fn opening_a_curve_drops_its_chosen_start() {
     for delete in [true, false] {
         let (mut d, id) = with(outline());
         edit_shapes(&mut d, None, &Selection::from([id]), false, |l| {
-            l.start = Some(0.4)
+            l.start = shapes::places::round(l, 0.4)
         })
         .expect("start");
         one_step(&mut d, |d| match delete {

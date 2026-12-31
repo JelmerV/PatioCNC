@@ -138,8 +138,7 @@ impl Chain {
                     Feature::Fillet {
                         source: on,
                         radius_mm,
-                        corners: Some([i.expect("a corner")].into()),
-                        point_count: Some(p.len()),
+                        corners: Some([l.numbers().at(i.expect("a corner"))].into()),
                     }
                 }
                 Link::Offset(distance_mm) => {
@@ -242,7 +241,11 @@ impl Chain {
                 }
             }
         }
-        if now == Now::Unlinked && !self.note.contains("no longer follow") {
+        if now == Now::Unlinked
+            && !["no longer follow", "are gone"]
+                .iter()
+                .any(|s| self.note.contains(s))
+        {
             return Err(format!("unlinked without a word: {:?}", self.note));
         }
         Ok(now)
@@ -771,9 +774,8 @@ fn a_fillet_on_another_ones_result_keeps_its_corner() {
     none_wrong(&wrong);
     assert_eq!(seen.len(), 30);
     for (what, [right, refused, unlinked]) in seen {
-        let gone = match what.ends_with("a node moved") {
-            // for half of the pairs it is the corner of the second fillet that moved
-            true if what.starts_with("fillets") => 6,
+        // an offset that is drawn otherwise says nothing of the corner of the fillet on it
+        let gone = match what.ends_with("a node moved") && !what.starts_with("fillets") {
             true => unlinked,
             false => 0,
         };

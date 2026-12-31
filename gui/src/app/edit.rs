@@ -287,7 +287,7 @@ impl App {
         } else {
             patiocnc_core::usage::Event::Redo
         });
-        self.follow_nodes(curve, |p| p);
+        self.follow_nodes(curve);
         self.doc.sel_mut().retain(|id| !group_selected.contains(id));
         self.after_history(&c);
         let d = self.doc.data();
@@ -602,13 +602,9 @@ impl App {
         self.canvas.rotate_mode = false;
         let sel = self.doc.selection().clone();
         let curve = self.edited_curve().filter(|(id, _)| sel.contains(id));
-        let b = patiocnc_core::parts::selection_bbox(self.doc.data(), &sel).unwrap_or_default();
         let r = patiocnc_core::commands::modify::mirror(&mut self.doc, &sel, left_right);
         self.command(r);
-        self.follow_nodes(curve, |[x, y]| match left_right {
-            true => [b[0] + b[2] - x, y],
-            false => [x, b[1] + b[3] - y],
-        });
+        self.follow_nodes(curve);
     }
 
     /// Mirror-copy: a mirrored copy of the selection beside it (left to right) or above it (top to bottom), at the Array tool's last

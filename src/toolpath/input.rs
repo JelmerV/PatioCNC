@@ -41,6 +41,8 @@ pub fn machine_of(data: &ProjectData) -> Machine {
 #[derive(Clone)]
 pub struct Contour<'a> {
     l: Cow<'a, LoopData>,
+    /// Where the start placed on the shape is (mm): the point, not the edge it is on, so that a cut depends on nothing else.
+    start: Option<[f64; 2]>,
     curve: Option<Curve<'a>>,
 }
 
@@ -58,6 +60,7 @@ impl<'a> Contour<'a> {
     pub fn of(l: &'a LoopData) -> Self {
         Contour {
             l: Cow::Borrowed(l),
+            start: crate::shapes::places::start_point(l),
             curve: None,
         }
     }
@@ -75,9 +78,11 @@ impl<'a> Contour<'a> {
             ce: n.error_bound().unwrap_or(0.0),
             tol,
         });
+        let start = crate::shapes::places::start_point(l);
         if tol == DERIVE_TOL_MM {
             return Ok(Contour {
                 l: Cow::Borrowed(l),
+                start,
                 curve,
             });
         }
@@ -97,6 +102,7 @@ impl<'a> Contour<'a> {
         own.pts = crate::model::Points::new(pts);
         Ok(Contour {
             l: Cow::Owned(own),
+            start,
             curve,
         })
     }
@@ -130,9 +136,7 @@ impl<'a> Contour<'a> {
     }
     /// The start point placed on the shape (mm), if any.
     pub fn start_point(&self) -> Option<[f64; 2]> {
-        self.l
-            .start
-            .and_then(|f| crate::shapes::point_at_fraction(&self.l, f))
+        self.start
     }
     /// The native curve the points were read from, for a native shape.
     pub fn curve(&self) -> Option<Curve<'a>> {
@@ -150,7 +154,7 @@ impl Serialize for Contour<'_> {
         st.serialize_field("pts", &*l.pts)?;
         st.serialize_field("cr", &l.cr.is_some_and(|v| v != 0.0))?;
         st.serialize_field("pt", &l.pt.is_some())?;
-        st.serialize_field("start", &l.start)?;
+        st.serialize_field("start", &self.start)?;
         if let Some(c) = &self.curve {
             st.serialize_field("cv", &crate::model::native::wire(c.contour))?;
             st.serialize_field("ce", &c.ce)?;

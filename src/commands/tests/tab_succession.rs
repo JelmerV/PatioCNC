@@ -120,7 +120,7 @@ fn a_shape_drawn_twice_leaves_one_with_the_tabs_of_both_each_once() {
     let (a, b) = (cut(&mut d, c.clone()), cut(&mut d, c));
     put_tabs(&mut d, 0, a, &[[250.0, 25.0]]);
     put_tabs(&mut d, 0, b, &[[250.0, 25.0], [210.0, 50.0]]);
-    let start = |l: &mut LoopData| l.start = Some(0.125);
+    let start = |l: &mut LoopData| l.start = shapes::places::round(l, 0.125);
     edit_shapes(&mut d, None, &Selection::from([b]), false, start).expect("a start");
     d.set_selection(Selection::from([a, b]));
     let plan = run_tool(&mut d, &clean::CLEAN, &clean_all()).expect("runs");
@@ -162,7 +162,8 @@ fn a_duplicate_that_goes_writes_nothing_on_the_shape_that_stays() {
                     (l.lay, l.lock) = (Some(LayerId::from_wire(5)), how == "locked");
                 }
                 if l.id == b {
-                    (l.ops, l.start) = (vec![op1(), op(2)], Some(0.125));
+                    l.ops = vec![op1(), op(2)];
+                    l.start = shapes::places::round(l, 0.125);
                 }
             }
         })
@@ -199,7 +200,9 @@ fn touching_panels_in_a_group_keep_their_own_tabs_too() {
     assert_eq!(part.tabs.len(), 1);
     assert_eq!(part.tabs[0].s, a, "not the panel beside it");
     let l = part.loops.iter().find(|l| l.id == a).expect("there");
-    let at = [part.tabs[0].x, part.tabs[0].y];
+    let at = shapes::places::point_at(l, &part.tabs[0].place)
+        .expect("a place")
+        .0;
     assert!(apart(on(l, at), at) < 1e-3, "{at:?} is on its outline");
 }
 
@@ -351,7 +354,7 @@ fn joints_fitted_afresh_leave_the_tabs_at_their_places() {
     const AT: [f64; 6] = [0.03, 0.1, 0.22, 0.35, 0.6, 0.8];
     for id in &ids {
         let l = shape(&d, *id);
-        let at = AT.map(|f| shapes::point_at_fraction(l, f).expect("closed"));
+        let at = AT.map(|f| shapes::places::point_round(l, f).expect("closed"));
         put_tabs(&mut d, 0, *id, &at);
     }
     let before = d.data().clone();
@@ -362,8 +365,10 @@ fn joints_fitted_afresh_leave_the_tabs_at_their_places() {
         let old = before.loops.iter().find(|l| l.id == *id).expect("there");
         let new = shape(&d, *id);
         for (k, p) in tab_places(&d, 0, *id).iter().enumerate() {
-            let was = shapes::point_at_fraction(old, AT[k]).expect("closed");
-            assert!(apart(on(new, was), *p) < 1e-6, "{was:?} {p:?}");
+            let was = shapes::places::point_round(old, AT[k]).expect("closed");
+            assert!(apart(on(new, *p), *p) < 1e-6, "{p:?} is off");
+            // the joints became 1 mm deeper, and a tab at the end of one goes with it
+            assert!(apart(was, *p) < 1.5, "{was:?} {p:?}");
             moved += usize::from(apart(was, *p) > 0.1);
         }
         assert_eq!(tab_places(&d, 0, *id).len(), AT.len());

@@ -95,8 +95,7 @@ fn fillet(source: u64, corners: &[usize]) -> Feature {
     Feature::Fillet {
         source: id(source),
         radius_mm: 4.0,
-        corners: Some(corners.iter().copied().collect()),
-        point_count: Some(4),
+        corners: Some(corners.iter().map(|&k| k as u32 + 1).collect()),
     }
 }
 
@@ -633,9 +632,9 @@ fn an_edit_of_what_a_hidden_tab_holds_is_done_again() {
             let i = &mut d.instances[0];
             (i.x, i.y, i.rot_deg) = (i.x + 0.1234, i.y + 0.4567, rot_deg);
             let l = d.parts[0].loops.iter().find(|l| l.id == id(made)).unwrap();
-            let [x, y] = [l.pts[0], l.pts[1]].map(|v| v as f64 / shapes::S);
+            let place = shapes::places::round(l, 0.0).unwrap();
             let (op, s) = (d.ops[0].id, id(made));
-            d.parts[0].tabs.push(PartTabPt { op, s, x, y });
+            d.parts[0].tabs.push(PartTabPt { op, s, place });
         });
         for by in [[0.5, 0.25], [0.003, 0.0], [3.3, -1.7]] {
             let before = held.data().clone();

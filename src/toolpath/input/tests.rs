@@ -390,7 +390,7 @@ fn a_part_keeps_its_curves_and_cuts_the_same_after_saving() {
 fn a_part_with_a_start_point_and_a_tab_cuts_as_the_shape_did() {
     // the slot off the grid, with a start point and a manual tab: made into a Part, it cuts the same at any accuracy
     let mut d = project(vec![slot(3.3337, None)]);
-    d.loops[0].start = Some(0.37);
+    d.loops[0].start = crate::shapes::places::round(&d.loops[0], 0.37);
     let id = d.loops[0].id;
     let tab = crate::shapes::tab_anchor(&d.loops, id, [23.3337, 0.0]).unwrap();
     d.ops[0].p.tabs = true;

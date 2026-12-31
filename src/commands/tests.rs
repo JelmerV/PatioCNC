@@ -52,8 +52,7 @@ fn file() -> crate::model::ProjectFile {
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![TabPt {
         s: ObjectId::from_wire(1),
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     d.ops.push(Operation {
         id: op1(),
@@ -389,8 +388,7 @@ fn rotate_frame_and_rotate_drag_match_rotating_the_selection_with_its_tabs() {
         |d| {
             let s = d.selection().clone();
             let c = run_continuous(d, None, |p| {
-                let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &s);
-                shapes::rotate_selection(&mut p.loops, &mut p.ops, &s, pivot, deg, &tabs0);
+                shapes::rotate_selection(&mut p.loops, &s, pivot, deg);
             })
             .unwrap()
             .changed;
@@ -410,8 +408,7 @@ fn rotate_frame_and_rotate_drag_match_rotating_the_selection_with_its_tabs() {
         |d| {
             let s = d.selection().clone();
             let c = run_continuous(d, None, |p| {
-                let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &s);
-                shapes::rotate_selection(&mut p.loops, &mut p.ops, &s, pivot, 45.0, &tabs0);
+                shapes::rotate_selection(&mut p.loops, &s, pivot, 45.0);
             })
             .unwrap()
             .changed;
@@ -499,8 +496,7 @@ fn translate_each_matches_moving_each_group_in_turn_even_when_groups_share_objec
 fn manual_tab_commands_match_editing_the_tab_list() {
     let anchor = TabPt {
         s: ObjectId::from_wire(1),
-        u: 0.25,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.25),
     };
     equivalent(
         &[],
@@ -530,8 +526,9 @@ fn manual_tab_commands_match_editing_the_tab_list() {
         },
         |d| {
             let mut c = Changed::default();
-            for u in [0.4, 0.3, 0.25] {
-                let a = TabPt { u, ..anchor };
+            for at in [0.4, 0.3, 0.25] {
+                let place = crate::model::Place::new(1, at);
+                let a = TabPt { place, ..anchor };
                 c = any(c, tabs::drag(d, op1(), 0, a).unwrap().changed);
             }
             d.end_continuous();

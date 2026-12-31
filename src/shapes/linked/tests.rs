@@ -26,7 +26,6 @@ fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
                 source: source_id,
                 radius_mm: 6.0,
                 corners: None,
-                point_count: None,
             },
             None,
         )
@@ -412,8 +411,8 @@ fn result_points(d: &ProjectData, group: i64) -> Vec<[i64; 2]> {
 
 #[test]
 fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() {
-    // regression: the corners are kept by point number, and a mirror lists a closed outline's points the other way
-    // round without changing their count, so the fillet moved to other corners with no message
+    // regression: the corners were kept by their place in the list of points, and a mirror lists a closed outline's points the
+    // other way round without changing their count, so the fillet moved to other corners with no message
     for left_right in [true, false] {
         let (mut doc, ids) = doc_with(&[([0.0, 0.0], [60.0, 40.0])]);
         let output = edit(&mut doc, |d| {
@@ -423,8 +422,7 @@ fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() 
                 Feature::Fillet {
                     source: ids[0],
                     radius_mm: 6.0,
-                    corners: Some(BTreeSet::from([0])),
-                    point_count: Some(4),
+                    corners: Some(BTreeSet::from([1])),
                 },
                 None,
             )
@@ -460,7 +458,7 @@ fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() 
         assert!(doc.undo(Scope::All).is_some());
         assert!(matches!(
             &doc.data().groups.iter().find(|g| g.id == group).unwrap().linked,
-            Some(Feature::Fillet { corners: Some(c), .. }) if *c == BTreeSet::from([0])
+            Some(Feature::Fillet { corners: Some(c), .. }) if *c == BTreeSet::from([1])
         ));
     }
 }

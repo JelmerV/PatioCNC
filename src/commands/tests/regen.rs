@@ -65,8 +65,7 @@ fn a_picked_corner_of_a_generated_shape_is_the_same_one_after_regeneration() {
     let f = Feature::Fillet {
         source,
         radius_mm: 2.0,
-        corners: Some([2].into()),
-        point_count: Some(4),
+        corners: Some([3].into()),
     };
     crate::commands::run(&mut doc, None, |d| put(d, None, f.clone(), None).map(drop))
         .expect("a step")

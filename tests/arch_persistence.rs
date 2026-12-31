@@ -14,6 +14,7 @@ mod format;
 mod gaps;
 mod normalize;
 mod old_air_cut;
+mod places;
 mod report;
 mod save;
 
@@ -400,23 +401,19 @@ fn load_repairs_dangling_references() {
     p.tab_pts = Some(vec![
         TabPt {
             s: ObjectId::from_wire(3),
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         },
         TabPt {
             s: ObjectId::from_wire(99),
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         },
         TabPt {
             s: ObjectId::NONE,
-            u: 0.5,
-            v: 1.0,
+            place: patiocnc_core::model::Place::new(3, 0.5),
         },
         TabPt {
             s: ObjectId::from_wire(EXPANDED_ID + 3),
-            u: 0.5,
-            v: 1.0,
+            place: patiocnc_core::model::Place::new(3, 0.5),
         },
     ]);
     d.ops.push(Operation {
@@ -428,8 +425,7 @@ fn load_repairs_dangling_references() {
     let mut q = p;
     q.tab_pts = Some(vec![TabPt {
         s: ObjectId::from_wire(3),
-        u: 0.0,
-        v: 0.5,
+        place: patiocnc_core::model::Place::new(4, 0.5),
     }]);
     d.ops.push(Operation {
         id: OperationId::from_wire(2).unwrap(),
@@ -453,8 +449,7 @@ fn load_repairs_dangling_references() {
         Some(
             &[TabPt {
                 s: ObjectId::from_wire(3),
-                u: 0.5,
-                v: 0.0
+                place: patiocnc_core::model::Place::new(1, 0.5),
             }][..]
         )
     );

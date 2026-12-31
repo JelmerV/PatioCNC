@@ -82,7 +82,7 @@ fn drawing(r: &mut Rng) -> (Document, Vec<ObjectId>) {
         l.lay = lay.map(LayerId::from_wire);
         l.ops = ops.into_iter().map(op).collect();
         let start = (r.unit(), r.below(2) == 0 && l.closed());
-        l.start = start.1.then_some(start.0);
+        l.start = shapes::places::round(l, start.0).filter(|_| start.1);
     }
     let mut d = doc();
     let ids = crate::commands::run(&mut d, None, |d| {
@@ -127,9 +127,8 @@ type Tabs = Vec<(ObjectId, Pt)>;
 fn tabs(d: &ProjectData, k: usize) -> Tabs {
     let at = |t: &TabPt| {
         let l = d.loops.iter().find(|l| l.id == t.s).expect("its shape");
-        let b = shapes::bbox(l).expect("a box");
-        let p = [b[0] + t.u * (b[2] - b[0]), b[1] + t.v * (b[3] - b[1])];
-        (t.s, p)
+        let at = shapes::places::point_at(l, &t.place);
+        (t.s, at.expect("a place").0)
     };
     d.ops[k].p.tab_pts.iter().flatten().map(at).collect()
 }
@@ -140,12 +139,18 @@ struct Says<'a> {
     goes: &'a dyn Fn(&LoopData, OperationId, Pt) -> bool,
 }
 
+/// Whether `q` is where the place `p` of an old outline is on `l`, which came of it.
+fn goes_to(l: &LoopData, p: Pt, q: Pt) -> bool {
+    let near = on(l, p);
+    apart(near, q) < if apart(near, p) < 0.02 { 0.02 } else { 9.0 }
+}
+
 /// Contract 6 for one edit. Returns how many tabs went to another shape.
 fn check(before: &ProjectData, after: &ProjectData, says: &Says, what: &str) -> usize {
     let old = |id| before.loops.iter().find(|l| l.id == id).expect("there");
     let new = |id| after.loops.iter().find(|l| l.id == id).expect("there");
-    // the place on `y` of a tab that was at `p`
-    let there = |y: ObjectId, p: Pt, q: Pt| apart(on(new(y), p), q) < 0.02;
+    // the place on `y` of a tab that was at `p`: there while the outline is, and else on what came in the place of that part
+    let there = |y: ObjectId, p: Pt, q: Pt| goes_to(new(y), p, q);
     let mut moved = 0;
     for k in 0..before.ops.len() {
         let mut olds = tabs(before, k);
@@ -184,11 +189,9 @@ fn check(before: &ProjectData, after: &ProjectData, says: &Says, what: &str) -> 
             continue;
         };
         assert!(now.closed() || now.start.is_none(), "{what}: an open start");
-        if let Some(f) = l.start.filter(|_| now.closed()) {
-            let was = shapes::point_at_fraction(l, f).expect("closed");
-            let f = now.start.expect("keeps its start");
-            let is = shapes::point_at_fraction(now, f).expect("closed");
-            assert!(apart(on(now, was), is) < 0.02, "{what}: the start moved");
+        if let Some(was) = shapes::places::start_point(l).filter(|_| now.closed()) {
+            let is = shapes::places::start_point(now).expect("keeps its start");
+            assert!(goes_to(now, was, is), "{what}: the start moved");
         }
     }
     moved

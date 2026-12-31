@@ -9,7 +9,6 @@ use crate::i18n;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData};
 use crate::selection::Selection;
-use crate::shapes::keep::Kept;
 use crate::shapes::{drawn_as, LiftError};
 use crate::{objects, why};
 
@@ -46,7 +45,7 @@ pub fn convert_to_curves(
 ) -> Result<Outcome<Converted>, CurveCommandError> {
     let mut done = Converted::default();
     let label = i18n::tr("Convert to curve");
-    let o = each(doc, sel, label, Kept::Nearest, None, |d, l| {
+    let o = each(doc, sel, label, None, |d, l| {
         Ok(done.convert(d, l, recognise))
     })?;
     Ok(outcome(doc, done, o.changed))
@@ -93,12 +92,8 @@ fn to_curve(
     let found = plain.and_then(|n| Some((n.contour().recognised(recognise?)?, n.error_bound())));
     if let Some((r, ce)) = found {
         let mut curve = new.clone();
-        let start = l.start.and_then(|f| crate::shapes::point_at_fraction(l, f));
         if (curve.set_native(r.contour, Some(ce.unwrap_or(0.0) + r.deviation))).is_ok() {
             curve.number_as(&new);
-            if let Some(at) = start {
-                curve.start = crate::shapes::fraction_at(&curve, at).map(|(f, _)| f);
-            }
             return Ok(Some((curve, Some(r.deviation))));
         }
     }
@@ -137,7 +132,7 @@ pub fn convert_to_paths(
         let (fillet, fingers) = (new.fillet.take(), new.fj.take());
         Ok((fillet.is_some() || fingers.is_some()).then_some(new))
     };
-    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, None, to_path))
+    doc.on_purpose(|doc| each(doc, sel, label, None, to_path))
 }
 
 /// Turns the curved shapes in `sel` into polylines of their current points: the deliberate conversion (within 0.005 mm of
@@ -152,7 +147,7 @@ pub fn convert_to_polylines(
         new.drop_native();
         Ok(l.is_native().then_some(new))
     };
-    doc.on_purpose(|doc| each(doc, sel, label, Kept::Nearest, None, to_polyline))
+    doc.on_purpose(|doc| each(doc, sel, label, None, to_polyline))
 }
 
 /// Sets one value of the primitives in `sel` ([`crate::curve::primitive::Primitive::with`]) and builds them again; a drawn legacy
@@ -193,10 +188,10 @@ pub fn set_primitive_value(
     let o = if continuous {
         let edit = FrameOf::Value(std::mem::discriminant(&value), sel.clone());
         doc.frame(edit, |doc, began| {
-            each(doc, sel, label, Kept::Along, Some(began), with_value)
+            each(doc, sel, label, Some(began), with_value)
         })?
     } else {
-        each(doc, sel, label, Kept::Along, None, with_value)?
+        each(doc, sel, label, None, with_value)?
     };
     match settings.filter(|_| o.value == 0) {
         Some(why) => Err(CurveCommandError::NotEditable(why)),

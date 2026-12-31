@@ -11,6 +11,8 @@ const SAME: f64 = 0.007;
 const CHANGED: f64 = 0.05;
 /// And on a copy, wherever it lies: only a chain of short lines is measured there.
 const COPY: f64 = 0.012;
+/// And on a corner of a linked fillet with another radius: it begins and ends elsewhere on the sides.
+const CORNER: f64 = 1.0;
 /// Two tabs this near each other are one.
 const ONE: f64 = 0.011;
 
@@ -42,6 +44,8 @@ pub struct Did {
     pub remade: bool,
     /// How many places the user set or took away with it.
     pub set: usize,
+    /// It gave drawn shapes another size or round corners along their own axes.
+    pub sized: bool,
     /// It said something.
     pub said: bool,
     /// Its faults count under this name when it is not the command's.
@@ -58,6 +62,7 @@ impl Did {
             opened: false,
             remade: false,
             set: 0,
+            sized: false,
             said: false,
             name: None,
         }
@@ -98,6 +103,12 @@ impl Did {
     pub fn remade(self) -> Self {
         Self {
             remade: true,
+            ..self
+        }
+    }
+    pub fn sized(self) -> Self {
+        Self {
+            sized: true,
             ..self
         }
     }
@@ -150,11 +161,12 @@ struct Follow<'a> {
     old: &'a Line,
     new: Line,
     pairs: Vec<(f64, f64)>,
+    sized: bool,
     to: &'a dyn Fn(P) -> P,
 }
 
 impl<'a> Follow<'a> {
-    fn new(old: &'a Line, new: &Line, to: &'a dyn Fn(P) -> P) -> Self {
+    fn new(old: &'a Line, new: &Line, to: &'a dyn Fn(P) -> P, sized: bool) -> Self {
         let moved = old.moved(to);
         let turned = if old.closed && new.closed {
             moved.area() * new.area() < 0.0
@@ -173,13 +185,16 @@ impl<'a> Follow<'a> {
             }
         }
         let still = (0..count).all(|k| far(to(old.node(k).0), old.node(k).0) < 1e-9);
-        if pairs.len() < count && count == new.nodes.len() {
+        let nodes: Vec<f64> = (0..new.nodes.len()).map(|k| new.node(k).1).collect();
+        let at_node = |t: f64| nodes.iter().any(|n| (n - t).abs() < 1e-3);
+        let one_for_one = pairs.len() == count && pairs.iter().all(|x| at_node(x.1));
+        if count == new.nodes.len() && !one_for_one {
             pairs = Self::by_number(old, &new, to);
         } else if still {
             for k in 0..new.nodes.len() {
                 let (p, t) = new.node(k);
                 let (s, off) = old.on(p);
-                if off <= SAME / 2.0 {
+                if off <= SAME {
                     pairs.push((s, t));
                 }
             }
@@ -188,6 +203,7 @@ impl<'a> Follow<'a> {
             old,
             new,
             pairs,
+            sized,
             to,
         };
         out.settle();
@@ -273,7 +289,13 @@ impl<'a> Follow<'a> {
             }
         }
         if dt < 1e-6 {
-            return Now::At(self.new.at(from.1), CHANGED, true);
+            return Now::At(self.new.at(from.1), CHANGED, ds > 1e-6);
+        }
+        // an outline with other nodes in the same place, or of the same form
+        let still = far((self.to)(p), p) < 1e-9;
+        let other = self.old.nodes.len() != self.new.nodes.len();
+        if other && (self.sized || still) && self.new.on((self.to)(p)).1 <= SAME {
+            return Now::At((self.to)(p), SAME, false);
         }
         let place = |f: f64| self.new.at(from.1 + f * dt);
         let was = |f: f64| (self.to)(self.old.at(from.0 + f * ds));
@@ -285,6 +307,18 @@ impl<'a> Follow<'a> {
             true => Now::At((self.to)(p), SAME, false),
             false => Now::At(place(f), CHANGED, false),
         }
+    }
+
+    /// Where the node of the old outline at `p` is, while it has one there.
+    fn node(&self, p: P) -> Option<P> {
+        let s = self.old.on(p).0;
+        let round = self.old.len();
+        let there = |x: &&(f64, f64)| {
+            (x.0 - s).abs() < 1e-3 || self.old.closed && (x.0 + round - s).abs() < 1e-3
+        };
+        let q = self.new.at(self.pairs.iter().find(there)?.1);
+        let near = |k| far(self.new.node(k).0, q) <= CHANGED;
+        (0..self.new.nodes.len()).any(near).then_some(q)
     }
 
     fn unchanged(&self) -> bool {
@@ -313,6 +347,55 @@ fn name(s: &Seen) -> String {
 }
 
 impl Wanted {
+    /// The sides of a fillet that is made again get longer and shorter with those of its source, and a place on one keeps its share of
+    /// it. Which side that is, only the corners it ends at say: another straight one in about the same direction will do.
+    fn or_same_share(&mut self, old: &Seen, new: &Seen) {
+        let side = |l: &Line, k: usize| {
+            let end = (k + 1) % l.nodes.len();
+            [l.node(k).0, l.node(end).0]
+        };
+        let dir = |[a, b]: [P; 2]| {
+            let len = far(a, b).max(1e-9);
+            [(b[0] - a[0]) / len, (b[1] - a[1]) / len]
+        };
+        let share = |[a, b]: [P; 2], p: P| far(a, p) / far(a, b).max(1e-9);
+        let on = |[a, b]: [P; 2], p: P| far(a, p) + far(p, b) - far(a, b) < 1e-4;
+        let there = |p: P, q: P| {
+            let (n, m) = (old.line.nodes.len(), new.line.nodes.len());
+            let was = (0..n)
+                .map(|k| side(&old.line, k))
+                .filter(|s| on(*s, p) && far(s[0], s[1]) > 1.0);
+            was.into_iter().any(|a| {
+                let mut now = (0..m).map(|k| side(&new.line, k)).filter(|s| on(*s, q));
+                now.any(|b| {
+                    let (u, v) = (dir(a), dir(b));
+                    u[0] * v[0] + u[1] * v[1] > 0.9
+                        && (share(a, p) - share(b, q)).abs() * far(b[0], b[1]) < CHANGED
+                })
+            })
+        };
+        let near = |p: P, q: P, tol: f64| far(p, q) <= tol;
+        for tol in
+            (self.tabs.iter_mut().map(|t| &mut t.2)).chain(self.start.as_mut().map(|s| &mut s.1))
+        {
+            *tol = if *tol > SAME { CORNER } else { *tol };
+        }
+        if old.tabs.len() == self.tabs.len() {
+            for (was, w) in old.tabs.iter().zip(&mut self.tabs) {
+                let own = new.tabs.iter().filter(|t| t.0 == w.0);
+                let own: Vec<P> = own.map(|t| t.1).collect();
+                if !own.iter().any(|q| near(w.1, *q, w.2)) {
+                    w.1 = own.into_iter().find(|q| there(was.1, *q)).unwrap_or(w.1);
+                }
+            }
+        }
+        if let (Some(was), Some(w), Some(q)) = (old.start, &mut self.start, new.start) {
+            if !near(w.0, q, w.1) && there(was, q) {
+                w.0 = q;
+            }
+        }
+    }
+
     fn check(&self, a: &Seen, ops: &BTreeSet<OperationId>, made: Option<Maker>) -> Vec<Fault> {
         let mut bad = vec![];
         let mut fault = |what, wrong, text: String| {
@@ -375,9 +458,48 @@ impl Wanted {
     }
 }
 
+/// How far the copy `s` of an array that only moves its copies is from the first: that follows the size of the shape.
+fn pitch(s: &Seen, all: &[Seen]) -> P {
+    let first = |a: &&Seen| (a.shape, a.within, a.nth) == (s.shape, s.within, 0);
+    let Some(f) = all.iter().find(first).filter(|_| s.nth > 0) else {
+        return [0.0; 2];
+    };
+    let by = |k: usize| {
+        let (p, q) = (s.line.pts[k], f.line.pts[k]);
+        [p[0] - q[0], p[1] - q[1]]
+    };
+    let straight = (0..s.line.pts.len()).all(|k| far(by(k), by(0)) < 0.002);
+    if straight {
+        by(0)
+    } else {
+        [0.0; 2]
+    }
+}
+
+/// Where the point `p` of a shape goes when its box and axes go from `a` to `b`.
+fn stretched(a: [P; 3], b: [P; 3], p: P) -> P {
+    let axis = |f: &[P; 3], k: usize| [f[k][0] - f[0][0], f[k][1] - f[0][1]];
+    let share = |k: usize| {
+        let v = axis(&a, k);
+        let d = [p[0] - a[0][0], p[1] - a[0][1]];
+        (d[0] * v[0] + d[1] * v[1]) / (v[0] * v[0] + v[1] * v[1])
+    };
+    let (x, y, u, v) = (share(1), share(2), axis(&b, 1), axis(&b, 2));
+    [b[0][0] + x * u[0] + y * v[0], b[0][1] + x * u[1] + y * v[1]]
+}
+
 /// What must be on `new`, that `old` became, and whether that has to be said.
-fn wanted(old: &Seen, new: &Line, to: &dyn Fn(P) -> P) -> (Wanted, Option<What>, bool) {
-    let f = Follow::new(&old.line, new, to);
+fn wanted(
+    old: &Seen,
+    seen: &Seen,
+    to: &dyn Fn(P) -> P,
+    sized: bool,
+) -> (Wanted, Option<What>, bool) {
+    let new = &seen.line;
+    let line = old.curve.as_ref().filter(|_| seen.native);
+    let frames = old.frame.zip(seen.frame).filter(|_| sized);
+    let along = |p| frames.map_or_else(|| to(p), |(a, b)| stretched(a, b, p));
+    let f = Follow::new(line.unwrap_or(&old.line), new, &along, sized);
     let mut want = Wanted::default();
     let mut say = None;
     if new.closed && old.line.closed {
@@ -403,10 +525,9 @@ fn wanted(old: &Seen, new: &Line, to: &dyn Fn(P) -> P) -> (Wanted, Option<What>,
         say = Some(What::Start);
     }
     for c in &old.corners {
-        let node = |q: P| (0..f.new.nodes.len()).any(|k| far(f.new.node(k).0, q) <= CHANGED);
-        match f.now(*c) {
-            Now::At(q, tol, _) if node(q) => want.corners.push((q, tol)),
-            _ => say = Some(What::Corner),
+        match f.node(*c) {
+            Some(q) => want.corners.push((q, CHANGED)),
+            None => say = Some(What::Corner),
         }
     }
     let same = f.unchanged();
@@ -461,7 +582,28 @@ pub fn judge(
             continue;
         };
         used[k] = true;
-        let (mut want, mut say, same) = wanted(b, &after[k].line, &to);
+        let by = [
+            pitch(&after[k], after)[0] - pitch(b, before)[0],
+            pitch(&after[k], after)[1] - pitch(b, before)[1],
+        ];
+        let on = |p: P| [to(p)[0] + by[0], to(p)[1] + by[1]];
+        let late = b.made_by.is_some() && made_by.is_none();
+        // moved without what it is made from, a linked outline is made again where it was
+        let same = b.line.nodes.len() == after[k].line.nodes.len()
+            && (b.line.pts.iter()).all(|p| after[k].line.on(*p).1 < SAME);
+        // (or it lies on itself after half a turn, and has its places at the other side)
+        let there = |(was, now): (P, P)| far(on(was), now) < CHANGED;
+        let tabs = b.tabs.iter().zip(&after[k].tabs);
+        let mut places = tabs
+            .map(|(a, b)| (a.1, b.1))
+            .chain(b.start.zip(after[k].start));
+        let same = same && !places.all(there);
+        let to: &dyn Fn(P) -> P = match did.how {
+            How::Same if late && same => &|p| p,
+            How::Same => &on,
+            _ => &to,
+        };
+        let (mut want, mut say, same) = wanted(b, &after[k], to, did.sized);
         if did.opened && b.start.is_some() && !same_start(b, &after[k]) {
             (want.start, say) = (None, Some(What::Start));
         }
@@ -480,8 +622,12 @@ pub fn judge(
         // made again now though its sources changed before: a tab on it was in the way
         let late = after[k].made_by.filter(|m| linked(m) && !same);
         let made = made_by.or(late);
+        if made_by == Some(Maker::Fillet) {
+            want.or_same_share(b, &after[k]);
+        }
         bad.extend(want.check(&after[k], ops, made));
-        if let Some(what) = say.filter(|_| !did.said) {
+        // (the first copy says it for all)
+        if let Some(what) = say.filter(|_| !did.said && b.nth == 0) {
             bad.push(Fault {
                 what,
                 wrong: Wrong::Silent,
@@ -540,7 +686,7 @@ fn found(
         .iter()
         .enumerate()
         .filter(|(k, a)| !used[*k] && there(a));
-    let faults = |a: &Seen| wanted(b, &a.line, to).0.check(a, ops, None).len();
+    let faults = |a: &Seen| wanted(b, a, to, false).0.check(a, ops, None).len();
     let best = fits.map(|(k, a)| (faults(a), k));
     best.min().map(|(_, k)| k)
 }

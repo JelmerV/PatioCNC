@@ -431,13 +431,11 @@ fn tab_carrying_edits_undo_and_redo_whole_through_the_document_under_both_scopes
         }),
         ("mirror", |p| {
             let sel: Selection = p.loops.iter().map(|l| l.id).collect();
-            let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &sel);
-            shapes::mirror_selection(&mut p.loops, &mut p.ops, &sel, true, &tabs0);
+            shapes::mirror_selection(&mut p.loops, &mut p.ops, &sel, true);
         }),
         ("rotate", |p| {
             let sel: Selection = p.loops.iter().map(|l| l.id).collect();
-            let tabs0 = shapes::tab_positions(&p.loops, &p.ops, &sel);
-            shapes::rotate_selection(&mut p.loops, &mut p.ops, &sel, [55.0, 25.0], 90.0, &tabs0);
+            shapes::rotate_selection(&mut p.loops, &sel, [55.0, 25.0], 90.0);
         }),
     ];
     for (name, edit) in edits {

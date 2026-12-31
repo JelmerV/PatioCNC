@@ -1,6 +1,6 @@
 //! A shape as a project file and a recovery copy hold it: every read and write of a [`LoopData`] goes through here, so the
 //! checks are made in one place. What each field means: the [module above](super).
-use super::super::{is_false, operation_ids, Fillet, FingerSpec, LoopData, Points};
+use super::super::{is_false, operation_ids, Fillet, FingerSpec, LoopData, Place, Points};
 use super::record::WireRecord;
 use super::{Native, NativeError};
 use crate::curve::{Contour, NodeType, Numbers, Seg};
@@ -159,7 +159,7 @@ pub(in crate::model) struct FilletWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ids: Option<Vec<u32>>,
     radius: f64,
-    corners: Option<Vec<usize>>,
+    corners: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "is_false")]
     curve: bool,
 }
@@ -189,6 +189,21 @@ impl TryFrom<FilletWire> for Fillet {
             curve: w.curve,
         })
     }
+}
+
+/// The chosen start. A PutiaCNC file has the part of the way round the outline, which is kept as a place on no node until the loader
+/// puts it on one (`persistence::compat`).
+fn start<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Place>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Start {
+        Round(f64),
+        Place(Place),
+    }
+    Ok(Option::deserialize(d)?.map(|s| match s {
+        Start::Round(at) => Place { node: 0, at },
+        Start::Place(p) => p,
+    }))
 }
 
 /// `LoopData` as it is read. The field order is the one it was always written in, so a legacy shape's bytes do not change.
@@ -223,8 +238,12 @@ pub(in crate::model) struct LoopWire {
     hide: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     lock: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    start: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "start"
+    )]
+    start: Option<Place>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     arr: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -272,7 +291,7 @@ struct LoopWireRef<'a> {
     #[serde(skip_serializing_if = "is_false")]
     lock: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    start: Option<f64>,
+    start: Option<Place>,
     #[serde(skip_serializing_if = "Option::is_none")]
     arr: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -494,7 +494,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
 
     // 1. a click on the turned instance's outline picks the feature, not the instance; it is lit on every instance
     let turned = patiocnc_core::ids::ObjectId::from_wire(7);
-    let w = shapes::point_at_fraction(
+    let w = shapes::places::point_round(
         &parts::feature_world(a.doc.data(), outline, turned).unwrap(),
         0.3,
     )
@@ -515,7 +515,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
 
     // 2. the start marker sits on the turned instance; dragged there, every placement starts at the same place of its outline
     assert_eq!(crate::startpt::target(&a), Some(outline));
-    let to = shapes::point_at_fraction(
+    let to = shapes::places::point_round(
         &parts::feature_world(a.doc.data(), outline, turned).unwrap(),
         0.62,
     )
@@ -544,8 +544,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
         .map(|m| [m.to[0], m.to[1]])
         .collect();
     for l in placed(&a) {
-        let s =
-            shapes::point_at_fraction(&l, l.start.expect("every placement has the start")).unwrap();
+        let s = shapes::places::start_point(&l).unwrap();
         assert!(
             plunges
                 .iter()
@@ -596,7 +595,7 @@ fn in_operations_a_click_picks_a_part_feature_and_its_tabs_and_start_apply_to_ev
     // 4. the pocket feature, picked on the mirrored instance and detached from its operation: no instance pockets it any more
     let mirrored = patiocnc_core::ids::ObjectId::from_wire(8);
     let pocket = patiocnc_core::ids::ObjectId::from_wire(2);
-    let wp = shapes::point_at_fraction(
+    let wp = shapes::places::point_round(
         &parts::feature_world(a.doc.data(), pocket, mirrored).unwrap(),
         0.5,
     )

@@ -376,8 +376,7 @@ fn added_members_get_fresh_ids_and_removed_ones_take_their_tabs() {
     let mut op = crate::shapes::default_op_params(&tool);
     op.tab_pts = Some(vec![crate::model::TabPt {
         s: extra,
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     d.ops.push(crate::model::Operation {
         id: crate::ids::OperationId::from_wire(1).unwrap(),
@@ -467,8 +466,7 @@ fn a_refused_edit_puts_back_added_and_removed_members_with_their_tabs() {
     let mut op = crate::shapes::default_op_params(&tool);
     op.tab_pts = Some(vec![crate::model::TabPt {
         s: extra,
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     d.ops.push(crate::model::Operation {
         id: crate::ids::OperationId::from_wire(1).unwrap(),

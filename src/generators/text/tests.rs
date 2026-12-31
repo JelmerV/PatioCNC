@@ -85,7 +85,7 @@ fn expected(d: &ProjectData) -> Vec<LoopData> {
 fn same_letters(a: &[&LoopData], b: &[LoopData]) {
     assert_eq!(a.len(), b.len());
     for (x, y) in a.iter().zip(b) {
-        assert_eq!(x.pts, y.pts);
+        assert_eq!(*x.pts, *y.pts);
     }
 }
 
@@ -254,7 +254,7 @@ fn a_text_that_follows_keeps_what_the_person_set_on_its_letters() {
                 l.name = "Greeting".into();
             }
             if l.id == ids[1] {
-                (l.start, l.hide) = (Some(0.5), true);
+                (l.start, l.hide) = (shapes::places::round(l, 0.5), true);
             }
         }
     })
@@ -263,12 +263,13 @@ fn a_text_that_follows_keeps_what_the_person_set_on_its_letters() {
     translate_selection(&mut doc, &one(src), 10.0, 5.0).unwrap();
     let d = doc.data();
     assert_ne!(letters(d)[0].pts, letters(&before)[0].pts, "it followed");
-    let set = |d: &ProjectData| -> Vec<(ObjectId, String, Option<f64>, bool, bool)> {
-        letters(d)
-            .iter()
-            .map(|l| (l.id, l.name.clone(), l.start, l.hide, l.lock))
-            .collect()
-    };
+    let set =
+        |d: &ProjectData| -> Vec<(ObjectId, String, Option<crate::model::Place>, bool, bool)> {
+            letters(d)
+                .iter()
+                .map(|l| (l.id, l.name.clone(), l.start, l.hide, l.lock))
+                .collect()
+        };
     assert_eq!(set(d), set(&before));
     assert_eq!(letters(d)[0].name, "Greeting");
 }

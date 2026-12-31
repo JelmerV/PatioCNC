@@ -8,7 +8,7 @@ use crate::model::{
 };
 use crate::moves::Move;
 use crate::nesting::{self, Defs};
-use crate::shapes;
+use crate::shapes::{self, places::nearest as nearest_place};
 use crate::toolpath::{generate_cached, Cache, Cancel, TabMark};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -258,7 +258,14 @@ fn outside(d: &ProjectData, from: &From, cancel: &Cancel) -> Outside {
                 }
                 None => shapes::auto_tab_points(std::slice::from_ref(l), op, n),
             };
-            tabs.extend(at.into_iter().map(|[x, y]| PartTabPt { op, s: l.id, x, y }));
+            let on = |p| {
+                Some(PartTabPt {
+                    op,
+                    s: l.id,
+                    place: nearest_place(l, p)?,
+                })
+            };
+            tabs.extend(at.into_iter().filter_map(on));
         }
         if moved {
             out.moved.push(p.id);

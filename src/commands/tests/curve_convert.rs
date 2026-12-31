@@ -24,7 +24,7 @@ fn dressed(mut l: LoopData) -> LoopData {
     l.ops = vec![op1()];
     l.lay = Some(LayerId::from_wire(5));
     l.name = "Edge".into();
-    l.start = l.closed().then_some(0.4);
+    l.start = shapes::places::round(&l, 0.4).filter(|_| l.closed());
     l
 }
 
@@ -33,7 +33,7 @@ fn near(a: [f64; 2], b: [f64; 2], d: f64) -> bool {
 }
 
 fn start(l: &LoopData) -> [f64; 2] {
-    shapes::point_at_fraction(l, l.start.expect("a start")).expect("closed")
+    shapes::places::start_point(l).expect("closed")
 }
 
 #[test]
@@ -135,7 +135,10 @@ fn recognition_finds_the_arcs_and_says_how_far_they_are() {
     let id = curves::add_contour(&mut d, slot.clone()).unwrap().value;
     let one = Selection::from([id]);
     curves::convert_to_polylines(&mut d, &one).unwrap();
-    edit_shapes(&mut d, None, &one, false, |l| l.start = Some(0.4)).unwrap();
+    edit_shapes(&mut d, None, &one, false, |l| {
+        l.start = shapes::places::round(l, 0.4)
+    })
+    .unwrap();
     let was = start(shape(&d, id));
     // first lines, then arcs in the curve of lines
     curves::convert_to_curves(&mut d, &one, None).unwrap();
@@ -263,7 +266,8 @@ fn a_node_type_that_changes_nothing_keeps_the_primitive() {
 #[test]
 fn the_points_at_the_nodes_of_a_shape() {
     let at = |l: &LoopData, nodes: &[usize]| -> Vec<[f64; 2]> {
-        let found = l.points_at_nodes(&nodes.iter().copied().collect());
+        let nodes = l.numbers_of_nodes(&nodes.iter().copied().collect());
+        let found = shapes::places::points_of(l, nodes);
         let pts = shapes::points(l);
         found.iter().map(|&i| pts[i]).collect()
     };
@@ -306,8 +310,8 @@ fn the_points_at_the_nodes_of_a_shape() {
         [-10.0, 10.0],
     ];
     let l = shapes::new_poly(&eight, true, None).unwrap();
-    let both = l.points_at_nodes(&BTreeSet::from([0, 4]));
-    assert_eq!(both, BTreeSet::from([0, 4]));
+    let both = l.numbers_of_nodes(&BTreeSet::from([0, 4]));
+    assert_eq!(shapes::places::points_of(&l, both), [0, 4]);
 }
 
 /// All corners of a large outline are found in a time that grows with their number, not with its square (0.02 s, not 2 s).
@@ -320,10 +324,13 @@ fn the_points_at_very_many_nodes() {
         [r * a.cos(), r * a.sin()]
     };
     let l = shapes::new_poly(&(0..n).map(at).collect::<Vec<_>>(), true, None).unwrap();
-    let all: BTreeSet<usize> = (0..l.pts.len() / 2).collect();
+    let all: Vec<usize> = (0..l.pts.count()).collect();
+    let nodes: BTreeSet<usize> = all.iter().copied().collect();
     let before = std::time::Instant::now();
-    assert_eq!(l.points_at_nodes(&all), all);
-    assert_eq!(l.lifted().unwrap().points_at_nodes(&all), all);
+    for l in [&l, &l.lifted().unwrap()] {
+        let numbers = l.numbers_of_nodes(&nodes);
+        assert_eq!(shapes::places::points_of(l, numbers), all);
+    }
     assert!(
         before.elapsed().as_secs_f64() < 2.0,
         "{:?}",

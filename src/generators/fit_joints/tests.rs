@@ -479,7 +479,7 @@ fn a_set_of_curves_is_fitted_as_the_same_polylines_are() {
     same(&docs, "thicker");
     for doc in &mut docs {
         crate::commands::scripted::run(doc, None, |d| {
-            crate::shapes::mirror_selection(&mut d.loops, &mut d.ops, &all, true, &[]);
+            crate::shapes::mirror_selection(&mut d.loops, &mut d.ops, &all, true);
         })
         .unwrap();
         assert_eq!(thickness(doc, 6.0), None);

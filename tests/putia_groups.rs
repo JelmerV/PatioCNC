@@ -28,12 +28,7 @@ fn marks(groups: &[&[u64]]) -> Marks {
 
 /// `d` as PutiaCNC would have written it, with these groups.
 fn putia(d: &ProjectData, marks: &Marks) -> serde_json::Value {
-    let file = ProjectFile {
-        data: d.clone(),
-        ..shapes::blank_project()
-    };
-    let mut v = serde_json::to_value(file).unwrap();
-    (v["app"], v["v"]) = ("putia-cnc".into(), 2.into());
+    let mut v = crate::common::putia::written(d);
     let data = v["data"].as_object_mut().unwrap();
     let mark = |loops: &mut serde_json::Value| {
         for l in loops.as_array_mut().into_iter().flatten() {
@@ -173,7 +168,7 @@ fn random_projects_lose_nothing_and_cut_the_same() {
             let (w, h) = (size(), size());
             let mut l = shapes::new_rect([x, y], [x + w, y + h], 0.0, Some(op));
             l.id = id(i as u64 + 1);
-            l.start = shapes::fraction_at(&l, [x + w / 2.0, y]).map(|(f, _)| f);
+            l.start = shapes::places::nearest(&l, [x + w / 2.0, y]);
             l.hide = rng.below(4) == 0;
             l.lock = rng.below(4) == 0;
             l.lay = (rng.below(4) == 0).then_some(other);
@@ -422,8 +417,7 @@ fn air_cuts_and_old_tabs_reach_grouped_shapes() {
     let mut d = grid(OpKind::Outside);
     let tab = TabPt {
         s: id(1),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     };
     (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (true, Some(vec![tab]));
     let mut v = putia(&d, &marks(&[&[1, 2]]));
@@ -446,8 +440,7 @@ fn tabs_that_do_nothing_are_kept() {
     d.loops.push(line);
     let tab = |s: u64| TabPt {
         s: id(s),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     };
     (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (false, Some(vec![tab(1), tab(20), tab(3)]));
     validate_and_normalize(&mut d);
@@ -465,8 +458,9 @@ fn hostile_coordinates_open() {
     assert!(cut(&new) == cut(&d));
     let mut d = grid(OpKind::Online);
     d.loops[0].pts = Default::default();
-    d.loops[1].start = Some(f64::MAX);
-    load_project_with_report(&putia(&d, &marks(&[&[1, 2]])).to_string()).unwrap();
+    let mut v = putia(&d, &marks(&[&[1, 2]]));
+    v["data"]["loops"][1]["start"] = f64::MAX.into();
+    load_project_with_report(&v.to_string()).unwrap();
 }
 
 /// Many groups, many Parts with a group, and many tabs on long outlines open in seconds, not minutes with the window frozen.

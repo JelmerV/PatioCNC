@@ -90,9 +90,9 @@ pub(crate) fn with_points(kind: OpKind, seed: u64) -> ProjectData {
             .unwrap(),
         };
         l.id = id;
-        l.start = Some(rng.below(1000) as f64 / 1000.0);
+        l.start = shapes::places::round(l, rng.below(1000) as f64 / 1000.0);
         if i % 2 == 0 {
-            l.start = shapes::fraction_at(l, [x + w / 2.0, y]).map(|f| f.0);
+            l.start = shapes::places::nearest(l, [x + w / 2.0, y]);
         }
     }
     let mut tabs = vec![];

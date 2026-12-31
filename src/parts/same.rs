@@ -73,7 +73,7 @@ fn sequence(d: &ProjectData) -> Vec<Cut> {
             }
             Cut {
                 shape,
-                start: l.start.and_then(|f| shapes::point_at_fraction(l, f)),
+                start: shapes::places::start_point(l),
                 tabs: tabs.remove(&l.id).unwrap_or_default(),
                 flipped: flips.remove(&l.id).unwrap_or_default(),
             }

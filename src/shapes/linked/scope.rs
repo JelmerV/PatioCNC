@@ -390,7 +390,7 @@ pub(crate) fn drawn_otherwise(
 
 /// The settings of the features in `groups` for shapes that go out of a group (`out`: from its coordinates onto the stock, as `inst`
 /// places them) or into one. `from` and `to` are the shapes before and after, with the same ids. A result is made again from the
-/// settings, so what they say of places, angles and corners has to go along. The outlines need not come out the same when
+/// settings, so what they say of places and angles has to go along. The outlines need not come out the same when
 /// the group is turned or mirrored: the caller looks ([`invalid_in`]).
 pub(crate) fn carry(
     groups: &mut [ShapeGroup],
@@ -410,11 +410,6 @@ pub(crate) fn carry(
         let b = bbox(&loops[shape(loops, id)?])?;
         Some([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
     };
-    if inst.mirror {
-        for l in to {
-            super::super::numbers::mirrored(groups, l);
-        }
-    }
     for f in groups.iter_mut().filter_map(|g| g.linked.as_mut()) {
         match f {
             Feature::Tile { fill } => {

@@ -59,8 +59,7 @@ fn file() -> ProjectFile {
     let first = d.loops[0].id;
     d.ops[0].p.tab_pts = Some(vec![TabPt {
         s: first,
-        u: 0.5,
-        v: 1.0,
+        place: patiocnc_core::model::Place::new(3, 0.5),
     }]);
     f
 }

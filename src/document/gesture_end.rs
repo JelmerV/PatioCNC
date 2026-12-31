@@ -17,8 +17,6 @@ pub(crate) enum FrameOf {
     Outline(ObjectId),
     /// This value of these drawn shapes.
     Value(Discriminant<PrimitiveValue>, Selection),
-    /// The size of these shapes, by a handle.
-    Size(Selection),
 }
 
 /// An edit of the open gesture that may go on with the next frame.

@@ -22,8 +22,15 @@ fn drawing(rng: &mut Rng, seed: u64) -> ProjectData {
     if rng.below(2) == 0 {
         let b = shapes::bbox(&d.loops[4]).unwrap();
         let c = patiocnc_core::curve::Contour::circle_of([b[0] + 9.0, b[1] + 9.0], 8.0);
+        let was = d.loops[4].clone();
         d.loops[4].set_native(c.unwrap(), None).unwrap();
         d.loops[4].start = None;
+        for t in d.ops[0].p.tab_pts.iter_mut().flatten() {
+            if t.s == was.id {
+                let now = shapes::places::follow(&was, &d.loops[4], t.place);
+                t.place = now.place().unwrap();
+            }
+        }
     }
     // lines whose ends meet, for Join paths
     let op = d.ops[0].id;

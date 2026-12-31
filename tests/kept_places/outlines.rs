@@ -331,18 +331,33 @@ pub fn modify_offset(s: &mut Stage) -> Option<Did> {
     Some(offset_did(keep))
 }
 
-/// Clean up of the whole drawing, with one shape on it twice and one in two pieces.
+/// Clean up of the whole drawing with one shape on it twice, or of only the second of the two.
 pub fn clean_up(s: &mut Stage) -> Option<Did> {
+    let mut sel = Selection::new();
+    if let Some(id) = s.one(|l| l.closed()) {
+        let mut twin = shape(s.doc.data(), id)?.clone();
+        twin.start = None;
+        let twin = commands::add_shapes(&mut s.doc, None, vec![twin])
+            .ok()?
+            .value;
+        drawing::mark(&mut s.doc, &mut s.r, twin[0]);
+        if s.r.chance(3) {
+            sel.extend(twin);
+        }
+        s.settled();
+    }
     let simplify = s.r.chance(2);
     let set = [
         (clean::JOIN, FieldValue::Bool(true)),
         (clean::DUPLICATES, FieldValue::Bool(true)),
         (clean::SIMPLIFY, FieldValue::Bool(simplify)),
     ];
-    s.tool(&clean::CLEAN, &set, Selection::new());
+    s.tool(&clean::CLEAN, &set, sel);
+    // what it says of its own is not about tabs and starts
+    s.said = false;
     // one of two shapes on each other, and paths that were joined
     let gone = s.gone();
-    Some(Did::edit().gone(gone).named(match simplify {
+    Some(Did::edit().taken_over(gone).named(match simplify {
         true => "tool clean (simplify)",
         false => "tool clean",
     }))
@@ -421,7 +436,7 @@ pub fn join_paths(s: &mut Stage) -> Option<Did> {
     s.doc.set_selection(sel);
     commands::join::join_paths(&mut s.doc).ok()?;
     let gone = s.gone();
-    Some(Did::edit().gone(gone))
+    Some(Did::edit().taken_over(gone))
 }
 
 /// The settings of a linked outline changed: it is made again.

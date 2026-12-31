@@ -54,12 +54,10 @@ pub fn commit_at(
         return Err(CommitError::Stale);
     }
     let consumed = consumed(doc, plan);
-    let o = run_selecting(
-        doc,
-        Some(tr(plan.label)),
-        |d| plan.apply_to(d),
-        |sel| Some(sel.clone()),
-    )?;
+    let label = Some(tr(plan.label));
+    let o = doc.taking_copies(plan.copies(), |doc| {
+        run_selecting(doc, label, |d| plan.apply_to(d), |sel| Some(sel.clone()))
+    })?;
     // the curved shapes the plan removed to make polyline results from are named, as a shape replaced by one is
     doc.note_consumed_curves(consumed);
     Ok(o)

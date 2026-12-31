@@ -124,16 +124,15 @@ fn a_shape_drawn_twice_leaves_one_with_the_tabs_of_both_each_once() {
     edit_shapes(&mut d, None, &Selection::from([b]), false, start).expect("a start");
     d.set_selection(Selection::from([a, b]));
     let plan = run_tool(&mut d, &clean::CLEAN, &clean_all()).expect("runs");
-    let to = Removed::CopyOf(a);
+    let to = Removed::Into(a);
     assert_eq!(plan.edits, vec![PlanEdit::Remove { id: b, to }]);
     let after = tab_places(&d, 0, a);
     assert_eq!(after.len(), 2, "{after:?}");
     assert!(apart(after[0], [250.0, 25.0]) < 1e-9 && apart(after[1], [210.0, 50.0]) < 1e-9);
-    assert_eq!(
-        shape(&d, a).start,
-        None,
-        "not the start of the one that went"
-    );
+    let start = shapes::places::start_point(shape(&d, a)).expect("the start of the one that went");
+    assert!(apart(start, [225.0, 0.0]) < 1e-9, "{start:?}");
+    let one = "Tabs that came to the same place became one.";
+    assert_eq!(d.take_follow_note().as_deref(), Some(one));
     assert_eq!(
         tab_places(&d, 0, ObjectId::from_wire(1)).len(),
         1,
@@ -180,6 +179,8 @@ fn a_duplicate_that_goes_writes_nothing_on_the_shape_that_stays() {
         let after = tab_places(&d, 0, a);
         assert!(after.len() == 1 && apart(after[0], [250.0, 25.0]) < 1e-9);
         assert_eq!(tab_places(&d, 1, a), Vec::<Pt>::new(), "{how}: no link");
+        let said = d.take_follow_note().expect("says what went");
+        assert_eq!(said, "1 holding tab went with the part of the outline it was on. The chosen start of a duplicate went with it.");
     }
 }
 
@@ -376,4 +377,5 @@ fn joints_fitted_afresh_leave_the_tabs_at_their_places() {
     assert!(moved > 0, "no tab was on a joint");
 }
 
+mod duplicates;
 mod random;

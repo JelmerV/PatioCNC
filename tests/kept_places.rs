@@ -348,7 +348,8 @@ const KNOWN: &[(&str, &str)] = &[
 /// What makes its outlines from settings: the second part.
 const GENERATED: &str = "AC2b, second part";
 
-/// An edit on that list that ran this often without a fault does not belong there.
+/// An edit on that list that ran this often without a fault does not belong there. Only the series that CI runs count: they are the
+/// same every time, and in others a fault can be left out by chance.
 const OFTEN: usize = 60;
 
 fn edits() -> Vec<(&'static str, Edit)> {
@@ -522,8 +523,9 @@ fn from_env(name: &str) -> Option<u64> {
 
 #[test]
 fn every_edit_keeps_tabs_starts_and_corners() {
-    let from = from_env("KEPT_PLACES_FROM").unwrap_or(0);
-    let seeds = from_env("KEPT_PLACES_SEEDS").unwrap_or(40);
+    let (from, seeds) = (from_env("KEPT_PLACES_FROM"), from_env("KEPT_PLACES_SEEDS"));
+    let other = from.or(seeds);
+    let (from, seeds) = (from.unwrap_or(0), seeds.unwrap_or(40));
     let edits = edits();
     let mut tally = Tally::default();
     for seed in from..from + seeds {
@@ -543,6 +545,10 @@ fn every_edit_keeps_tabs_starts_and_corners() {
         new.is_empty(),
         "these lose a place or put it wrong: {new:?}"
     );
+    if other.is_some() {
+        return;
+    }
+    // the same edits on every run of the series CI has: whether one on that list shows a fault does not depend on chance
     let ran = |by: &str| tally.ran.get(by).copied().unwrap_or_default();
     let good = |by: &&str| !found.contains(by) && ran(by) >= OFTEN;
     let done: Vec<_> = known.iter().copied().filter(good).collect();

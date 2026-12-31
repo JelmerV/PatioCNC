@@ -40,6 +40,8 @@ pub struct Did {
     pub to: To,
     /// The shapes and groups it took away, which is what was asked for.
     pub gone: Selection,
+    /// It took those away for another shape, which has their tabs and start now.
+    pub taken_over: bool,
     /// The new shapes are pieces of this one, which may be one of them.
     pub pieces: Option<ObjectId>,
     /// The outlines were opened and closed again: a tab waited, and the start is automatic again.
@@ -62,6 +64,7 @@ impl Did {
             how,
             to: Box::new(|_, p| p),
             gone: Selection::new(),
+            taken_over: false,
             pieces: None,
             opened: false,
             remade: false,
@@ -91,6 +94,13 @@ impl Did {
     }
     pub fn gone(self, gone: Selection) -> Self {
         Self { gone, ..self }
+    }
+    /// It joined the shapes `gone` to others, or they were drawn twice.
+    pub fn taken_over(self, gone: Selection) -> Self {
+        Self {
+            taken_over: true,
+            ..self.gone(gone)
+        }
     }
     pub fn pieces_of(id: ObjectId) -> Self {
         Self {
@@ -594,6 +604,25 @@ fn wanted(
     (want, say, same)
 }
 
+/// The places of `b`, which went for another shape, that no shape has now.
+fn not_taken_over(b: &Seen, after: &[Seen]) -> Vec<Fault> {
+    let near = |a: P, p: P| far(a, p) < 2.0 * CHANGED;
+    let tab = |t: &(OperationId, P)| {
+        let has = |a: &Seen| a.tabs.iter().any(|x| x.0 == t.0 && near(x.1, t.1));
+        !after.iter().any(has)
+    };
+    let start = |p: &P| !after.iter().any(|a| a.start.is_some_and(|q| near(q, *p)));
+    let tabs = b.tabs.iter().filter(|t| tab(t)).map(|t| (What::Tab, t.1));
+    let start = b.start.filter(start).map(|p| (What::Start, p));
+    let fault = |(what, p)| Fault {
+        what,
+        wrong: Wrong::Silent,
+        made: None,
+        text: format!("{} went, and what it had at {p:?} without a word", name(b)),
+    };
+    tabs.chain(start).map(fault).collect()
+}
+
 /// The faults of an edit that turned the shapes `before` into `after`. `ops`: the operations there were.
 pub fn judge(
     before: &[Seen],
@@ -607,6 +636,9 @@ pub fn judge(
     for b in before {
         let taken = did.gone.contains(&b.shape) || b.top.is_some_and(|t| did.gone.contains(&t));
         if taken && !after.iter().any(|a| (a.shape, a.top) == (b.shape, b.top)) {
+            if did.taken_over && !did.said {
+                bad.extend(not_taken_over(b, after));
+            }
             continue;
         }
         let to = |p: P| (did.to)(b, p);
@@ -743,15 +775,18 @@ pub fn judge(
             }
             want.start = want.start.and(there.start).map(|p| (p, SAME));
         }
-        // the one of two copies that stays takes the tabs of the other
+        // the one of two copies that stays takes the tabs of the other, and its start when it has none
         for g in before.iter().filter(|g| did.gone.contains(&g.shape)) {
-            let has = |t: &(OperationId, P)| {
-                let near = |a: P| far(a, t.1) < SAME;
-                after[k].tabs.iter().any(|a| a.0 == t.0 && near(a.1))
-                    && !want.tabs.iter().any(|w| w.0 == t.0 && near(w.1))
+            let from = |a: &(OperationId, P)| {
+                let near = |t: &(OperationId, P)| t.0 == a.0 && far(t.1, a.1) < CHANGED;
+                let own = |w: &(OperationId, P, f64)| w.0 == a.0 && far(w.1, a.1) < SAME;
+                g.tabs.iter().any(near) && !want.tabs.iter().any(own)
             };
-            let more: Vec<_> = g.tabs.iter().filter(|t| has(t)).copied().collect();
+            let more: Vec<_> = after[k].tabs.iter().filter(|a| from(a)).copied().collect();
             want.tabs.extend(more.into_iter().map(|t| (t.0, t.1, SAME)));
+            let start = g.start.filter(|_| did.taken_over && b.start.is_none());
+            let there = |p: &P| after[k].start.is_some_and(|q| far(*p, q) < CHANGED);
+            want.start = want.start.or(start.filter(there).map(|p| (p, CHANGED)));
         }
         bad.extend(want.check(&after[k], ops, made));
         // (the first copy says it for all)

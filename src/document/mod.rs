@@ -96,6 +96,8 @@ pub struct Document {
     places: places::Gesture,
     /// What the steps since [`Document::take_follow_note`] last answered made of tabs and starts.
     told: places::Told,
+    /// What the plan being written takes away for another shape.
+    copies: places::Copies,
     /// The edits that may go on with its next frame ([`Document::frame`]).
     runs: Vec<gesture_end::Run>,
     /// Library syncs that arrived during a typed gesture: applied in order when it closes.
@@ -150,6 +152,7 @@ impl Document {
             gesture: None,
             places: Default::default(),
             told: Default::default(),
+            copies: Default::default(),
             runs: Vec::new(),
             deferred: Vec::new(),
             dropped: Vec::new(),
@@ -270,7 +273,7 @@ impl Document {
         curves::check_points(&self.file.data, &changes)
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         let lost = curves::lost_curves(&self.file.data, &changes);
-        let mut told = places::keep(&self.file.data, &mut changes, None);
+        let mut told = places::keep(&self.file.data, &mut changes, &self.copies, None);
         // the kept working copy follows only the writes that report a change: drop it before any other
         if !changes.is_empty() {
             self.working = None;
@@ -288,7 +291,7 @@ impl Document {
                 select,
                 |data| {
                     let mut after = linked_changes(data, memo, false);
-                    told.add(&places::keep(data, &mut after, None));
+                    told.add(&places::keep(data, &mut after, &self.copies, None));
                     after
                 },
             )
@@ -348,7 +351,12 @@ impl Document {
             self.linked.begin();
         }
         let mut followed = self.places.clone();
-        places::keep(&self.file.data, &mut changes, Some(&mut followed));
+        places::keep(
+            &self.file.data,
+            &mut changes,
+            &self.copies,
+            Some(&mut followed),
+        );
         self.working = None;
         let mut sel = self.sel.clone();
         let (gesture, _) = self
@@ -361,7 +369,7 @@ impl Document {
         let (changed, revised) = gesture
             .update(&mut self.file.data, &mut sel, changes, None, |data| {
                 let mut after = linked_changes(data, memo, true);
-                places::keep(data, &mut after, Some(&mut followed));
+                places::keep(data, &mut after, &self.copies, Some(&mut followed));
                 after
             })
             .inspect_err(|e| self.refused = Some(e.clone()))?;
@@ -696,6 +704,7 @@ impl Document {
             gesture: None,
             places: Default::default(),
             told: Default::default(),
+            copies: Default::default(),
             runs: Vec::new(),
             deferred: Vec::new(),
             dropped: Vec::new(),

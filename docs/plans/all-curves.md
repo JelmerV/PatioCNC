@@ -99,7 +99,7 @@ As built in AC1b (`shapes::keep`, `commands::reshape`). [Contract 7](#7-node-ids
 5. **Two tabs of one operation at one place of one shape are one tab.**
 6. **The tab's operation cuts the shape the tab goes to**, linked or by layer. Only a linked shape can hold a tab, so a joined path that is cut by its layer is linked to the operation when it takes one over. What is cut stays the same.
 7. **The chosen start follows the same rules.** An outline that is opened loses it, and gets none when it is closed again.
-8. **Removing a duplicate changes nothing on the shape that stays**, which may be locked, in a locked layer or not selected. It takes the tabs of the operations it is linked to, because tabs are kept in the operation (for a shape in a group: in the group, which can then gain a tab). It does not take the start, and it is not linked to an operation: a tab of an operation that cuts it only by its layer goes.
+8. **Removing a duplicate gives its tabs and its start to the shape that stays**, at the same point. A shape that stays with a start of its own keeps that one. When Clean up may not change the shape that stays (it is locked, on a locked or hidden layer, or not selected), it only takes the tabs of the operations it is linked to, because those are kept in the operation. What is left goes, with a message; a shape that the user deletes takes its tabs and start along without one.
 
 In a drag every frame counts from the shape as it was when the drag began. A gesture can hold several edits (values typed in one field after another with Tab): each counts from where it began itself, after the ones before it (`Document::frame`).
 
@@ -110,7 +110,7 @@ Design for AC2b, asked for by the maintainer on 26 December 2026. The first PR (
 **Ids**
 
 - Every node has a permanent number, unique in its shape: the nodes of a contour, and every point of a shape that is still a polyline. An edge is named by the node it leaves from. A polyline is not converted for this.
-- A new shape has 1, 2, 3… in order. Only another order is saved, as runs (`ids`), so an imported or PutiaCNC outline needs nothing in the file. A new node gets a number above all in use.
+- A new shape has 1, 2, 3… in order. Only another order is saved, as runs (`ids`), so an imported or PutiaCNC outline needs nothing in the file. A new node gets a number above all in use (the lowest free one when a file has a node with the highest number there can be).
 - Move, turn, mirror, reverse, node edits, conversion, grouping, linked and other copies, undo and save keep the numbers. So does a resize, unless it makes other nodes: arcs that become cubics, an ellipse with more or fewer of them, a rectangle that gets or loses its round corners or a side. Those edges are replaced (stretches, below). When two shapes join, the second one's nodes get new numbers.
 - Points and ids are one type that reads as the plain points. They only change through functions that say what became of the edges; writing points directly does not compile. A file with a wrong count or a double number is refused.
 

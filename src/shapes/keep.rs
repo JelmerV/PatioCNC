@@ -50,7 +50,7 @@ pub(crate) enum Became {
     Pieces(Vec<ObjectId>),
     /// Its segments went to these shapes, as the moves say (their pieces are the shapes here).
     Moved(Vec<ObjectId>, Moves),
-    /// It was joined into this shape.
+    /// It was joined into this shape, or was the same outline.
     Into(ObjectId),
     /// It was the same outline as this shape. The edit does not change that one, which may be locked or not selected: it takes the tabs
     /// of the operations it is linked to, which are kept in the operation, and nothing else.
@@ -120,7 +120,8 @@ impl Succession {
             let ids = match became {
                 Became::Itself => std::slice::from_ref(&old.id),
                 Became::Pieces(ids) | Became::Moved(ids, _) => ids,
-                // a joined path was open and had none, and the other of two copies stays as it is
+                // the shape that stays has its own, or takes this one (a joined path was open and has none)
+                Became::Into(id) if at.get(id).is_some_and(|i| loops[*i].start.is_none()) => &[],
                 Became::Into(_) | Became::CopyOf(_) | Became::Gone => continue,
             };
             for i in ids.iter().filter_map(|id| at.get(id)) {

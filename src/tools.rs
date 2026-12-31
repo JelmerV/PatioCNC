@@ -396,9 +396,9 @@ pub enum PlanEdit {
 /// What became of a shape a plan takes away: where its manual tabs and chosen start go (`shapes::keep`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Removed {
-    /// It was joined into this shape: the tabs go there.
+    /// It was joined into this shape, or was the same outline: the tabs go there, and the start if that has none.
     Into(ObjectId),
-    /// It was the same outline as this shape, which stays as it is: the tabs go there if it is linked to their operation.
+    /// It was the same outline as this shape, which may not be changed: the tabs go there if it is linked to their operation.
     CopyOf(ObjectId),
     /// New shapes were made of it, which do not take them over: they are lost.
     Remade,
@@ -516,6 +516,17 @@ impl ToolPlan {
         let mut after = d.clone();
         let sel = self.apply_to(&mut after);
         (after, sel)
+    }
+
+    /// The shapes the plan takes away for another one, each with that one.
+    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, ObjectId)> + '_ {
+        self.edits.iter().filter_map(|e| match e {
+            PlanEdit::Remove {
+                id,
+                to: Removed::Into(to) | Removed::CopyOf(to),
+            } => Some((*id, *to)),
+            _ => None,
+        })
     }
 
     /// Writes the plan into `d` (a working copy) and returns the new selection ([`AfterSelect`]). Shared by

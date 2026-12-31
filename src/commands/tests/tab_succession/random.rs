@@ -301,8 +301,12 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                     goes: &goes,
                 };
                 let edited = |id| {
-                    let of =
-                        |e: &PlanEdit| matches!(e, PlanEdit::Replace { id: x, .. } if *x == id);
+                    // (one that stays can take the start of its duplicate)
+                    let of = |e: &PlanEdit| match e {
+                        PlanEdit::Replace { id: x, .. } => *x == id,
+                        PlanEdit::Remove { to, .. } => *to == Removed::Into(id),
+                        _ => false,
+                    };
                     plan.edits.iter().any(of)
                 };
                 for l in after.loops.iter().filter(|l| !edited(l.id)) {

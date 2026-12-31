@@ -456,7 +456,14 @@ impl LoopData {
         let around = |l: &LoopData| crate::shapes::twice_area(l) > 0.0;
         let closed = self.closed() && was.closed();
         let turned = closed && around(self) != around(was);
-        let nodes = same_places(&old, &new, turned);
+        // the two ends of a path that is closed are one node now, the first
+        let near = |a: [i64; 2], b: [i64; 2]| (0..2).all(|k| (a[k] - b[k]).abs() <= 1);
+        let ends_meet = self.closed() && !was.closed() && old.len() > 2;
+        let left = match (old.first(), old.last()) {
+            (Some(a), Some(b)) if ends_meet && near(*a, *b) => &old[..old.len() - 1],
+            _ => &old[..],
+        };
+        let nodes = same_places(left, &new, turned);
         // (the area of an outline that crosses itself does not say it)
         let there: Vec<usize> = nodes.iter().map(|x| x.1).collect();
         let turned = runs_back(&there, new.len()).unwrap_or_else(|| match closed {

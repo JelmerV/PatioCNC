@@ -636,6 +636,35 @@ fn a_random_walk_with_scoped_steps_keeps_every_result_settled_and_the_history_wh
     }
 }
 
+/// An outline that was broken at a corner is closed again by *Join paths*: the corner is the node the path began at, and round again.
+#[test]
+fn a_fillet_keeps_the_corner_where_a_path_is_closed() {
+    let mut file = shapes::blank_project();
+    let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None);
+    l.lift_native().expect("a curve");
+    l.id = crate::ids::fresh(&mut file.data);
+    let id = l.id;
+    file.data.loops.push(l);
+    let mut doc = Document::new(file, String::new());
+    let fillet = Feature::Fillet {
+        source: id,
+        radius_mm: 3.0,
+        corners: Some([1, 3].into()),
+    };
+    let made = commands::linked::put(&mut doc, None, fillet, None).unwrap();
+    assert_eq!(made.value.map(|_| ()), Ok(()));
+    commands::curves::break_at_node(&mut doc, id, 0).unwrap();
+    doc.take_follow_note();
+    doc.set_selection([id].into_iter().collect());
+    commands::join::join_paths(&mut doc).unwrap();
+    assert_eq!(doc.take_follow_note(), None);
+    let made = doc.data().loops.iter().find(|l| l.id != id).unwrap();
+    assert!(made.closed());
+    let sharp = |p: [f64; 2]| shapes::points(made).contains(&p);
+    let sharp = [[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]].map(sharp);
+    assert_eq!(sharp, [false, true, false, true]);
+}
+
 /// An outline that replaces another has the same numbers for other nodes: the picked corners of its fillet are gone, and the document
 /// says so rather than round others.
 #[test]

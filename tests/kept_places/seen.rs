@@ -68,20 +68,62 @@ impl Line {
 
     /// How far along the outline its place nearest to `p` is, and how far from `p`.
     pub fn on(&self, p: P) -> (f64, f64) {
-        let n = self.pts.len();
         let mut best = (0.0, f64::INFINITY);
         for k in 0..self.along.len() - 1 {
-            let (a, b) = (self.pts[k], self.pts[(k + 1) % n]);
-            let d = [b[0] - a[0], b[1] - a[1]];
-            let len2 = d[0] * d[0] + d[1] * d[1];
-            let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2;
-            let t = if len2 > 0.0 { t.clamp(0.0, 1.0) } else { 0.0 };
-            let off = far(p, [a[0] + t * d[0], a[1] + t * d[1]]);
+            let (s, off) = self.on_piece(k, p);
             if off < best.1 {
-                best = (self.along[k] + t * len2.sqrt(), off);
+                best = (s, off);
             }
         }
         best
+    }
+
+    /// The same on its piece `k` alone.
+    fn on_piece(&self, k: usize, p: P) -> (f64, f64) {
+        let (a, b) = (self.pts[k], self.pts[(k + 1) % self.pts.len()]);
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let len2 = d[0] * d[0] + d[1] * d[1];
+        let t = ((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / len2;
+        let t = if len2 > 0.0 { t.clamp(0.0, 1.0) } else { 0.0 };
+        let off = far(p, [a[0] + t * d[0], a[1] + t * d[1]]);
+        (self.along[k] + t * len2.sqrt(), off)
+    }
+
+    /// Every place within `within` (mm) of `p`, one for each time the outline passes: how far along.
+    pub fn passes(&self, p: P, within: f64) -> Vec<f64> {
+        let mut out: Vec<(f64, f64)> = vec![];
+        for k in 0..self.along.len() - 1 {
+            let (t, off) = self.on_piece(k, p);
+            match out.last_mut() {
+                _ if off > within => {}
+                Some(x) if t - x.0 < 4.0 * within => *x = if off < x.1 { (t, off) } else { *x },
+                _ => out.push((t, off)),
+            }
+        }
+        // the end of a closed one is its beginning
+        if self.closed
+            && out.len() > 1
+            && self.len() - out[out.len() - 1].0 + out[0].0 < 4.0 * within
+        {
+            out.pop();
+        }
+        out.into_iter().map(|x| x.0).collect()
+    }
+
+    /// Whether it crosses itself or runs through one of its nodes again, its edges taken as straight.
+    pub fn over_itself(&self) -> bool {
+        let n = self.nodes.len();
+        let node = |k: usize| self.node(k % n).0;
+        let side = |a: P, b: P, p: P| {
+            let of = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+            of / far(a, b).max(1e-9)
+        };
+        let meet = |j: usize, k: usize| {
+            let ([a, b], [c, d]) = ([node(j), node(j + 1)], [node(k), node(k + 1)]);
+            side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0
+        };
+        let crosses = (0..n).any(|k| (k + 2..n).any(|j| meet(k, j)));
+        crosses || (0..n).any(|k| self.passes(node(k), 0.001).len() > 1)
     }
 
     pub fn at(&self, s: f64) -> P {

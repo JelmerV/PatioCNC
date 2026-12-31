@@ -13,8 +13,10 @@ use patiocnc_core::tools::REGISTRY;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod drawing;
+mod follow;
 mod judge;
 mod outlines;
+mod overlaps;
 mod seen;
 mod whole;
 

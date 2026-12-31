@@ -114,6 +114,37 @@ pub fn closed(r: &mut Rng, c: P) -> LoopData {
     }
 }
 
+/// Two outlines that are drawn over themselves: one round `c` with a slit or an island on a bridge of no width, and one round `x` that
+/// crosses itself.
+fn over_itself(r: &mut Rng, c: P, x: P) -> [LoopData; 2] {
+    let (w, h) = (r.from(20.0, 26.0), r.from(18.0, 24.0));
+    let (at, up) = (r.from(-0.4, 0.4) * w, r.from(-0.6, -0.3) * h);
+    let (a, b, top) = (at - r.from(3.0, 9.0), at + r.from(3.0, 9.0), up + h);
+    let mut v = vec![[-w, -h], [at, -h], [at, up]];
+    match r.below(3) {
+        0 => {}
+        1 => v.extend([[a, up], [a, top], [b, top], [b, up], [at, up]]),
+        _ => v.extend([[at, top], [b, top], [b, up], [at, up]]),
+    }
+    v.extend([[at, -h], [w, -h], [w, h], [-w, h]]);
+    let first = r.below(v.len());
+    v.rotate_left(first);
+    let on: Vec<P> = v.iter().map(|p| [c[0] + p[0], c[1] + p[1]]).collect();
+    let n = 5 + r.below(3);
+    let mut across = corners(r, x, n);
+    for k in 0..n {
+        let to = r.below(n);
+        across.swap(k, to);
+    }
+    [on, across].map(|v| {
+        let mut l = shapes::new_poly(&v, true, None).expect("an outline");
+        if r.chance(2) {
+            l.lift_native().expect("a curve");
+        }
+        l
+    })
+}
+
 /// An open path round `c`, a polyline or a curve.
 fn open(r: &mut Rng, c: P) -> LoopData {
     let v = corners(r, c, 5);
@@ -295,6 +326,8 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
         .collect();
     let c = cell(r);
     loops.push(open(r, c));
+    let (c, x) = (cell(r), cell(r));
+    loops.extend(over_itself(r, c, x));
     let ids = commands::add_shapes(&mut doc, None, loops)
         .expect("shapes")
         .value;

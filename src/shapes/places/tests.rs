@@ -242,6 +242,34 @@ fn a_narrow_plate_that_is_rounded_keeps_its_tabs_apart() {
     }
 }
 
+/// The same with bevels: they take so much off the ends that the sides nearly fit the plate made shorter as well.
+#[test]
+fn a_narrow_plate_with_cut_corners_that_are_cut_again_keeps_its_start() {
+    let plate = [
+        [411.296, 332.486],
+        [410.074, 331.265],
+        [410.074, 323.203],
+        [411.296, 321.981],
+        [412.517, 323.203],
+        [412.517, 331.265],
+    ];
+    let cut = [
+        [411.907, 331.876],
+        [410.685, 331.876],
+        [410.074, 330.401],
+        [410.074, 324.067],
+        [410.685, 322.592],
+        [411.907, 322.592],
+        [412.517, 324.067],
+        [412.517, 330.402],
+    ];
+    let old = loop_from(&plate, true, None);
+    let new = edited(&old, &cut, &[]);
+    for p in [[410.074, 329.052], [412.517, 325.0]] {
+        stays(&old, &new, p, p);
+    }
+}
+
 /// An outline that was made again in another size, all with new nodes: after rounding, the node it begins at lies on its last edge too.
 #[test]
 fn an_outline_made_again_in_another_size_keeps_places_apart() {

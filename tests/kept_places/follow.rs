@@ -84,9 +84,13 @@ impl<'a> Follow<'a> {
         let nodes: Vec<f64> = (0..new.nodes.len()).map(|k| new.node(k).1).collect();
         let at_node = |t: f64| nodes.iter().any(|n| (n - t).abs() < 1e-3);
         let one_for_one = pairs.len() == count && pairs.iter().all(|x| at_node(x.1));
-        let by_place = rounded && !pairs.is_empty();
-        if count == new.nodes.len() && !one_for_one && !by_place {
-            pairs = Self::by_number(old, &new, to);
+        let as_many = count == new.nodes.len();
+        let numbered = || Self::by_number(old, &new, to);
+        // (made again and hardly another: its nodes are the same ones all the same)
+        let near = |x: &(f64, f64)| far(to(old.at(x.0)), new.at(x.1)) < CHANGED;
+        let by_place = rounded && !pairs.is_empty() && !(as_many && numbered().iter().all(near));
+        if as_many && !one_for_one && !by_place {
+            pairs = numbered();
         } else if still {
             for k in 0..new.nodes.len() {
                 let (p, t) = new.node(k);

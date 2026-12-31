@@ -114,7 +114,7 @@ fn overlapping_parts_become_one_outline() {
         [15_000, 15_000],
         [15_000, 5_000],
     ];
-    let m = merge_overlaps(vec![a.clone(), b]);
+    let m = merge_overlaps(vec![(0, a.clone()), (1, b)]);
     assert_eq!(m.len(), 1);
     // a hole (opposite direction) inside stays a hole
     let hole: crate::clip::Path = a
@@ -122,7 +122,7 @@ fn overlapping_parts_become_one_outline() {
         .rev()
         .map(|p| [p[0] / 2 + 2_000, p[1] / 2 + 2_000])
         .collect();
-    let m = merge_overlaps(vec![a, hole]);
+    let m = merge_overlaps(vec![(0, a), (0, hole)]);
     assert_eq!(m.len(), 2);
 }
 

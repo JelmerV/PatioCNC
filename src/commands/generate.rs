@@ -1,5 +1,4 @@
-//! Generator and import commands (Ext 2b-3): placed text, imported drawings, boxes, finger joints (their refit for a new
-//! stock thickness is the `generators::fingers` generator), surfacing, the 3D model and start points. Each makes one step; the ones that add shapes select them.
+//! Generator and import commands (Ext 2b-3): placed text, imported drawings, boxes, surfacing, the 3D model and start points. Each makes one step; the ones that add shapes select them.
 
 use crate::ids::ObjectId;
 use crate::selection::Selection;
@@ -11,10 +10,12 @@ use crate::i18n::tr;
 use crate::ids::LayerId;
 use crate::model::{LoopData, Place, ProjectData, TextSpec};
 use crate::parts::lift;
+use crate::text::letters;
 use crate::{parts, shapes};
+use std::collections::HashSet;
 
 /// Place text: the letters `loops` (with `spec` and `name`) become a new placed text on `layer`, or with `edit` the text group
-/// `edit` again (letters that keep their number keep their ids, so tabs and order stay). The letters become the selection.
+/// `edit` again (a letter that stays is the shape it was, with its tabs: `text::letters`). The letters become the selection.
 pub fn place_text(
     doc: &mut Document,
     mut loops: Vec<LoopData>,
@@ -27,68 +28,43 @@ pub fn place_text(
     if edit.is_none() && lift::needs(doc.data(), &along) {
         return text_in_group(doc, loops, spec, name, layer, &along);
     }
-    let edit_gid = edit;
-    let o = run_selecting(
-        doc,
-        Some(tr("Place text")),
-        |d| -> Selection {
-            if let Some(gid) = edit_gid {
-                let old: Vec<usize> = d
-                    .loops
-                    .iter()
-                    .enumerate()
-                    .filter(|(_, l)| l.grp == Some(gid))
-                    .map(|(i, _)| i)
-                    .collect();
-                let first_ops = old
-                    .first()
-                    .map(|&i| d.loops[i].ops.clone())
-                    .unwrap_or_default();
-                let same = old.len() == loops.len();
-                for (k, l) in loops.iter_mut().enumerate() {
-                    l.grp = Some(gid);
-                    l.ops = if same {
-                        d.loops[old[k]].ops.clone()
-                    } else {
-                        first_ops.clone()
-                    };
-                }
-                let sel = if same {
-                    // the same number of letters: they take each other's place, keeping their ids, so tabs and order stay as they are
-                    for (k, mut l) in loops.into_iter().enumerate() {
-                        l.id = d.loops[old[k]].id;
-                        d.loops[old[k]] = l;
-                    }
-                    crate::ids::normalize(d);
-                    old.iter()
-                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                        .collect()
-                } else {
-                    let gone: Vec<ObjectId> = old
-                        .iter()
-                        .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                        .collect();
-                    shapes::tabs_drop(&mut d.ops, &gone);
-                    for &i in old.iter().rev() {
-                        d.loops.remove(i);
-                    }
-                    let start = d.loops.len();
-                    shapes::with_fresh_ids(d, |d| d.loops.extend(loops));
-                    (start..d.loops.len())
-                        .filter_map(|i| d.loops.get(i).map(|l| l.id))
-                        .collect()
-                };
-                if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
-                    g.text = Some(spec);
-                    g.name = name;
-                }
-                sel
-            } else {
-                new_text(d, loops, spec, name, layer)
-            }
-        },
-        |sel: &Selection| Some(sel.clone()),
-    )?;
+    // a text that is edited: the letters that stay are the shapes they were
+    let d = doc.data();
+    let own = |gid: i64| d.loops.iter().filter(move |l| l.grp == Some(gid));
+    let old: Vec<&LoopData> = edit.map_or(vec![], |gid| own(gid).collect());
+    let words = |gid: i64| {
+        Some(
+            d.groups
+                .iter()
+                .find(|g| g.id == gid)?
+                .text
+                .as_ref()?
+                .content
+                .as_str(),
+        )
+    };
+    let words = edit.and_then(words).unwrap_or(&spec.content);
+    if edit.is_some() {
+        loops = letters::again(&old, (words, &spec.content), loops);
+        loops.iter_mut().for_each(|l| l.grp = edit);
+    }
+    let stays: HashSet<ObjectId> = loops.iter().map(|l| l.id).collect();
+    let gone = old.iter().map(|l| l.id).filter(|id| !stays.contains(id));
+    let gone: Vec<_> = gone.map(|id| (id, ObjectId::NONE)).collect();
+    let set = |d: &mut ProjectData| -> Selection {
+        let Some(gid) = edit else {
+            return new_text(d, loops, spec, name, layer);
+        };
+        let ids = letters::put(d, gid, loops);
+        if let Some(g) = d.groups.iter_mut().find(|g| g.id == gid) {
+            g.text = Some(spec);
+            g.name = name;
+        }
+        ids.into_iter().collect()
+    };
+    let o = doc.taking_copies(gone.into_iter(), |doc| {
+        run_selecting(doc, Some(tr("Place text")), set, |sel| Some(sel.clone()))
+    })?;
     Ok(Outcome {
         value: (),
         changed: o.changed,
@@ -203,39 +179,6 @@ pub(super) fn add_drawing(
         d.loops.push(l);
     }
     d.loops[start..].iter().map(|l| l.id).collect()
-}
-
-/// Finger joints: each shape at position `i` in `made` is replaced by its finger-jointed shapes; they become the selection.
-pub fn finger_joints(
-    doc: &mut Document,
-    made: Vec<(usize, Vec<LoopData>)>,
-) -> Result<Outcome<()>, EditError> {
-    let o = run_selecting(
-        doc,
-        Some(tr("Finger joints")),
-        |d| -> Selection {
-            let removed = super::removable(made.iter().map(|(i, _)| *i), d.loops.len());
-            let new: Vec<_> = made.into_iter().flat_map(|(_, ls)| ls).collect();
-            let gone: Vec<ObjectId> = removed
-                .iter()
-                .filter_map(|&i| d.loops.get(i).map(|l| l.id))
-                .collect();
-            for &i in removed.iter().rev() {
-                d.loops.remove(i);
-            }
-            shapes::tabs_drop(&mut d.ops, &gone);
-            let start = d.loops.len();
-            d.loops.extend(new);
-            crate::ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id).collect()
-        },
-        |sel: &Selection| Some(sel.clone()),
-    )?;
-    Ok(Outcome {
-        value: (),
-        changed: o.changed,
-        revision: o.revision,
-    })
 }
 
 /// What [`add_box`] did about the outside cut it was asked for.

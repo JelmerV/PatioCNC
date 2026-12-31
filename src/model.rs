@@ -1447,6 +1447,8 @@ pub struct LoopData {
     pub start: Option<Place>,
     /// The live grid array (`ProjectData::arrays`, by id) this shape is an original of: its copies are cut and drawn with it.
     pub arr: Option<i64>,
+    /// Which outline of its text this one is.
+    pub letter: Option<crate::text::Letter>,
     /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm. For a native shape, derived from its contour ([`native`]).
     pub pts: Points,
     /// Native geometry (CV2a): authoritative while current. Read it through [`LoopData::native`] and change it only with

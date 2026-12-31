@@ -485,6 +485,40 @@ fn a_tab_on_a_fillet_stays_when_the_next_side_of_the_source_becomes_an_arc() {
     }
 }
 
+/// A node more on a curved side changes nothing on the fillet, also when what is left of that side is drawn with as many points as
+/// all of it was.
+#[test]
+fn a_tab_on_a_fillet_stays_when_a_side_of_the_source_is_split() {
+    use super::curve_nodes::{put_tabs, tab_places};
+    for t in 1..20 {
+        let mut d = doc();
+        let c = crate::curve::Contour::new([20.0, 20.0]).line([80.0, 20.0]);
+        let c = c.cubic([88.0, 30.0], [80.0, 58.0], [20.0, 60.0]);
+        let c = c.line([20.0, 20.0]).close().expect("closes");
+        let source = curves::add_contour(&mut d, c.clone()).expect("adds").value;
+        let l = d.data().loops.iter().find(|l| l.id == source);
+        let picked = l.expect("there").numbers_of_nodes(&BTreeSet::from([0]));
+        let feature = Feature::Fillet {
+            source,
+            radius_mm: 3.0,
+            corners: Some(picked),
+        };
+        let made = linked::put(&mut d, None, feature, None).expect("a step");
+        let made = *made.value.expect("a fillet").first().expect("one");
+        let one = Selection::from([made]);
+        edit_shapes(&mut d, None, &one, false, |l| l.ops = vec![op1()]).expect("cut");
+        let tabs = [0.1, 0.4, 0.7, 0.9].map(|t| c.eval(1, t).expect("a point"));
+        put_tabs(&mut d, 0, made, &tabs);
+        let was = tab_places(&d, 0, made);
+        let new = c.split(1, f64::from(t) / 20.0).expect("splits").0;
+        curves::set_contour(&mut d, source, new, false).expect("sets");
+        let now = tab_places(&d, 0, made);
+        let off = |(p, q): (&Pt, &Pt)| (p[0] - q[0]).hypot(p[1] - q[1]);
+        let same = now.len() == 4 && now.iter().zip(&was).all(|x| off(x) < 0.05);
+        assert!(same, "{t}: {was:?} {now:?}");
+    }
+}
+
 /// Two sides of the source became one: a tab on the fillet there has its share of the length of both, and the others stay.
 #[test]
 fn a_tab_on_a_fillet_keeps_its_share_when_the_source_loses_a_corner() {

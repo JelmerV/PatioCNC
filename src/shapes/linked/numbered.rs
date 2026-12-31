@@ -47,7 +47,7 @@ pub(super) fn before(d: &ProjectData) -> HashMap<(ObjectId, i64), Before> {
 }
 
 /// What a point of a fillet's outline is: the node or point of the source it comes from, and which of those drawn for a corner.
-type Name = ((u32, usize, usize), usize, usize);
+type Name = (([u32; 2], usize, usize), usize, usize);
 
 /// The outline that the fillet `f` makes of `source`, and what each of its points is.
 fn named(source: &LoopData, f: &Feature) -> Option<(Path, Vec<Name>)> {
@@ -61,17 +61,19 @@ fn named(source: &LoopData, f: &Feature) -> Option<(Path, Vec<Name>)> {
     let r = Rounded::of(source, *radius_mm, only.as_ref())?;
     let names = names_of_points(source);
     // a node is the same one with another line after it
-    let at = |(node, on, of): (u32, usize, usize)| (node, on, if on == 0 { 0 } else { of });
+    let at = |(edge, on, of): ([u32; 2], usize, usize)| match on {
+        0 => ([edge[0], 0], 0, 0),
+        _ => (edge, on, of),
+    };
     let from = (r.from.iter()).map(|o| Some((at(*names.get(o.point)?), o.k, o.n)));
     Some((r.shape.path(), from.collect::<Option<_>>()?))
 }
 
-/// The same point of an outline that runs the other way. `next` is the node after each node.
-fn turned((at, k, n): Name, next: &HashMap<u32, u32>) -> Name {
-    let (node, on, of) = at;
-    let at = match next.get(&node) {
-        Some(&end) if on > 0 => (end, of - on, of),
-        _ => at,
+/// The same point of an outline that runs the other way.
+fn turned((at, k, n): Name) -> Name {
+    let at = match at {
+        (_, 0, _) => at,
+        ([from, to], on, of) => ([to, from], of - on, of),
     };
     (at, n.saturating_sub(k + 1), n)
 }
@@ -144,13 +146,6 @@ pub(super) fn again(
         let (shift, back) = listing(&path, a)?;
         let (_, new) = named(source, g).filter(|(p, _)| p.len() == b.len())?;
         let other = source.numbers().turned_from(old.numbers());
-        let mut next: HashMap<u32, u32> = HashMap::new();
-        if other {
-            let mut nodes: Vec<u32> = names_of_points(source).iter().map(|n| n.0).collect();
-            nodes.dedup();
-            let after = nodes.iter().cycle().skip(1);
-            next.extend(nodes.iter().copied().zip(after.copied()));
-        }
         // a corner with more or fewer points still has the two its sides end at
         let end = |(at, k, n): Name| match (k, n) {
             (_, 0 | 1) => None,
@@ -162,7 +157,7 @@ pub(super) fn again(
             .collect();
         let at: HashMap<Name, usize> = names.into_iter().zip(0..).collect();
         let from = |(to, name): (usize, Name)| {
-            let name = if other { turned(name, &next) } else { name };
+            let name = if other { turned(name) } else { name };
             let i = (at.get(&name)).or_else(|| ends.get(&end(name)?))?;
             let i = if back { shift + n - i } else { shift + i } % n;
             Some((i, to))

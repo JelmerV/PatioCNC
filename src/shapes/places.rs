@@ -335,20 +335,21 @@ pub fn points_of(l: &LoopData, of: impl IntoIterator<Item = u32>) -> Vec<usize> 
     of.into_iter().filter_map(point).collect()
 }
 
-/// What each point of `l` is: the number of the node it is at or comes after, how many points after it, and how many there are up to
-/// the next node.
-pub(crate) fn names_of_points(l: &LoopData) -> Vec<(u32, usize, usize)> {
+/// What each point of `l` is: the numbers of the node it is at or comes after and of the next one (none at the end of a path), how many
+/// points after the first, and how many there are up to the next.
+pub(crate) fn names_of_points(l: &LoopData) -> Vec<([u32; 2], usize, usize)> {
     let Some(e) = Edges::of(l) else {
         return vec![];
     };
     let points = l.pts.count();
+    let edge = |k: usize| [e.numbers.at(k), e.next(k).map_or(0, |n| e.numbers.at(n))];
     let Some(first) = &e.first else {
-        return (0..points).map(|k| (e.numbers.at(k), 0, 1)).collect();
+        return (0..points).map(|k| (edge(k), 0, 1)).collect();
     };
     let mut out = Vec::with_capacity(points);
     for (k, &from) in first.iter().enumerate() {
         let to = first.get(k + 1).copied().unwrap_or(points);
-        out.extend((from..to).map(|i| (e.numbers.at(k), i - from, to - from)));
+        out.extend((from..to).map(|i| (edge(k), i - from, to - from)));
     }
     out
 }

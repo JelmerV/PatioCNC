@@ -151,10 +151,10 @@ impl Intent {
             let (note, taken) = super::project::stock_following(d, s.clone());
             return (note.map(Note::Fingers), taken);
         }
-        (self.edit(d), vec![])
+        (self.carry_out(d), vec![])
     }
 
-    fn edit(&self, d: &mut ProjectData) -> Option<Note> {
+    fn carry_out(&self, d: &mut ProjectData) -> Option<Note> {
         match self {
             Intent::Stock(_) => {}
             Intent::Clamps(v) => d.clamps = v.clone(),

@@ -87,6 +87,7 @@ pub fn offset(
         revision: doc.edit_ver(),
         points: None,
         lifts: None,
+        groups: None,
     };
     let lifted = parts::lift::needs(doc.data(), sel).then(|| parts::lift::lift(doc.data(), sel));
     let (edits, skips, kept_native) = match &lifted {

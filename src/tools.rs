@@ -123,6 +123,8 @@ pub struct ToolContext<'a> {
     pub points: Option<Points<'a>>,
     /// The document's last lift of the shapes of groups, if there is a document.
     pub lifts: Option<&'a lift::Memo>,
+    /// The groups the shapes of `data` were taken out of, inside [`ToolContext::within`].
+    pub groups: Option<&'a Lifted>,
 }
 
 impl<'a> ToolContext<'a> {
@@ -133,6 +135,7 @@ impl<'a> ToolContext<'a> {
             revision: doc.edit_ver(),
             points: None,
             lifts: Some(doc.lifts()),
+            groups: None,
         }
     }
 
@@ -170,6 +173,7 @@ impl<'a> ToolContext<'a> {
         ToolContext {
             data: &l.data,
             selection: &l.selection,
+            groups: Some(l),
             ..*self
         }
     }

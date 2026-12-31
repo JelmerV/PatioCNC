@@ -456,6 +456,7 @@ fn no_shape_tool_leaves_part_of_a_mixed_selection_behind() {
             revision: 0,
             points: None,
             lifts: None,
+            groups: None,
         };
         for t in REGISTRY {
             let id = t.descriptor().id.0;

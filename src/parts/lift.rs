@@ -221,6 +221,11 @@ impl Lifted {
         near.last().map(|(_, part)| *part)
     }
 
+    /// Whether shape `id` is not cut because of a group around it.
+    pub fn not_cut(&self, id: ObjectId) -> bool {
+        self.skipped(self.homes.get(&id).copied())
+    }
+
     /// Whether what is in `scope` is not cut because of a group around it.
     fn skipped(&self, scope: Option<ObjectId>) -> bool {
         (scope.and_then(|p| self.places.get(&p))).is_some_and(|p| p.at.skip)
@@ -301,9 +306,8 @@ impl Lifted {
                 made.get(&l.id).filter(|s| !s.is_empty()).unwrap_or(&all)
             };
             let to = self.common(sources);
-            let not_cut = |s: &ObjectId| self.skipped(self.homes.get(s).copied());
             if !self.skipped(to)
-                && sources.iter().any(not_cut)
+                && sources.iter().any(|s| self.not_cut(*s))
                 && after.ops.iter().any(|o| after.op_cuts(o, l))
             {
                 return Err(NOT_CUT);

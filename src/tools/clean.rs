@@ -221,7 +221,13 @@ pub fn edits(ctx: &ToolContext, o: Options, simplify: Option<f64>) -> Planned {
         Some(tol) => cleanup::simplify(&mut base, &simplify_scope(d, &scope), tol.max(1e-4)),
         None => 0,
     };
-    let (res, removed, rep) = cleanup::clean_alike(&base, &d.cut_alike(&base), Some(&scope), o);
+    // a shape in a group that is not cut is not cut alike either
+    let mut alike = d.cut_alike(&base);
+    for (n, l) in alike.iter_mut().zip(&base) {
+        let not_cut = ctx.groups.is_some_and(|g| g.not_cut(l.id));
+        *n = 2 * *n + usize::from(not_cut);
+    }
+    let (res, removed, rep) = cleanup::clean_alike(&base, &alike, Some(&scope), o);
     let gone: BTreeSet<usize> = removed.iter().copied().collect();
     // the shapes that stay keep their order, so the k-th survivor is the k-th old shape not removed
     let survivors = (0..d.loops.len()).filter(|i| !gone.contains(i));

@@ -235,6 +235,41 @@ fn nothing_goes_without_a_message_between_places() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A shape in a group that is set not to be cut is no duplicate of one that is cut: with that one gone nothing would be cut there.
+#[test]
+fn a_group_that_is_not_cut_takes_no_shape_that_is() {
+    for skipped in [[true, false], [false, true], [true, true], [false, false]] {
+        for select in [false, true] {
+            let (mut d, a, b) = twice(false);
+            let groups = [a, b].map(|id| put_in(&mut d, id, Place::Grouped));
+            for (g, skip) in groups.iter().zip(skipped) {
+                crate::commands::parts::set_skip(&mut d, g, skip).expect("sets");
+            }
+            let cut = |d: &Document| {
+                let e = crate::expand::for_cutting(d.data());
+                let at = |l: &&LoopData| l.uses_operation(op1());
+                e.data
+                    .loops
+                    .iter()
+                    .filter(at)
+                    .map(|l| l.pts.to_vec())
+                    .collect::<BTreeSet<_>>()
+            };
+            let before = cut(&d);
+            d.set_selection(match select {
+                true => &groups[0] | &groups[1],
+                false => Selection::new(),
+            });
+            run_tool(&mut d, &clean::CLEAN, &clean_all());
+            assert_eq!(cut(&d), before, "{skipped:?} {select}");
+            let parts = d.data().parts.iter().flat_map(|p| &p.loops);
+            let left = parts.filter(|l| l.id == a || l.id == b).count();
+            let alike = skipped[0] == skipped[1];
+            assert_eq!(left, if alike { 1 } else { 2 }, "{skipped:?} {select}");
+        }
+    }
+}
+
 #[test]
 fn a_shape_in_copies_or_an_array_keeps_its_places() {
     // the group of the second shape is repeated: Clean up leaves it, and the loose one, as they are

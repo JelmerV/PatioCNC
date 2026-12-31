@@ -3,7 +3,6 @@
 use crate::clip::Path;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Points, ProjectData};
-use crate::shapes::keep::Succession;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -236,7 +235,7 @@ impl Made {
 }
 
 /// Puts the outlines `made` ([`again`]) of the text group `gid` on the drawing `d`: each that stays where it was, and the new ones after
-/// the last. The tabs and starts of those that stay go along. Returns their ids.
+/// the last. The document takes the tabs and starts of those that stay along. Returns their ids.
 pub(crate) fn put(d: &mut ProjectData, gid: i64, made: Vec<LoopData>) -> Vec<ObjectId> {
     let (stay, new): (Vec<_>, Vec<_>) = made.into_iter().partition(|l| l.id.is_real());
     let mut stay: HashMap<ObjectId, LoopData> = stay.into_iter().map(|l| (l.id, l)).collect();
@@ -251,15 +250,13 @@ pub(crate) fn put(d: &mut ProjectData, gid: i64, made: Vec<LoopData>) -> Vec<Obj
         .map_or(d.loops.len(), |k| k + 1);
     at -= gone.len();
     d.loops.retain(|l| !gone.contains(&l.id));
-    let mut kept = Succession::default();
     for slot in &mut d.loops {
         if let Some(l) = stay.remove(&slot.id) {
-            kept.replace(slot, l);
+            *slot = l;
         }
     }
     let n = new.len();
     crate::shapes::with_fresh_ids(d, |d| drop(d.loops.splice(at..at, new)));
-    kept.carry(d);
     let fresh = at..at + n;
     let ids = (d.loops.iter().enumerate()).filter(|(k, l)| own(l) || fresh.contains(k));
     ids.map(|(_, l)| l.id).collect()

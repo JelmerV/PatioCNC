@@ -12,21 +12,28 @@ fn astray(v: &[P], closed: bool, curve: bool, how: CornerKind, mm: f64, ats: &[f
     if curve {
         l.lift_native().expect("a curve");
     }
+    astray_on(&l, how, mm, ats)
+}
+
+/// The same for the edges of any outline.
+fn astray_on(l: &LoopData, how: CornerKind, mm: f64, ats: &[f64]) -> [usize; 3] {
+    let closed = l.closed();
+    let edges = l.nodes().len() - usize::from(!closed);
     let mut out = [0; 3];
-    let Some((new, done, held)) = round_corners(&l, how, mm) else {
+    let Some((new, done, _)) = round_corners(l, how, mm) else {
         return out;
     };
-    if held > 0 || done < 3 {
+    if done < 3 {
         return out;
     }
     let drawn = points(&new);
     let pieces: Vec<[P; 2]> = (drawn.windows(2).map(|w| [w[0], w[1]]))
         .chain(closed.then(|| [drawn[drawn.len() - 1], drawn[0]]))
         .collect();
-    for side in 0..v.len() - usize::from(!closed) {
+    for side in 0..edges {
         for at in ats {
             let place = Place::new(l.numbers().at(side), *at);
-            let (p, along) = point_at(&l, &place).expect("a point");
+            let (p, along) = point_at(l, &place).expect("a point");
             let alike = |way: P| way[0] * along[0] + way[1] * along[1];
             let still = pieces.iter().any(|&[a, b]| {
                 let way = [(b[0] - a[0]) / far(a, b), (b[1] - a[1]) / far(a, b)];
@@ -36,7 +43,7 @@ fn astray(v: &[P], closed: bool, curve: bool, how: CornerKind, mm: f64, ats: &[f
                 continue;
             }
             out[2] += 1;
-            let went = follow(&l, &new, place);
+            let went = follow(l, &new, place);
             let to = went.place().and_then(|q| point_at(&new, &q));
             if !to.is_some_and(|(q, way)| far(p, q) < 0.02 && alike(way) > 0.0) {
                 out[usize::from(!matches!(went, Now::At(_)))] += 1;
@@ -131,4 +138,42 @@ fn a_tab_on_an_outline_that_runs_over_itself_many_times_moves_with_a_message() {
     let (p, moved) = goes(&old, &new, [50.0, 0.0]).expect("is there");
     assert!(moved, "{p:?}");
     stays(&old, &new, [50.0, 50.0], [50.0, 50.0]);
+}
+
+/// The bridge to the island is an arc or a curve there and back, of which the points can be drawn elsewhere on the way back.
+#[test]
+fn an_island_on_a_curved_bridge_keeps_every_place() {
+    use crate::curve::Contour;
+    for arc in [true, false] {
+        for turned in [false, true] {
+            let (from, to) = ([150.0, 100.0], [150.0, 140.0]);
+            let c = Contour::new([100.0, 100.0]).line(from);
+            let c = match arc {
+                true => c.arc(to, 0.3),
+                false => c.cubic([165.0, 110.0], [140.0, 128.0], to),
+            };
+            let c = c.line([130.0, 140.0]).line([130.0, 170.0]);
+            let c = c.line([170.0, 170.0]).line([170.0, 140.0]).line(to);
+            let c = match arc {
+                true => c.arc(from, -0.3),
+                false => c.cubic([140.0, 128.0], [165.0, 110.0], from),
+            };
+            let c = c.line([200.0, 100.0]).arc([200.0, 200.0], 0.2);
+            let c = c.line([100.0, 200.0]).line([100.0, 100.0]);
+            let mut l = LoopData::default();
+            l.set_native(c.close().expect("closes"), None)
+                .expect("a curve");
+            if turned {
+                l.reverse_native().expect("turns");
+            }
+            for how in KINDS {
+                for mm in [0.5, 1.0, 2.0, 5.0] {
+                    let [silent, said, of] = astray_on(&l, how, mm, &[0.3, 0.4, 0.5, 0.6, 0.7]);
+                    let what = format!("arc {arc}, turned {turned}, {how:?} {mm}");
+                    assert_eq!((silent, said), (0, 0), "{what}, of {of}");
+                    assert!(of > 50, "{what}: only {of}");
+                }
+            }
+        }
+    }
 }

@@ -318,3 +318,30 @@ fn a_shape_in_copies_or_an_array_keeps_its_places() {
     assert!(l.arr.is_some());
     said_nothing_and_kept(&mut d, &l, &tabs);
 }
+
+/// Two open paths are not joined there and back either, which would put the one that is cut in the group.
+#[test]
+fn an_open_path_in_a_group_that_is_not_cut_takes_none_that_is() {
+    for (which, duplicates) in [(0, true), (1, true), (0, false)] {
+        let mut d = doc();
+        let line = Contour::new([200.0, 0.0]).line([250.0, 20.0]);
+        let ids = [cut(&mut d, line.clone()), cut(&mut d, line)];
+        let group = put_in(&mut d, ids[which], Place::Grouped);
+        crate::commands::parts::set_skip(&mut d, &group, true).expect("sets");
+        d.set_selection(&group | &Selection::from([ids[1 - which]]));
+        let before = d.data().clone();
+        let mut v = Values::defaults(clean::CLEAN.descriptor().fields);
+        let tools = d.data().tools.clone();
+        for (key, value) in [(clean::JOIN, true), (clean::DUPLICATES, duplicates)] {
+            let ctx = FieldContext { tools: &tools };
+            v.set(key, FieldValue::Bool(value), &ctx)
+                .expect("a setting");
+        }
+        let plan = clean::CLEAN.plan(&ToolContext::of(&d), &v).expect("a plan");
+        if !plan.edits.is_empty() {
+            let refused = crate::commands::tools::commit(&mut d, &plan);
+            assert!(!duplicates && refused.is_err(), "{which}: {refused:?}");
+        }
+        assert!(*d.data() == before, "{which} {duplicates}");
+    }
+}

@@ -286,13 +286,15 @@ pub fn clean(
             *seen.entry(&l.ops).or_insert(next)
         })
         .collect();
-    clean_alike(loops, &alike, scope, o)
+    clean_alike(loops, &alike, &[], scope, o)
 }
 
 /// [`clean`] in which two shapes only become one when they have the same number in `alike` (`ProjectData::cut_alike`).
+/// `not_cut`: the shapes in a group that is not cut (none when empty), which are no duplicates of the others.
 pub fn clean_alike(
     loops: &[LoopData],
     alike: &[usize],
+    not_cut: &[bool],
     scope: Option<&std::collections::BTreeSet<usize>>,
     o: Options,
 ) -> (Vec<LoopData>, Vec<usize>, Report) {
@@ -339,15 +341,20 @@ pub fn clean_alike(
     }
 
     // the same shape drawn twice: the later copy goes
+    // (two of which one is not cut both stay, and are not joined to each other either)
+    let mut both = std::collections::BTreeSet::new();
     if o.duplicates {
-        let mut seen: HashMap<(Vec<i64>, usize), usize> = HashMap::new();
+        let mut seen: HashMap<(Vec<i64>, usize), [Option<usize>; 2]> = HashMap::new();
         for i in 0..n {
             let Some(l) = out[i].as_ref() else { continue };
             if l.pt.is_some() || l.pts.is_empty() {
                 continue;
             }
-            let k = (key(l), alike[i]);
-            let first = *seen.entry(k).or_insert(i);
+            let there = seen.entry((key(l), alike[i])).or_default();
+            let first = *there[usize::from(not_cut.get(i) == Some(&true))].get_or_insert(i);
+            if let [Some(a), Some(b)] = *there {
+                both.extend([a, b]);
+            }
             if first != i && in_scope(i) {
                 out[i] = None;
                 report.duplicates += 1;
@@ -360,6 +367,7 @@ pub fn clean_alike(
     if o.join {
         let ids: Vec<usize> = (0..n)
             .filter(|&i| in_scope(i) && out[i].as_ref().is_some_and(join::joinable))
+            .filter(|i| !both.contains(i))
             .collect();
         join::join(loops, alike, &mut out, &ids, o, &mut report);
     }

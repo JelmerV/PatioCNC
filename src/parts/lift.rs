@@ -329,7 +329,9 @@ impl Lifted {
         let Some(own) = own.filter(|w| !others.is_empty() && !same_outline(w, l)) else {
             return vec![];
         };
-        if points_mm(l).all(|p| shapes::dist_to_loop(own, p) <= NEAR) {
+        // (it lies on itself still, but one that was cut can be part of it now and not be cut any more)
+        let lost = self.not_cut(l.id) && others.iter().any(|g| !self.not_cut(g.id));
+        if !lost && points_mm(l).all(|p| shapes::dist_to_loop(own, p) <= NEAR) {
             return vec![];
         }
         let mut from = along(l, &others);

@@ -223,7 +223,7 @@ fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize)
         tol,
     };
     let (mut res, removed, rep) =
-        crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), Some(&scope), opts);
+        crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), &[], Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
     if res != d.loops {
         let mut became = Succession::default();

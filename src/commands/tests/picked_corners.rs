@@ -465,6 +465,26 @@ fn a_typed_radius_takes_the_picked_corner_away() {
     }
 }
 
+/// The side before a corner that is not rounded stays as it was when the side after it becomes an arc: so does a tab on it.
+#[test]
+fn a_tab_on_a_fillet_stays_when_the_next_side_of_the_source_becomes_an_arc() {
+    use super::curve_nodes::{put_tabs, tab_places};
+    for corner in [0, 3] {
+        let mut r = Rig::new(Kind::Curve, &RECT, corner);
+        let (source, group) = r.feature().expect("linked");
+        let own = |l: &&LoopData| l.grp == Some(group);
+        let made = (r.d.data().loops.iter().find(own)).expect("a result").id;
+        put_tabs(&mut r.d, 0, made, &[[70.0, 20.0]]);
+        let arc = crate::curve::SegType::Arc;
+        curves::set_seg_kinds(&mut r.d, source, &BTreeSet::from([2]), arc).expect("an arc");
+        let now = tab_places(&r.d, 0, made);
+        assert!(
+            now.len() == 1 && near(now[0], [70.0, 20.0]),
+            "{corner}: {now:?}"
+        );
+    }
+}
+
 /// A tab and the start on a fillet stay on its sides when it is made again: at the same share of a side that got shorter with another
 /// radius, and along with its source; mirroring its outline alone comes to nothing.
 #[test]

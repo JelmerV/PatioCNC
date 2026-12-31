@@ -60,7 +60,9 @@ fn named(source: &LoopData, f: &Feature) -> Option<(Path, Vec<Name>)> {
     let only = super::corner_points(source, corners.as_ref());
     let r = Rounded::of(source, *radius_mm, only.as_ref())?;
     let names = names_of_points(source);
-    let from = (r.from.iter()).map(|o| Some((*names.get(o.point)?, o.k, o.n)));
+    // a node is the same one with another line after it
+    let at = |(node, on, of): (u32, usize, usize)| (node, on, if on == 0 { 0 } else { of });
+    let from = (r.from.iter()).map(|o| Some((at(*names.get(o.point)?), o.k, o.n)));
     Some((r.shape.path(), from.collect::<Option<_>>()?))
 }
 

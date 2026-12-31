@@ -821,10 +821,14 @@ impl Run {
         });
         if of.both.is_empty() && of.new.closed() {
             // round the whole outline, which may begin elsewhere now
-            let first = out.first().map_or(0.0, |x| x.2 - 1e-9);
+            // (two nodes of a rounded corner can be 0.001 mm apart in the other order)
+            let first = out.first().map_or(0.0, |x| x.2 - ON_MM);
             for x in out.iter_mut().filter(|x| x.2 < first) {
                 x.2 += of.new.len;
             }
+            // the first of them again, once round
+            let round = first + of.new.len;
+            out.retain(|x| x.2 < round);
         }
         // in order on the new outline too; the ends are certain
         let end = out

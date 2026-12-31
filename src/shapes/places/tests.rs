@@ -197,3 +197,66 @@ fn a_triangle_with_one_corner_left_keeps_its_places() {
         assert!(far(p, near) < 3.0, "{corner:?}: {p:?}");
     }
 }
+
+/// A plate 2.4 mm wide with cut corners, whose corners are then rounded by more than half of that: nodes that lie 0.001 mm apart do
+/// not come in another order for it, and no tab goes to where the outline begins.
+#[test]
+fn a_narrow_plate_that_is_rounded_keeps_its_tabs_apart() {
+    let plate = [
+        [982.520, 278.916],
+        [981.927, 278.323],
+        [981.927, 269.005],
+        [982.520, 268.412],
+        [983.777, 268.412],
+        [984.370, 269.005],
+        [984.370, 278.323],
+        [983.777, 278.916],
+    ];
+    let old = loop_from(&plate, true, None);
+    let round = [
+        [982.939, 278.916],
+        [982.552, 278.839],
+        [982.224, 278.619],
+        [982.224, 278.620],
+        [982.004, 278.291],
+        [981.927, 277.904],
+        [981.927, 269.424],
+        [982.224, 268.708],
+        [982.939, 268.412],
+        [983.358, 268.412],
+        [984.074, 268.708],
+        [984.370, 269.424],
+        [984.370, 277.904],
+        [984.074, 278.620],
+        [983.358, 278.916],
+    ];
+    // from every node, as where an outline begins must not matter
+    for first in 0..round.len() {
+        let mut round = round;
+        round.rotate_left(first);
+        let new = edited(&old, &round, &[]);
+        stays(&old, &new, [984.370, 276.580], [984.370, 276.580]);
+        stays(&old, &new, [981.927, 272.530], [981.927, 272.530]);
+    }
+}
+
+/// An outline that was made again in another size, all with new nodes: after rounding, the node it begins at lies on its last edge too.
+#[test]
+fn an_outline_made_again_in_another_size_keeps_places_apart() {
+    let was = [
+        [31.0, 45.0],
+        [10.0, 44.0],
+        [5.0, 56.0],
+        [0.0, 20.0],
+        [31.0, 0.0],
+    ];
+    let (x, y) = (39.0 / 31.0, 37.0 / 56.0);
+    let mut to = was.map(|p| [p[0] * x, p[1] * y]);
+    to[0][1] += 0.001;
+    let old = loop_from(&was, true, None);
+    let new = edited(&old, &to, &[]);
+    for p in [[20.5, 44.5], [2.5, 38.0], [15.5, 10.0]] {
+        let (q, _) = goes(&old, &new, p).expect("is there");
+        assert!(far(q, [p[0] * x, p[1] * y]) < 0.01, "{p:?}: {q:?}");
+    }
+}

@@ -274,7 +274,7 @@ pub fn fillet(s: &mut Stage) -> Option<Did> {
 
 pub fn chamfer(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::CHAMFER)?;
-    Some(Did::edit().named("tool corners (chamfer)"))
+    Some(Did::edit().sized().named("tool corners (chamfer)"))
 }
 
 pub fn dogbone(s: &mut Stage) -> Option<Did> {

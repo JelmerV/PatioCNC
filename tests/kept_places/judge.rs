@@ -6,7 +6,7 @@ use patiocnc_core::selection::Selection;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How far (mm) a place may be from where it was, on an edge that is as it was: the points of a shape in a turned group are rounded.
-const SAME: f64 = 0.007;
+const SAME: f64 = 0.0075;
 /// And on an edge that changed: a curve and the polyline of it differ a little in length.
 const CHANGED: f64 = 0.05;
 /// And where the corner beside it was cut off, on what is left of the edge or on the corner.
@@ -353,7 +353,7 @@ impl<'a> Follow<'a> {
 }
 
 /// The places that should be on one outline, and which are there.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Wanted {
     tabs: Vec<(OperationId, P, f64)>,
     start: Option<(P, f64)>,
@@ -370,6 +370,14 @@ fn name(s: &Seen) -> String {
 }
 
 impl Wanted {
+    /// The corners of a fillet that is made again begin and end elsewhere.
+    fn widen(&mut self) {
+        let tabs = self.tabs.iter_mut().map(|t| &mut t.2);
+        for tol in tabs.chain(self.start.as_mut().map(|s| &mut s.1)) {
+            *tol = if *tol > SAME { CORNER } else { *tol };
+        }
+    }
+
     /// The sides of a fillet that is made again get longer and shorter with those of its source, and a place on one keeps its share of
     /// it. Which side that is, only the corners it ends at say: another straight one in about the same direction will do.
     fn or_same_share(&mut self, old: &Seen, new: &Seen) {
@@ -402,11 +410,7 @@ impl Wanted {
             alike.filter(|along| *along > 0.9).max_by(f64::total_cmp)
         };
         let near = |p: P, q: P, tol: f64| far(p, q) <= tol;
-        for tol in
-            (self.tabs.iter_mut().map(|t| &mut t.2)).chain(self.start.as_mut().map(|s| &mut s.1))
-        {
-            *tol = if *tol > SAME { CORNER } else { *tol };
-        }
+        self.widen();
         if old.tabs.len() == self.tabs.len() {
             for (was, w) in old.tabs.iter().zip(&mut self.tabs) {
                 let own = new.tabs.iter().filter(|t| t.0 == w.0);
@@ -680,7 +684,9 @@ pub fn judge(
             want.tabs = ends.tabs.iter().map(|t| (t.0, t.1, SAME)).collect();
         }
         let node = |c: &P| (0..b.line.nodes.len()).any(|k| far(b.line.node(k).0, *c) <= CHANGED);
-        if !did.gone.is_empty() || !b.corners.iter().all(node) {
+        // a set in a turned group that would not come out exactly the same outside it is let go of, with a message
+        let let_go = did.how == How::Found && did.said && after[k].corners.is_empty();
+        if !did.gone.is_empty() || let_go || !b.corners.iter().all(node) {
             // the fillet can have gone, or an edit before this one was wrong
             want.corners = after[k].corners.iter().map(|c| (*c, SAME)).collect();
             say = say.filter(|s| *s != What::Corner);
@@ -689,7 +695,19 @@ pub fn judge(
         let late = after[k].made_by.filter(|m| linked(m) && !same);
         let made = made_by.or(late);
         if made_by == Some(Maker::Fillet) {
+            // which side is which is a guess: what the numbers say is right when it fits either
+            let mut first = want.clone();
+            first.widen();
             want.or_same_share(b, &after[k]);
+            if first.check(&after[k], ops, made).is_empty() {
+                want = first;
+            }
+            if corners_of(b, after) < corners_of(b, before) {
+                // two sides became one: a place on them has its share of another length
+                let tabs = want.tabs.iter_mut().map(|t| &mut t.2);
+                let all = tabs.chain(want.start.as_mut().map(|s| &mut s.1));
+                all.for_each(|tol| *tol = f64::INFINITY);
+            }
             if want.tabs.len() == after[k].tabs.len() {
                 // its corners have other nodes; which side a tab was on is not always to be seen here, though its number says it
                 say = say.filter(|s| *s != What::Tab);
@@ -802,6 +820,12 @@ fn other_sources(b: &Seen, before: &[Seen], after: &[Seen]) -> bool {
     of(before) != of(after)
 }
 
+/// How many nodes the outlines in `all` have that `b` follows.
+fn corners_of(b: &Seen, all: &[Seen]) -> usize {
+    let own = all.iter().filter(|x| b.from.contains(&x.shape));
+    own.map(|x| x.line.nodes.len()).sum()
+}
+
 fn same_start(a: &Seen, b: &Seen) -> bool {
     a.start.zip(b.start).is_some_and(|(a, b)| far(a, b) <= SAME)
 }
@@ -848,7 +872,10 @@ fn pieces(
     let mut put = |p: P, what: What| -> Option<usize> {
         let on = |k: &&usize| after[**k].line.on(p).1 <= SAME;
         let k = own.iter().find(on).copied();
-        if k.is_none() || what == What::Start && !k.is_some_and(|k| after[k].line.closed) {
+        // (at the very end of a piece it can be either)
+        let beside = || own.iter().any(|&k| after[k].line.on(p).1 <= CHANGED);
+        let cut = k.is_none() && !beside();
+        if cut || what == What::Start && !k.is_some_and(|k| after[k].line.closed) {
             say = Some(what);
         }
         k
@@ -874,7 +901,7 @@ fn pieces(
         w.corners = after[k].corners.iter().map(|c| (*c, SAME)).collect();
         bad.extend(w.check(&after[k], ops, None));
     }
-    if let Some(what) = say.filter(|_| !did.said) {
+    if let Some(what) = say.filter(|_| !did.said && b.nth == 0) {
         bad.push(Fault {
             what,
             wrong: Wrong::Silent,

@@ -3,7 +3,7 @@
 use super::numbered::Before;
 use super::{Feature, Memo};
 use crate::ids::ObjectId;
-use crate::model::ProjectData;
+use crate::model::{ProjectData, ShapeGroup};
 use std::collections::HashMap;
 
 /// A linked feature: the definition that holds it, none for the drawing, and its group.
@@ -58,9 +58,11 @@ pub(super) fn left(d: &ProjectData, f: &Feature, was: Option<&Before>) -> Option
         return None;
     };
     let l = d.loops.iter().find(|l| l.id == *source)?;
-    // (an outline that was drawn anew has the same numbers for other nodes)
+    // An outline that was drawn anew has the same numbers for other nodes. (That of a feature is, and has them for the same ones.)
+    let made = |g: &ShapeGroup| Some(g.id) == l.grp && g.linked.is_some();
     let was = was.and_then(|w| w.of.as_ref()).filter(|w| w.1 == *f);
-    let anew = was.is_some_and(|w| !l.numbers().same_outline(w.0.numbers()));
+    let anew =
+        was.is_some_and(|w| !l.numbers().same_outline(w.0.numbers())) && !d.groups.iter().any(made);
     let there = |n: &u32| !anew && !crate::shapes::places::points_of(l, [*n]).is_empty();
     if corners.iter().all(there) {
         return None;

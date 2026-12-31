@@ -251,3 +251,17 @@ fn a_fillet_of_an_opened_file_still_knows_the_nodes_it_was_made_from() {
     }
     assert!(near(&tabs(&d)[..2], &[[13.0, 0.0], [40.0, 27.0]]));
 }
+
+/// Another outline with as many nodes has the same numbers for them, and none of them is one it had: every tab moves along it.
+#[test]
+fn an_outline_drawn_anew_has_no_edge_of_the_old_one() {
+    let mut d = square(&[[10.0, 0.0], [40.0, 30.0]], Some([0.0, 12.0]));
+    let mut l = d.data().loops[0].clone();
+    let far = [[210.0, 5.0], [260.0, 60.0], [190.0, 90.0], [150.0, 20.0]];
+    l.pts = shapes::new_poly(&far, true, None).expect("a shape").pts;
+    crate::commands::drawing::replace_shape(&mut d, l).expect("replaced");
+    assert_eq!(tabs(&d).len(), 2);
+    let note = d.take_follow_note().expect("a note");
+    assert!(note.contains("2 holding tabs of \"Plate\" moved"), "{note}");
+    assert!(note.contains("start moved"), "{note}");
+}

@@ -260,15 +260,6 @@ pub(crate) fn run_selecting<R>(
     Ok(outcome(doc, r, changed))
 }
 
-/// Positions in a shape list as a removal loop needs them: each once, in rising order, none past the end. The commands
-/// that still take positions get them from a plan made a moment earlier; a stale one must not panic or take a neighbour.
-pub(crate) fn removable(positions: impl IntoIterator<Item = usize>, len: usize) -> Vec<usize> {
-    let mut v: Vec<usize> = positions.into_iter().filter(|&i| i < len).collect();
-    v.sort_unstable();
-    v.dedup();
-    v
-}
-
 /// One frame of a gesture built by [`derived`]: joins the open gesture, as [`Document::apply_continuous`].
 pub(crate) fn run_continuous<R>(
     doc: &mut Document,

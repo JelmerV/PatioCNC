@@ -470,24 +470,6 @@ impl LoopData {
         self.renumber(numbers);
     }
 
-    /// Give the nodes the numbers they had in `was`, for a generator that builds the outline again: with as many nodes and the same
-    /// corners in and out it has them in the same order, and else those at the same place have theirs.
-    pub(crate) fn number_again(&mut self, was: &LoopData) {
-        let turns = |l: &LoopData| {
-            let p = l.nodes();
-            let n = p.len();
-            let side = |i: usize| {
-                let [a, b, c] = [p[i], p[(i + 1) % n], p[(i + 2) % n]].map(|q| q.map(i128::from));
-                ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])).signum()
-            };
-            (l.closed(), (0..n).map(side).collect::<Vec<_>>())
-        };
-        match turns(self) == turns(was) {
-            true => self.renumber(was.numbers().clone()),
-            false => self.number_as(was),
-        }
-    }
-
     /// Put `numbers`, one per node, on the nodes.
     pub(crate) fn renumber(&mut self, numbers: Numbers) {
         match self.cv.as_mut() {

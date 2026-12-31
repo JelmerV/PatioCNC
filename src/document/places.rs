@@ -306,13 +306,14 @@ pub(crate) fn refresh(d: &mut ProjectData, memo: &mut Memo) {
 
 /// The places of a shape after an edit made `new` of `old`; `now`, those the edit left it with, are the places it had.
 fn follow(old: &LoopData, new: &LoopData, was: &Places) -> (Places, Told) {
-    places::following(old, new, |now| followed(new, was, now))
+    places::following(old, new, |now| followed([old, new], was, now))
 }
 
-fn followed(new: &LoopData, was: &Places, to: &dyn Fn(Place) -> Now) -> (Places, Told) {
+fn followed([old, new]: [&LoopData; 2], was: &Places, to: &dyn Fn(Place) -> Now) -> (Places, Told) {
+    let opened = old.closed() && !new.closed();
     let mut told = Told::default();
     let start = was.start.and_then(|s| match to(s) {
-        _ if !new.closed() => {
+        _ if opened => {
             told.start = Some(false);
             None
         }
@@ -403,7 +404,7 @@ fn after(
     left.start.take_if(|s| batch.start != Some(*s));
     left.tabs.retain(|op, v| batch.tabs.get(op) == Some(v));
     let (got, said) = places::following(old, new, |to| {
-        let (mut got, mut said) = followed(new, &left, to);
+        let (mut got, mut said) = followed([old, new], &left, to);
         if now.start.is_some() && batch.start.is_none() {
             said.start = Some(false);
         }

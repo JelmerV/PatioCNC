@@ -1,14 +1,14 @@
 //! Ext 4b: Nest on the stock, Finger joint and Box as registered tools (E2). Each plan commits the same project, selection and
 //! undo label as the GUI's own code did before the registry (kept here as the reference, on the core commands it called);
 //! the preview equals the commit, and what the windows said is now the plan's notes.
-use patiocnc_core::commands::generate::{add_box, finger_joints};
+use patiocnc_core::commands::generate::add_box;
 use patiocnc_core::commands::modify::{nest as nest_command, Placement};
 use patiocnc_core::commands::{parts, tools::commit};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::joints::{self, BoxSpec, Edge, Relief};
-use patiocnc_core::model::{FingerSpec, LoopData, Operation, ProjectFile};
+use patiocnc_core::model::{FingerSpec, LoopData, Operation, Points, ProjectFile};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes;
@@ -58,16 +58,6 @@ fn run(d: &mut Document, t: &dyn ShapeTool, v: &Values) -> ToolPlan {
     assert_eq!(d.data(), &after, "the preview is what Apply writes");
     assert_eq!(d.selection(), &after_sel);
     p
-}
-
-/// The project, selection and last undo label of two documents agree.
-fn same(a: &Document, b: &Document) {
-    assert_eq!(a.data(), b.data());
-    assert_eq!(a.selection(), b.selection());
-    assert_eq!(a.history().undo_len(), b.history().undo_len());
-    if a.history().undo_len() > 0 {
-        assert_eq!(a.history().undo_label(0), b.history().undo_label(0));
-    }
 }
 
 // ------------------------------------------------------------------------------------------------------------- Nest
@@ -485,18 +475,18 @@ fn finger_file() -> ProjectFile {
     f
 }
 
-/// Finger joint as the GUI ran it before the registry (`App::finger_selection_with`), on `commands::generate::finger_joints`.
-fn old_fingers(
-    doc: &mut Document,
+/// The outline of each selected rectangle of `doc` with fingers, by its id.
+fn with_fingers(
+    doc: &Document,
     edges: [Edge; 4],
     width: f64,
     clearance: f64,
     dog: Option<f64>,
     undercut: f64,
-) {
-    let d = doc.data().clone();
+) -> Vec<LoopData> {
+    let d = doc.data();
     let depth = d.stock.t;
-    let idx: Vec<usize> = patiocnc_core::ids::positions(&d, doc.selection())
+    let idx: Vec<usize> = patiocnc_core::ids::positions(d, doc.selection())
         .into_iter()
         .filter(|&i| d.loops[i].rc.is_some() && d.loops[i].closed())
         .collect();
@@ -520,16 +510,21 @@ fn old_fingers(
             undercut: (dog.is_some() && undercut > 0.0).then_some(undercut),
         };
         let (mut ls, _) = joints::make_fingers(bx, &spec, l.first_operation()).unwrap();
-        for s in &mut ls {
-            s.ops = l.ops.clone();
-        }
-        made.push((i, ls));
+        assert_eq!(ls.len(), 1);
+        let plate = ls.remove(0);
+        // the shape goes on, whatever its outline is
+        made.push(LoopData {
+            pts: plate.pts,
+            fj: plate.fj,
+            rc: None,
+            ..l.clone()
+        });
     }
-    finger_joints(doc, made).unwrap();
+    made
 }
 
 #[test]
-fn finger_joint_equals_the_command_before_the_registry() {
+fn finger_joint_cuts_the_fingers_into_the_selected_rectangles() {
     let dia = corners::operation_dia(&finger_file().data, &[ObjectId::from_wire(1)].into())
         .expect("the operation's cutter");
     let tabs_slots = [
@@ -579,15 +574,28 @@ fn finger_joint_equals_the_command_before_the_registry() {
             Some((_, FieldValue::Length(w))) => *w,
             _ => 10.0,
         };
-        let mut old = document(base.clone(), &[1, 2]);
-        old_fingers(&mut old, edges, width, 0.05, dog, undercut);
         let mut new = document(base.clone(), &[1, 2]);
+        let made = with_fingers(&new, edges, width, 0.05, dog, undercut);
+        let mut want = new.data().clone();
+        for l in made {
+            let i = want.loops.iter().position(|x| x.id == l.id).unwrap();
+            want.loops[i] = l;
+        }
         let p = run(
             &mut new,
             &fingers::FINGERS,
             &values(&fingers::FINGERS, &set),
         );
-        same(&old, &new);
+        let same = |a: &LoopData, b: &LoopData| {
+            let plain = |l: &LoopData| LoopData {
+                pts: Points::new(l.pts.to_vec()),
+                ..l.clone()
+            };
+            plain(a) == plain(b)
+        };
+        let loops = want.loops.iter().zip(&new.data().loops);
+        assert!(loops.into_iter().all(|(a, b)| same(a, b)));
+        assert_eq!(want.loops.len(), new.data().loops.len());
         assert_eq!(p.note_ids(), [fingers::MADE]);
         assert!(!p.warns());
         assert_eq!(new.history().undo_label(0), "Finger joints");

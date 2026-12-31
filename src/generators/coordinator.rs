@@ -36,9 +36,17 @@ pub struct Regenerated {
     pub ran: Vec<InstanceKey>,
     pub changed: Vec<InstanceKey>,
     pub findings: Vec<Finding>,
+    /// The shapes the sets do not have any more.
+    pub removed: Vec<ObjectId>,
 }
 
 impl Regenerated {
+    /// [`Self::removed`], each with nothing in its place, for `Document::taking_copies`.
+    pub(crate) fn taken(&self) -> Vec<(ObjectId, ObjectId)> {
+        let none = |id: &ObjectId| (*id, ObjectId::NONE);
+        self.removed.iter().map(none).collect()
+    }
+
     /// The findings' messages as the app's one-line note shows them: each once, in the order of the sets.
     pub fn note(&self) -> Option<String> {
         let mut seen: Vec<&str> = Vec::new();
@@ -190,6 +198,12 @@ fn follow_indexed(
         rollback(staged, log);
         return Err(e);
     }
+    done.removed = (log.iter())
+        .filter_map(|u| match u {
+            Undo::Removed(_, _, l, ..) => Some(l.id),
+            _ => None,
+        })
+        .collect();
     Ok(done)
 }
 
@@ -332,8 +346,6 @@ fn apply(
                     .iter()
                     .position(|x| x.id == l.id)
                     .ok_or_else(|| invalid(l.id))?;
-                let mut l = l;
-                l.number_again(&loops[i]);
                 if loops[i] != l {
                     let old = std::mem::replace(&mut loops[i], l);
                     log.push(Undo::Replaced(scope, i, old));

@@ -222,3 +222,32 @@ fn an_edit_that_puts_a_tab_on_an_edge_that_is_not_there_is_a_fault() {
         t.expect("a tab").place = Place::new(9, 0.5);
     });
 }
+
+#[test]
+fn a_fillet_of_an_opened_file_still_knows_the_nodes_it_was_made_from() {
+    let round = |d: &mut Document, mm: f64| {
+        run(d, None, |d| {
+            let made = shapes::round_corners(&d.loops[0], shapes::CornerKind::Fillet, mm);
+            d.loops[0] = made.expect("corners").0;
+        })
+        .expect("a fillet");
+    };
+    let mut d = square(&[[13.0, 0.0], [40.0, 27.0]], Some([0.0, 12.0]));
+    round(&mut d, 5.0);
+    // and one in the middle of a corner
+    run(&mut d, None, |d| {
+        let id = d.loops[0].id;
+        let tab = shapes::tab_anchor(&d.loops, id, [38.536, 38.536]).expect("a tab");
+        d.ops[0].p.tab_pts.get_or_insert_default().push(tab);
+    })
+    .expect("a tab");
+    let text = serde_json::to_string(d.file()).expect("saves");
+    let mut opened = Document::new(serde_json::from_str(&text).expect("opens"), String::new());
+    for radius in [2.0, 9.0] {
+        round(&mut d, radius);
+        round(&mut opened, radius);
+        assert_eq!(opened.data(), d.data());
+        assert_eq!(opened.take_follow_note(), d.take_follow_note());
+    }
+    assert!(near(&tabs(&d)[..2], &[[13.0, 0.0], [40.0, 27.0]]));
+}

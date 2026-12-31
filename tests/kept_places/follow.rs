@@ -52,8 +52,16 @@ impl<'a> Follow<'a> {
         let turned = if ring(old) && ring(new) {
             moved.area() * new.area() < 0.0
         } else {
+            // by the nodes that are still there, or else by the end that is nearest to the first one
+            let on = |k: usize| Some(new.on(to(old.node(k).0))).filter(|x| x.1 <= SAME);
+            let on: Vec<f64> = (0..old.nodes.len()).filter_map(on).map(|x| x.0).collect();
+            let back = |w: &&[f64]| w[1] < w[0];
             let (p, n) = (moved.pts[0], new.pts.len() - 1);
-            !old.closed && !new.closed && far(p, new.pts[n]) + 1e-6 < far(p, new.pts[0])
+            let turned = match on.len() {
+                0 | 1 => far(p, new.pts[n]) + 1e-6 < far(p, new.pts[0]),
+                k => 2 * on.windows(2).filter(back).count() > k - 1,
+            };
+            !old.closed && !new.closed && turned
         };
         let new = if turned { new.reversed() } else { new.clone() };
         let mut pairs = vec![];
@@ -204,8 +212,16 @@ impl<'a> Follow<'a> {
         let still = far((self.to)(p), p) < ROUNDING;
         let other = self.old.nodes.len() != self.new.nodes.len();
         // (where it runs over itself, only between the two)
+        let on = |p: P| self.new.on((self.to)(p)).1 <= SAME;
+        let beside = || {
+            [-0.5, 0.5]
+                .iter()
+                .filter(|d| on(self.old.at(s + **d)))
+                .count()
+        };
         let there = || match self.twice {
-            false => self.new.on((self.to)(p)).1 <= SAME,
+            // (a curve drawn anew can cross the old one right there: then the outline beside it is another)
+            false => on(p) && beside() > 0,
             true => {
                 let all = self.new.passes((self.to)(p), SAME);
                 let mut on = all.iter().map(|t| (t - from.1).rem_euclid(b));
@@ -213,18 +229,22 @@ impl<'a> Follow<'a> {
             }
         };
         if other && (self.sized || still) && there() {
-            return Now::At((self.to)(p), CHANGED, false);
+            // a larger round corner that begins right there leaves the side so slowly that the place can be on either
+            let at_corner = self.sized && !self.twice && beside() < 2;
+            let tol = if at_corner { CUT_OFF } else { CHANGED };
+            return Now::At((self.to)(p), tol, false);
         }
         let place = |f: f64| self.new.at(from.1 + f * dt);
         let was = |f: f64| (self.to)(self.old.at(from.0 + f * ds));
-        let as_it_was = [0.25, 0.5, 0.75]
-            .iter()
-            .all(|f| far(place(*f), was(*f)) < SAME);
         let f = ((s - from.0) / ds).clamp(0.0, 1.0);
-        match as_it_was {
-            true => Now::At((self.to)(p), if other { CHANGED } else { SAME }, false),
-            false => Now::At(place(f), if other { CUT_OFF } else { CHANGED }, false),
+        // how far the edge is from where it was: a place on it can be that much more off
+        let off = [0.25, 0.5, 0.75, f].map(|f| far(place(f), was(f)));
+        let off = off.into_iter().fold(0.0, f64::max);
+        if off < SAME {
+            let tol = if other { CHANGED } else { SAME + off };
+            return Now::At((self.to)(p), tol, false);
         }
+        Now::At(place(f), if other { CUT_OFF } else { CHANGED }, false)
     }
 
     /// Where the node of the old outline at `p` is, while it has one there.

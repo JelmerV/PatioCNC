@@ -74,7 +74,7 @@ fn quarters(p: &[P], at: [usize; 4]) -> [usize; 4] {
 }
 
 /// The points of the closed outline `old` that `new`, made in its place, still has, as pairs of their places in the two lists: those of
-/// every side that has as many as it had, in their order, and where the others begin. Nothing when `new` has no four sides.
+/// every side that has as many as it had and turns the same way at each, in their order, and where the others begin. Nothing when `new` has no four sides.
 /// The second is true when the two run in opposite directions.
 pub(crate) fn kept(old: &[P], new: &[P]) -> (Vec<(usize, usize)>, bool) {
     let turned = twice_area(old) * twice_area(new) < 0.0;
@@ -95,9 +95,9 @@ pub(crate) fn kept(old: &[P], new: &[P]) -> (Vec<(usize, usize)>, bool) {
     let (Some(from), Some(to)) = (corners(&a), corners(&b)) else {
         return (vec![], turned);
     };
+    let (was, now) = (turns(&a), turns(&b));
     // a side can end one point sooner when the fingers got deeper than they are wide
     if n == m {
-        let (was, now) = (turns(&a), turns(&b));
         let quarter = quarters(&a, from);
         let fits = |by: &usize| {
             (0..n).all(|i| was[i] == now[(i + by) % n])
@@ -111,8 +111,13 @@ pub(crate) fn kept(old: &[P], new: &[P]) -> (Vec<(usize, usize)>, bool) {
     }
     let mut out = vec![];
     for k in 0..4 {
-        let (was, now) = (long(&from, k, n), long(&to, k, m));
-        let same = if was == now { was } else { was.min(now).min(1) };
+        let (long, new) = (long(&from, k, n), long(&to, k, m));
+        // a rounded corner can have as many points as the fingers that take its place, but not one that turns the other way
+        let alike = |i: usize| was[(from[k] + i) % n] * now[(to[k] + i) % m] >= 0;
+        let same = match long == new && (1..long).all(alike) {
+            true => long,
+            false => long.min(new).min(1),
+        };
         out.extend((0..same).map(|i| pair(((from[k] + i) % n, (to[k] + i) % m))));
     }
     (out, turned)
@@ -167,6 +172,20 @@ mod tests {
         let (pairs, _) = kept(&plate(90e3, 50e3, 3, 0), &turned);
         assert_eq!(pairs.len(), 4);
         assert_eq!(turned[pairs[0].1], [0.0, 0.0]);
+    }
+
+    /// The rounded corners of a rectangle can have as many points as the fingers that take their place.
+    #[test]
+    fn as_many_points_of_another_form_are_not_the_same_ones() {
+        let round = |(k, c): (usize, P)| {
+            let at = move |i: usize| (k as f64 + i as f64 / 4.0) * std::f64::consts::FRAC_PI_2;
+            (0..5).map(move |i| [c[0] - 5e3 * at(i).cos(), c[1] - 5e3 * at(i).sin()])
+        };
+        let middles = [[5e3, 5e3], [85e3, 5e3], [85e3, 45e3], [5e3, 45e3]];
+        let old: Vec<P> = middles.into_iter().enumerate().flat_map(round).collect();
+        let new = plate(90e3, 50e3, 1, 0);
+        let (pairs, _) = kept(&old, &new);
+        assert_eq!(pairs, [(2, 0), (7, 5), (12, 6), (17, 7)]);
     }
 
     #[test]

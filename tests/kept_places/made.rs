@@ -16,16 +16,18 @@ pub fn round(_: &Seen, new: &Line) -> Vec<Shared> {
     vec![(new.clone(), vec![(0.0, 0.0)]), (back, vec![(0.0, first)])]
 }
 
-/// A plate: with as many points all of them, in order, and otherwise those of each side that has as many and where the others begin.
+/// A plate: with as many points all of them, in order, and otherwise those of each side that has as many and where the others begin. As
+/// many points that turn the other way somewhere are those of another form: a rounded corner has no fingers.
 pub fn plate(old: &Seen, new: &Line) -> Vec<Shared> {
     let old = &old.line;
-    if old.nodes.len() == new.nodes.len() {
-        return vec![];
-    }
     let new = match old.area() * new.area() < 0.0 {
         true => new.reversed(),
         false => new.clone(),
     };
+    let n = old.nodes.len();
+    if n == new.nodes.len() && (0..n).any(|by| alike(old, &new, (0, by), 0..n)) {
+        return vec![];
+    }
     let (dir, sign) = (way(old), old.area().signum());
     let (was, now) = (corners(old, dir, sign), corners(&new, dir, sign));
     // (a corner that is cut out or round can have two points in the middle, and each will do)
@@ -137,16 +139,32 @@ fn corners(l: &Line, [c, s]: P, sign: f64) -> [[usize; 2]; 4] {
     })
 }
 
+/// Whether the outlines never turn opposite ways at the points `at` after the points `from` of each.
+fn alike(old: &Line, new: &Line, from: (usize, usize), mut at: std::ops::Range<usize>) -> bool {
+    let turn = |l: &Line, i: usize| {
+        let n = l.nodes.len();
+        let [a, b, c] = [i + n - 1, i, i + 1].map(|k| l.node(k % n).0);
+        let t = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+        // (of points that are rounded to 0.001 mm)
+        if t.abs() < 1e-6 {
+            0.0
+        } else {
+            t.signum()
+        }
+    };
+    at.all(|i| turn(old, from.0 + i) * turn(new, from.1 + i) >= 0.0)
+}
+
 /// The points of the sides that have as many, and where the others begin, with the corners `a` of the old plate and `b` of the new one.
 fn sides(old: &Line, new: &Line, a: [usize; 4], b: [usize; 4]) -> Vec<(f64, f64)> {
     let (n, m) = (old.nodes.len(), new.nodes.len());
     let mut pairs = vec![];
     for k in 0..4 {
         let long = |v: [usize; 4], n: usize| (v[(k + 1) % 4] + n - v[k]) % n;
-        let same = if long(a, n) == long(b, m) {
-            long(a, n)
-        } else {
-            1
+        let as_many = long(a, n) == long(b, m);
+        let same = match as_many && alike(old, new, (a[k], b[k]), 1..long(a, n)) {
+            true => long(a, n),
+            false => 1,
         };
         let pair = |i| (old.node((a[k] + i) % n).1, new.node((b[k] + i) % m).1);
         pairs.extend((0..same).map(pair));

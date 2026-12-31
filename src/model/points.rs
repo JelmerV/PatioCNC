@@ -118,6 +118,18 @@ impl Points {
         self.xy = xy;
     }
 
+    /// The points `xy` that the maker of the outline made in the place of these ([`Numbers::made_again`]).
+    pub(crate) fn made_again(
+        &self,
+        xy: Vec<i64>,
+        nodes: impl IntoIterator<Item = (usize, usize)>,
+        turned: bool,
+    ) -> Self {
+        let (before, after) = (self.count(), xy.len() / 2);
+        let numbers = (self.numbers).made_again(before, after, nodes, turned);
+        Points { xy, numbers }
+    }
+
     /// Only the points `kept`, in this order.
     pub fn keep(&mut self, kept: &[usize]) {
         let xy = (kept.iter())

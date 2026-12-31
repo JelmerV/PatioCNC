@@ -105,7 +105,7 @@ In a drag every frame counts from the shape as it was when the drag began. A ges
 
 ### 7. Node ids and places
 
-Design for AC2b, asked for by the maintainer on 26 December 2026. The first PR (#397) built the ids, the places and rules 1 to 3; rules 4 to 6 are the second PR. Before it a tab was stored relative to the shape's box, a start as a part of the way round and a picked corner as a point number. Every edit had to work them out again, and the reviews of #366 kept finding one more edit that did it wrong.
+Design for AC2b, asked for by the maintainer on 26 December 2026. The first PR (#397) built the ids, the places and rules 1 to 3; rules 4 to 6 are the second PR. Before it a tab was stored relative to the shape's box, a start as a part of the way round and a picked corner as a point number. Every edit had to work them out again, and reviews kept finding one more that did it wrong.
 
 **Ids**
 
@@ -122,7 +122,7 @@ Design for AC2b, asked for by the maintainer on 26 December 2026. The first PR (
 
 **What is kept** (these rules replace rules 3 and 4 of contract 6)
 
-1. An edge that is gone while its shape lives on: its places move along the old outline to the nearest edge that survived, to the end of it that is reached first; at equal distances, forwards. No edge survived: the same share of the way round. One message says how many tabs moved and on which shape, and whether two became one or the start moved.
+1. An edge that is gone while its shape lives on: its places move along the old outline to the nearest edge that survived, to the end of it that is reached first; at equal distances, forwards. No edge survived: the same share of the way round. One message says how many tabs moved and on which shape, and whether two became one or the start moved; also where an outline lies on itself and two parts would do.
 2. A stretch that was cut away (Trim, Combine, Delete segment) or a shape that is gone: its tabs go, and the start is automatic again, with a message. So does the start of an outline that is opened.
 3. A corner of a linked fillet that no longer exists goes. The fillet goes on with its other corners, and is unlinked when none is left, with a message.
 4. A box plate or finger joint, made or made again: with as many points on each side, the ids stay in the order the tool makes them in (the match of `joints::frame`: a mirrored set can be listed from another corner). Otherwise the same side and the same share of that side, on the outline as it is there now. A fitted joint has no sides: its points keep the numbers of the design, and one that is cut away falls under rule 1.

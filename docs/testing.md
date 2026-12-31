@@ -73,7 +73,8 @@ CI (`.github/workflows/ci.yml`) runs both on every push to `main` and every pull
   redo, save and reopen in between. After each one, every place must be where the rules of the
   [curve plan](plans/all-curves.md#7-node-ids-and-places) put it. An edit command or tool that is not in its lists fails it, and so does a fault that
   is not on the list of known ones, or a known one that is solved. 40 series run with the normal tests; `KEPT_PLACES_SEEDS=600` runs more,
-  `KEPT_PLACES_FROM` begins at another one and `KEPT_PLACES_SHOW=all` (or a name) prints the faults.
+  `KEPT_PLACES_FROM` begins at another one, `KEPT_PLACES_OFTEN=joints` makes every other edit one with that in its name and
+  `KEPT_PLACES_SHOW=all` (or a name) prints the faults.
 - **Step-down** (`tests/step_down.rs`): one profile (outside, inside, on the line, open or closed) or pocket (plain,
   adaptive, trochoidal) per seeded project, with ramps, helices, leads, tabs, corner relief, a finishing pass and arcs at
   random, in mm and inches. Its own small reader of the text holds every feed move to at most one pass depth (`passD`, or

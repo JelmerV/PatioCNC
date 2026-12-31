@@ -195,7 +195,8 @@ fn slots_that_go_with_another_thickness_say_so() {
         t,
         ..doc.data().stock.clone()
     };
-    let ways: [(&str, &dyn Fn(&mut Document)); 4] = [
+    type Way<'a> = &'a dyn Fn(&mut Document);
+    let ways: [(&str, Way); 4] = [
         ("step", &|doc| {
             set_stock(doc, stock(doc, 12.0), false).expect("set");
         }),

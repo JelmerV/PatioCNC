@@ -462,7 +462,13 @@ fn a_set_of_polylines_and_curves_is_one_after_many_small_moves() {
 fn rounded_fingers() -> Set {
     let edge = |y: f64, out: bool| -> Vec<P> {
         // from right to left in pieces of 12 mm, 3 mm further out by turns
-        let at = |k: usize| if (k % 2 == 0) == out { y + 3.0 } else { y };
+        let at = |k: usize| {
+            if k.is_multiple_of(2) == out {
+                y + 3.0
+            } else {
+                y
+            }
+        };
         let x = |k: usize| 60.0 - 12.0 * k as f64;
         (0..5)
             .flat_map(|k| [[x(k), at(k)], [x(k + 1), at(k)]])

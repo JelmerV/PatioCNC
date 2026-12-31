@@ -94,9 +94,18 @@ impl Numbers {
                 (*slot, *taken) = (self.at(from), true);
             }
         }
-        for n in list.iter_mut().filter(|n| **n == 0) {
-            top += 1;
-            *n = top;
+        let new = list.iter().filter(|n| **n == 0).count();
+        if (top as usize).saturating_add(new) <= MAX_NUMBER as usize {
+            for n in list.iter_mut().filter(|n| **n == 0) {
+                top += 1;
+                *n = top;
+            }
+        } else {
+            // only a file can have brought them this high: the lowest that no node had before the edit
+            let had: HashSet<u32> = (0..before).map(|k| self.at(k)).collect();
+            let free = (1..).filter(|n| !had.contains(n));
+            let new = list.iter_mut().filter(|n| **n == 0);
+            new.zip(free).for_each(|(n, free)| *n = free);
         }
         Numbers::of(list, top, self.turned)
     }
@@ -238,6 +247,22 @@ mod tests {
             assert_eq!(n.runs(), runs);
             assert_eq!(Numbers::from_runs(&runs, 5), Some(n));
         }
+    }
+
+    #[test]
+    fn the_highest_number_of_a_file_leaves_room_for_new_nodes() {
+        let runs = [2, 4, MAX_NUMBER, MAX_NUMBER];
+        let file = Numbers::from_runs(&runs, 4).expect("opens");
+        let mut n = file.clone();
+        for before in 4..9 {
+            // one node more after the first, and what is saved opens again
+            let stay = (0..before).map(|k| (k, if k == 0 { 0 } else { k + 1 }));
+            n = n.carried(before, before + 1, stay);
+            let saved = Numbers::from_runs(&n.runs(), before + 1);
+            assert_eq!(saved, Some(n.clone()), "{before} nodes");
+        }
+        assert_eq!(list(&n, 9), [2, 8, 7, 6, 5, 1, 3, 4, MAX_NUMBER]);
+        assert_eq!(list(&file.replaced(4, 2), 2), [1, 5]);
     }
 
     #[test]

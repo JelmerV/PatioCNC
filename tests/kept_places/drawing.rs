@@ -365,7 +365,8 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
         let set = [
             (boxes::WIDTH, FieldValue::Length(120.0)),
             (boxes::DEPTH, FieldValue::Length(80.0)),
-            (boxes::HEIGHT, FieldValue::Length(60.0)),
+            (boxes::HEIGHT, FieldValue::Length(80.0)),
+            (boxes::DIV_W, FieldValue::Count(r.below(3) as i64)),
         ];
         let v = values(&boxes::BOX, &set);
         doc.sel_mut().clear();

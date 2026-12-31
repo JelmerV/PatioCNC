@@ -1,6 +1,7 @@
 //! The edits that change the outline of a shape, each at a random place of a random shape.
 use super::drawing::{self, closed, nodes, sharp, values, Rng};
 use super::judge::Did;
+use super::made;
 use super::seen::{self, far, shape, Seen, P};
 use super::Stage;
 use patiocnc_core::commands::{self, curves, drawing as points, generate, linked, tools, trim};
@@ -13,7 +14,7 @@ use patiocnc_core::settings::FieldValue;
 use patiocnc_core::shapes;
 use patiocnc_core::shapes::linked::Feature;
 use patiocnc_core::tools::{clean, combine, corners, offset, to_curve, ShapeTool, ToolContext};
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 /// The node of shape `id` at `from` went to `to`.
 fn node_moved(id: ObjectId, from: P, to: P) -> Did {
@@ -198,7 +199,8 @@ pub fn primitive_corners(s: &mut Stage) -> Option<Did> {
         _ => PrimitiveValue::Ratio(s.r.of(&[None, Some(0.4)])?),
     };
     curves::set_primitive_value(&mut s.doc, &[id].into(), value, false).ok()?;
-    Some(Did::edit().named("curves::set_primitive_value (corners)"))
+    let did = Did::edit().again([id].into(), made::first_corner);
+    Some(did.named("curves::set_primitive_value (corners)"))
 }
 
 pub fn move_points(s: &mut Stage) -> Option<Did> {
@@ -474,8 +476,56 @@ pub fn text_edited(s: &mut Stage) -> Option<Did> {
     let b = shapes::bbox_many(s.doc.data().loops.iter().filter(|l| l.grp == Some(g.id)))?;
     let content = s.r.of(&["Abi", "Obi", "Ab", "Abit"])?;
     let (loops, spec) = drawing::text(content, [b[0], b[1]], s.r.from(10.0, 16.0));
+    // which letter each outline was: the font makes them again as they were set
+    let was = g.text.as_ref()?;
+    let (olds, _) = drawing::text(&was.content, [0.0; 2], was.size);
+    let line = |l: &LoopData| seen::Line::of(l);
+    let own = |l: &&LoopData| l.grp == Some(g.id);
+    let own: Vec<&LoopData> = s.doc.data().loops.iter().filter(own).collect();
+    let own: Vec<(ObjectId, seen::Line)> = own.into_iter().map(|l| (l.id, line(l))).collect();
+    let (mut first, mut stay) = (HashMap::new(), vec![]);
+    for (old, (k, turn)) in olds.iter().zip(turns(&was.content)) {
+        let same = |(id, l): &(ObjectId, seen::Line)| Some((*id, made::first_of(&line(old), l)?));
+        // (one that was split has two of the same letter)
+        if let [(id, at)] = &own.iter().filter_map(same).collect::<Vec<_>>()[..] {
+            first.insert(*id, at.clone());
+            let to = stays(&was.content, content, k).map(|k| (k, turn));
+            stay.push((*id, to.and_then(|to| turns(content).position(|t| t == to))));
+        }
+    }
+    let new: Vec<Vec<i64>> = loops.iter().map(|l| l.pts.to_vec()).collect();
     generate::place_text(&mut s.doc, loops, spec, "Text".into(), Some(g.id), None).ok()?;
-    Some(Did::edit())
+    for (id, to) in stay {
+        let now = s.doc.data().loops.iter().find(|l| l.id == id);
+        let now = now.map(|l| l.pts.to_vec());
+        assert_eq!(
+            now,
+            to.map(|k| new[k].clone()),
+            "{} to {content}",
+            was.content
+        );
+    }
+    let ids = own.iter().map(|x| x.0).collect();
+    Some(Did::edit().again(ids, made::letters(first)).fewer())
+}
+
+/// Which letter each outline of `content` in the font of the drawing is, and which one of that letter.
+fn turns(content: &str) -> impl Iterator<Item = (usize, usize)> + '_ {
+    let each = |c| if c == 't' { 1 } else { 2 };
+    (content.chars().enumerate()).flat_map(move |(k, c)| (0..each(c)).map(move |turn| (k, turn)))
+}
+
+/// Where the letter `k` of `old` is in `new`: letters are the same from the front, and then from the back.
+fn stays(old: &str, new: &str, k: usize) -> Option<usize> {
+    let from = (0..=k).all(|i| old.chars().nth(i) == new.chars().nth(i));
+    let end = |s: &str, i: usize| s.chars().rev().nth(i);
+    let behind = old.len() - k;
+    let to = (0..behind).all(|i| end(old, i) == end(new, i));
+    match (from, to && new.len() >= behind) {
+        (true, _) => Some(k),
+        (_, true) => Some(new.len() - behind),
+        _ => None,
+    }
 }
 
 pub fn text_added(s: &mut Stage) -> Option<Did> {
@@ -492,9 +542,20 @@ pub fn text_to_outlines(s: &mut Stage) -> Option<Did> {
 
 /// Finger joints on a rectangle.
 pub fn fingers(s: &mut Stage) -> Option<Did> {
-    let id = s.one(|l| shapes::is_rect(l) && shapes::corner_radius(l) == Some(0.0))?;
-    s.tool(&patiocnc_core::tools::fingers::FINGERS, &[], [id].into());
-    Some(Did::edit())
+    use patiocnc_core::tools::fingers;
+    let id = s.one(|l| shapes::is_rect(l) && l.closed())?;
+    let mut set = vec![(fingers::WIDTH, FieldValue::Length(s.r.from(3.0, 9.0)))];
+    for edge in [fingers::BOTTOM, fingers::RIGHT, fingers::TOP, fingers::LEFT] {
+        let how = s.r.of(&[fingers::FLAT, fingers::TABS, fingers::SLOTS])?;
+        set.push((edge, FieldValue::Choice(how)));
+    }
+    if s.r.chance(3) {
+        set.push((fingers::DOGBONE, FieldValue::Bool(true)));
+        set.push((fingers::CUTTER, FieldValue::Choice(corners::FROM_SIZE)));
+        set.push((fingers::DIAMETER, FieldValue::Length(1.0)));
+    }
+    s.tool(&fingers::FINGERS, &set, [id].into());
+    Some(Did::edit().again([id].into(), made::plate))
 }
 
 pub fn box_edited(s: &mut Stage) -> Option<Did> {
@@ -506,15 +567,25 @@ pub fn box_edited(s: &mut Stage) -> Option<Did> {
         .map(|l| l.id)
         .collect();
     let (key, mut v) = commands::regen::selected_box(s.doc.data(), &ids)?;
-    let mm = FieldValue::Length(s.r.from(90.0, 130.0));
-    v.set(
-        boxes::WIDTH,
-        mm,
-        &patiocnc_core::settings::FieldContext::default(),
-    )
-    .ok()?;
+    let on = s.r.chance(2);
+    let set = match s.r.below(6) {
+        0 => vec![(boxes::LID, FieldValue::Bool(on))],
+        1 => vec![(boxes::DIV_W, FieldValue::Count(s.r.below(3) as i64))],
+        2 => vec![(boxes::FINGER, FieldValue::Length(s.r.from(8.0, 20.0)))],
+        3 => vec![
+            (boxes::DOGBONE, FieldValue::Bool(on)),
+            (boxes::CUTTER, FieldValue::Choice(corners::FROM_SIZE)),
+            (boxes::DIAMETER, FieldValue::Length(3.0)),
+        ],
+        _ => vec![(boxes::WIDTH, FieldValue::Length(s.r.from(90.0, 130.0)))],
+    };
+    let ctx = patiocnc_core::settings::FieldContext::default();
+    set.into_iter()
+        .try_for_each(|(k, x)| v.set(k, x, &ctx))
+        .ok()?;
     commands::regen::edit_box(&mut s.doc, key, &v).ok()?;
-    Some(Did::edit())
+    // (a lid or a divider that goes takes its tabs with it, and so does the slot it was in)
+    Some(Did::edit().again(ids, made::plate).fewer())
 }
 
 pub fn shapes_added(s: &mut Stage) -> Option<Did> {

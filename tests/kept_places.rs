@@ -4,6 +4,7 @@
 //!
 //! A new command in `src/commands`, tool or kind of panel intent fails `every_edit_is_listed` until it is in the lists here.
 //! `KEPT_PLACES_SEEDS` sets how many series are run and `KEPT_PLACES_FROM` the first; `KEPT_PLACES_SHOW` prints the first faults.
+//! With a part of a name in `KEPT_PLACES_OFTEN` every other edit is one with that name.
 use judge::{Did, What, Wrong};
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::document::Document;
@@ -15,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 mod drawing;
 mod follow;
 mod judge;
+mod made;
 mod outlines;
 mod overlaps;
 mod seen;
@@ -142,10 +144,6 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
     ("generate::drag_feature_start", Runs(&[whole::start])),
     ("generate::drag_start", Runs(&[whole::start])),
-    (
-        "generate::finger_joints",
-        Other("only tests call it: the tool is in the list of tools"),
-    ),
     (
         "generate::place_text",
         Runs(&[outlines::text_edited, outlines::text_added]),
@@ -339,16 +337,10 @@ const KNOWN: &[(&str, &str)] = &[
     ("Tile made again", "AC3c"),
     ("Plug made again", "AC3c"),
     ("combine", "AC3d"),
-    ("curves::set_primitive_value (corners)", GENERATED),
-    ("fingers", GENERATED),
-    ("generate::place_text", GENERATED),
     ("offset (without the originals)", "AC3c"),
-    ("regen::edit_box", GENERATED),
     ("tool corners (dogbone)", "AC3b"),
     ("trim::trim", "AC3a"),
 ];
-/// What makes its outlines from settings: the second part.
-const GENERATED: &str = "AC2b, second part";
 
 /// An edit on that list that ran this often without a fault does not belong there. Only the series that CI runs count: they are the
 /// same every time, and in others a fault can be left out by chance.
@@ -469,8 +461,15 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         said: false,
         before,
     };
+    let often = std::env::var("KEPT_PLACES_OFTEN").ok();
+    let often: Vec<_> = (edits.iter())
+        .filter(|e| often.as_ref().is_some_and(|o| e.0.contains(o)))
+        .collect();
     for n in 0..steps {
-        let (name, edit) = edits[s.r.below(edits.len())];
+        let (name, edit) = match s.r.of(&often).filter(|_| n % 2 == 1) {
+            Some(e) => *e,
+            None => edits[s.r.below(edits.len())],
+        };
         s.said = false;
         s.settled();
         let did = edit(&mut s);

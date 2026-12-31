@@ -31,6 +31,11 @@ pub enum How {
     Copies,
 }
 
+/// The new outline of a shape, the way round the old one runs, and how far along the old one and along that each place is that both have.
+pub type Shared = (Line, Vec<(f64, f64)>);
+/// What the old outline and the new one have in common: each answer that is right.
+pub type Again = Box<dyn Fn(&Seen, &Line) -> Vec<Shared>>;
+
 /// Where a place of a shape goes.
 pub type To = Box<dyn Fn(&Seen, P) -> P>;
 
@@ -51,6 +56,10 @@ pub struct Did {
     pub remade: bool,
     /// How many places the user set or took away with it.
     pub set: usize,
+    /// It made the outlines of these again from other settings: between what both have a place keeps its share.
+    pub again: Option<(Selection, Again)>,
+    /// Some shapes can be gone after it, which has to be said when they had something.
+    pub fewer: bool,
     /// It gave drawn shapes another size or round corners along their own axes.
     pub sized: bool,
     /// It said something.
@@ -70,6 +79,8 @@ impl Did {
             opened: false,
             remade: false,
             set: 0,
+            again: None,
+            fewer: false,
             sized: false,
             said: false,
             name: None,
@@ -118,6 +129,16 @@ impl Did {
     pub fn remade(self) -> Self {
         Self {
             remade: true,
+            ..self
+        }
+    }
+    pub fn again(self, of: Selection, how: impl Fn(&Seen, &Line) -> Vec<Shared> + 'static) -> Self {
+        let again = Some((of, Box::new(how) as Again));
+        Self { again, ..self }
+    }
+    pub fn fewer(self) -> Self {
+        Self {
+            fewer: true,
             ..self
         }
     }
@@ -182,6 +203,12 @@ fn name(s: &Seen) -> String {
 }
 
 impl Wanted {
+    fn tolerate(&mut self, least: f64) {
+        let tabs = self.tabs.iter_mut().map(|t| &mut t.2);
+        let all = tabs.chain(self.start.as_mut().map(|s| &mut s.1));
+        all.for_each(|tol| *tol = tol.max(least));
+    }
+
     /// The corners of a fillet that is made again begin and end elsewhere.
     fn widen(&mut self) {
         let tabs = self.tabs.iter_mut().map(|t| &mut t.2);
@@ -206,13 +233,14 @@ impl Wanted {
         // how much a side `q` has the same share of is in the direction of the one `p` is on
         let there = |p: P, q: P| -> Option<f64> {
             let (n, m) = (old.line.nodes.len(), new.line.nodes.len());
-            let was = (0..n)
-                .map(|k| side(&old.line, k))
-                .filter(|s| on(*s, p) && far(s[0], s[1]) > 1.0);
+            // (of a corner, which is made anew, only a piece in the same direction is found)
+            let long = |s: &[P; 2]| far(s[0], s[1]) > 1.0;
+            let was = (0..n).map(|k| side(&old.line, k)).filter(|s| on(*s, p));
             let alike = was.flat_map(|a| {
                 let now = (0..m).map(|k| side(&new.line, k));
                 let now = now.filter(|b| {
-                    on(*b, q) && (share(a, p) - share(*b, q)).abs() * far(b[0], b[1]) < CHANGED
+                    let same = (share(a, p) - share(*b, q)).abs() * far(b[0], b[1]) < CHANGED;
+                    on(*b, q) && long(&a) == long(b) && (same || !long(&a))
                 });
                 let along = now.map(|b| (dir(a), dir(b)));
                 along
@@ -354,6 +382,41 @@ fn stretched(a: [P; 3], b: [P; 3], p: P) -> P {
     [b[0][0] + x * u[0] + y * v[0], b[0][1] + x * u[1] + y * v[1]]
 }
 
+/// The same for an outline that was made again, on which the places `pairs` are where they were on `old`.
+fn shared(old: &Seen, (new, pairs): &Shared) -> (Wanted, Option<What>, bool) {
+    let (a, b) = (old.line.len(), new.len());
+    let to = |p: P| {
+        let s = old.line.on(p).0;
+        let k = pairs.iter().rposition(|x| x.0 <= s + 1e-9);
+        let last = pairs.len() - 1;
+        let from = k.map_or((pairs[last].0 - a, pairs[last].1), |k| pairs[k]);
+        let next = k.map_or(0, |k| k + 1);
+        let to = (pairs.get(next).copied()).unwrap_or((pairs[0].0 + a, pairs[0].1));
+        let mut on = (to.1 - from.1).rem_euclid(b);
+        if pairs.len() == 1 {
+            on = b;
+        }
+        new.at(from.1 + (s - from.0) / (to.0 - from.0) * on)
+    };
+    let tabs = old.tabs.iter().map(|(op, p)| (*op, to(*p), CHANGED));
+    let mut want = Wanted {
+        tabs: tabs.collect(),
+        start: old.start.map(|p| (to(p), CHANGED)),
+        corners: vec![],
+    };
+    let mut say = None;
+    for c in &old.corners {
+        let s = old.line.on(*c).0;
+        // (the first node is also at the end)
+        let off = |x: &(f64, f64)| (x.0 - s).abs().min(a - (x.0 - s).abs());
+        match pairs.iter().find(|x| off(x) < 1e-3) {
+            Some(x) => want.corners.push((new.at(x.1), CHANGED)),
+            None => say = Some(What::Corner),
+        }
+    }
+    (want, say, false)
+}
+
 /// What must be on `new`, that `old` became, and whether that has to be said.
 fn wanted(
     old: &Seen,
@@ -478,7 +541,7 @@ pub fn judge(
                     made,
                     text: format!("{} is not there any more", name(b)),
                 };
-                bad.extend(places.map(lost));
+                bad.extend(places.map(lost).filter(|_| !(did.fewer && did.said)));
             }
             continue;
         };
@@ -519,7 +582,12 @@ pub fn judge(
             How::Same => &on,
             _ => &to,
         };
-        let (mut want, mut say, same) = wanted(b, &after[k], to, did.sized);
+        let again = did.again.as_ref().filter(|a| a.0.contains(&b.shape));
+        let answers = again.map(|a| a.1(b, &after[k].line)).unwrap_or_default();
+        let answers = answers.iter().map(|a| shared(b, a));
+        let (mut want, mut say, same) = answers
+            .min_by_key(|a| a.0.check(&after[k], ops, None).len())
+            .unwrap_or_else(|| wanted(b, &after[k], to, did.sized));
         if did.opened && b.start.is_some() && !same_start(b, &after[k]) {
             (want.start, say) = (None, Some(What::Start));
         }
@@ -547,11 +615,9 @@ pub fn judge(
             if first.check(&after[k], ops, made).is_empty() {
                 want = first;
             }
-            if corners_of(b, after) < corners_of(b, before) {
-                // two sides became one: a place on them has its share of another length
-                let tabs = want.tabs.iter_mut().map(|t| &mut t.2);
-                let all = tabs.chain(want.start.as_mut().map(|s| &mut s.1));
-                all.for_each(|tol| *tol = f64::INFINITY);
+            if corners_of(b, after) < corners_of(b, before) || did.again.is_some() {
+                // two sides became one, or its source was made with other sides: a place on them has its share of another length
+                want.tolerate(f64::INFINITY);
             }
             if want.tabs.len() == after[k].tabs.len() {
                 // its corners have other nodes; which side a place was on is not always to be seen here, though its number says it

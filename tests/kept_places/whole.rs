@@ -2,6 +2,7 @@
 //! undo, save and open.
 use super::drawing::{self, assign, mark};
 use super::judge::Did;
+use super::made;
 use super::seen::{self, Seen, P};
 use super::Stage;
 use patiocnc_core::commands::arrays::{self, Step};
@@ -492,6 +493,8 @@ pub fn operations(s: &mut Stage) -> Option<Did> {
     let ids: Vec<ObjectId> = sel.iter().copied().collect();
     let mut stock = s.doc.data().stock.clone();
     stock.w += 1.0;
+    // (the deepest fingers that fit the smallest plates)
+    stock.t = s.r.from(3.0, 10.0);
     let intent = match s.r.below(12) {
         0 => Intent::AddOperation(sel, OpKind::Pocket),
         1 => Intent::AddLayerOperation(layer.id, OpKind::Pocket),
@@ -508,7 +511,25 @@ pub fn operations(s: &mut Stage) -> Option<Did> {
     };
     panel::apply(&mut s.doc, &intent).ok()?;
     s.doc.end_continuous();
-    Some(Did::edit())
+    // another thickness makes the boxes and finger joints again
+    let d = s.doc.data();
+    let boxes = |g: &[ShapeGroup]| -> Vec<i64> {
+        let made = g.iter().filter(|g| g.generated.is_some());
+        made.map(|g| g.id).collect()
+    };
+    let drawing = std::iter::once((&d.loops, &d.groups));
+    let plates = drawing.chain(d.parts.iter().map(|p| (&p.loops, &p.groups)));
+    let plates = plates.flat_map(|(loops, groups)| {
+        let made = boxes(groups);
+        let is = move |l: &&LoopData| l.fj.is_some() || l.grp.is_some_and(|g| made.contains(&g));
+        loops.iter().filter(is).map(|l| l.id)
+    });
+    let did = Did::edit().again(plates.collect(), made::plate);
+    Some(if matches!(intent, Intent::Stock(_)) {
+        did.named("project::set_stock")
+    } else {
+        did
+    })
 }
 
 pub fn more_operations(s: &mut Stage) -> Option<Did> {

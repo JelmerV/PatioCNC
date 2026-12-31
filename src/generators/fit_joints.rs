@@ -36,7 +36,7 @@ use crate::fit_joints::{
 use crate::i18n::{n_, tr, tr_n};
 use crate::model::{
     DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth, FittedShape,
-    Generated, LoopData, ProjectData, ShapeGroup, FIT_VERSION,
+    Generated, LoopData, Points, ProjectData, ShapeGroup, FIT_VERSION,
 };
 use crate::settings::Values;
 
@@ -271,7 +271,7 @@ pub fn design_of(rec: &FitRecord) -> Vec<LoopData> {
             rc: s.rc,
             cr: s.cr,
             el: s.el,
-            pts: s.pts.clone(),
+            pts: Points::new(s.pts.clone()),
             ..LoopData::default()
         })
         .collect()
@@ -293,7 +293,7 @@ pub fn sound(rec: &FitRecord) -> bool {
 fn drawn(l: &LoopData) -> DrawnShape {
     DrawnShape {
         id: l.id,
-        pts: l.pts.clone(),
+        pts: l.pts.to_vec(),
         rc: l.rc,
         cr: l.cr,
         el: l.el,
@@ -306,7 +306,7 @@ fn kept(loops: &[LoopData]) -> Vec<FittedShape> {
         .iter()
         .map(|l| FittedShape {
             id: l.id,
-            pts: l.pts.clone(),
+            pts: l.pts.to_vec(),
         })
         .collect()
 }
@@ -316,7 +316,7 @@ fn last_of(rec: &FitRecord) -> Vec<LoopData> {
     let shape = |s: &FittedShape| LoopData {
         id: s.id,
         c: 1,
-        pts: s.pts.clone(),
+        pts: Points::new(s.pts.clone()),
         ..LoopData::default()
     };
     rec.last.iter().map(shape).collect()

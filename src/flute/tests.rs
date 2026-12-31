@@ -386,7 +386,7 @@ fn the_preview_length_is_the_longest_path_of_the_operation() {
         "no shapes: 100 mm"
     );
     let line = |x1: i64, ops: Vec<OperationId>, c: u8| crate::model::LoopData {
-        pts: vec![0, 0, x1, 0],
+        pts: crate::model::Points::new(vec![0, 0, x1, 0]),
         ops,
         c,
         ..serde_json::from_str("{\"pts\":[]}").unwrap()
@@ -397,7 +397,7 @@ fn the_preview_length_is_the_longest_path_of_the_operation() {
         .push(line(80_000, vec![OperationId::from_wire(2).unwrap()], 0));
     assert!((longest_path(&d, OperationId::from_wire(1).unwrap()) - 30.0).abs() < 1e-9);
     let mut sq = line(10_000, vec![OperationId::from_wire(1).unwrap()], 1);
-    sq.pts = vec![0, 0, 40_000, 0, 40_000, 40_000, 0, 40_000];
+    sq.pts = crate::model::Points::new(vec![0, 0, 40_000, 0, 40_000, 40_000, 0, 40_000]);
     d.loops.push(sq);
     assert!(
         (longest_path(&d, OperationId::from_wire(1).unwrap()) - 160.0).abs() < 1e-9,

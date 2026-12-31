@@ -527,7 +527,7 @@ fn a_tile_fill_is_anchored_to_its_boundary_and_moves_with_it() {
     };
     edit(&mut doc, |d| put(d, None, Feature::Tile { fill }, None)).unwrap();
     let tiles =
-        |d: &ProjectData| -> Vec<Vec<i64>> { members(d, 1).map(|l| l.pts.clone()).collect() };
+        |d: &ProjectData| -> Vec<Vec<i64>> { members(d, 1).map(|l| l.pts.to_vec()).collect() };
     let before = tiles(doc.data());
     // the boundary alone moves by an amount that is no multiple of the lattice: the same tiles, moved as far
     crate::commands::translate_selection(&mut doc, &wire(&[ids[0]]), 3.3, -1.7).unwrap();

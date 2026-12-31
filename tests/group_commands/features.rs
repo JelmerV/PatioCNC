@@ -202,7 +202,7 @@ fn curves_stay_curves() {
         let cut = |d: &ProjectData| {
             let mut v: Vec<(Vec<i64>, bool, _)> = shapes_cut(d)
                 .into_iter()
-                .map(|l| (l.pts.clone(), l.is_native(), l.cv.clone()))
+                .map(|l| (l.pts.to_vec(), l.is_native(), l.cv.clone()))
                 .collect();
             // two that lie on each other can differ in the last digit of a curve
             v.sort_by_cached_key(|c| (c.0.clone(), format!("{:?}", c.2)));
@@ -298,7 +298,7 @@ fn copied_features_follow_their_own_sources() {
     all.remove(&ObjectId::from_wire(1));
     let there = |d: &ProjectData, sel: &Selection| -> Vec<Vec<i64>> {
         let own = d.loops.iter().filter(|l| sel.contains(&l.id));
-        own.map(|l| l.pts.clone()).collect()
+        own.map(|l| l.pts.to_vec()).collect()
     };
     let was = there(doc.data(), &all);
     let copies = done(groups::duplicate_independent(&mut doc, &all, [90.0, 0.0]));

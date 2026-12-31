@@ -29,8 +29,8 @@ pub(super) fn shapes_cut(d: &ProjectData) -> Vec<LoopData> {
         .collect();
     let start = |l: &LoopData| l.start.unwrap_or(-1.0);
     all.sort_by(|a, b| {
-        (&a.pts, &a.ops, &a.name)
-            .cmp(&(&b.pts, &b.ops, &b.name))
+        (&*a.pts, &a.ops, &a.name)
+            .cmp(&(&*b.pts, &b.ops, &b.name))
             .then(start(a).total_cmp(&start(b)))
     });
     all

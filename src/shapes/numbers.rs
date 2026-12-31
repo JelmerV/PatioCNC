@@ -262,7 +262,7 @@ pub fn keep_up(
         _ => None,
     });
     let l = d.loops.iter().find(|l| l.id == *source);
-    let pts = l.map_or_else(Vec::new, |l| l.pts.clone());
+    let pts = l.map_or_else(Vec::new, |l| l.pts.to_vec());
     let own = (corners.clone(), *point_count);
     if let Some(was) = was.filter(|w| (w.source, &w.own) == (*source, &own) && w.pts != pts) {
         match saved.clone().filter(|_| was.saved.as_ref() == Some(&own)) {
@@ -402,7 +402,7 @@ mod tests {
         assert_eq!(made(&one, 2), Some(fillet(2, LOST)));
         // a point twice counts once, as for the fillet itself
         let (once, mut twice) = (outline(&steps), outline(&steps));
-        twice.pts.splice(2..2, [0, 0]);
+        twice.pts.insert(1, [0, 0]);
         for (was, now, a, b) in [(&once, &twice, 6, 7), (&twice, &once, 7, 6)] {
             let mut g = [group(fillet(5, a))];
             made_again(&mut g, was, now);

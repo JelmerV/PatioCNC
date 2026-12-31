@@ -156,7 +156,7 @@ fn an_edit_that_loses_a_curve_says_so_and_undo_brings_it_back() {
     // a point edit, which knows no curves
     edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
         shapes::make_polygon(l);
-        l.pts[0] += 500;
+        l.pts.moving()[0] += 500;
     })
     .expect("edits");
     let note = d.take_follow_note().expect("a note");
@@ -214,7 +214,7 @@ fn a_lossy_drag_is_noted_once_at_its_end_and_a_cancelled_one_not_at_all() {
     for dx in [100, 200, 300] {
         edit_shapes(&mut d, None, &sel, true, |l| {
             shapes::make_polygon(l);
-            l.pts[0] += dx;
+            l.pts.moving()[0] += dx;
         })
         .expect("frame");
     }
@@ -228,7 +228,7 @@ fn a_lossy_drag_is_noted_once_at_its_end_and_a_cancelled_one_not_at_all() {
     for dx in [100, 200] {
         edit_shapes(&mut d, None, &sel, true, |l| {
             shapes::make_polygon(l);
-            l.pts[0] += dx;
+            l.pts.moving()[0] += dx;
         })
         .expect("frame");
     }
@@ -243,7 +243,7 @@ fn converting_keeps_an_earlier_note_and_reversing_without_a_start_leaves_none() 
     let b = curves::add_contour(&mut d, slot()).expect("adds").value;
     edit_shapes(&mut d, None, &[a].into_iter().collect(), false, |l| {
         shapes::make_polygon(l);
-        l.pts[0] += 100;
+        l.pts.moving()[0] += 100;
     })
     .expect("lossy");
     curves::convert_to_polylines(&mut d, &[b].into_iter().collect()).expect("converts");
@@ -280,7 +280,7 @@ fn an_edit_that_moves_points_without_the_curve_drops_it_and_a_passing_loss_says_
     let (mut d, id) = with_curve();
     let sel: Selection = [id].into_iter().collect();
     // a writer that knows no curves and does not drop the contour: the document drops the stale one
-    edit_shapes(&mut d, None, &sel, false, |l| l.pts[0] += 500).expect("edits");
+    edit_shapes(&mut d, None, &sel, false, |l| l.pts.moving()[0] += 500).expect("edits");
     assert!(shape(&d, id).cv.is_none(), "no stale contour kept");
     assert_eq!(crate::model::native::points_cost(d.data()), 0);
     let _ = d.take_follow_note();
@@ -289,7 +289,7 @@ fn an_edit_that_moves_points_without_the_curve_drops_it_and_a_passing_loss_says_
 
     // a drag frame that loses the curve, then frames that bring it back: nothing to say
     let orig = shape(&d, id).clone();
-    edit_shapes(&mut d, None, &sel, true, |l| l.pts[0] += 500).expect("frame");
+    edit_shapes(&mut d, None, &sel, true, |l| l.pts.moving()[0] += 500).expect("frame");
     for _ in 0..2 {
         edit_shapes(&mut d, None, &sel, true, |l| *l = orig.clone()).expect("frame");
     }

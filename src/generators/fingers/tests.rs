@@ -66,7 +66,7 @@ fn project() -> ProjectFile {
     )
     .unwrap();
     for l in &mut c {
-        for p in l.pts.chunks_mut(2) {
+        for p in l.pts.moving().chunks_mut(2) {
             p[0] += p[0] / 10;
         }
     }

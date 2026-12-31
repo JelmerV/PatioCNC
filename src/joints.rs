@@ -6,7 +6,7 @@
 use crate::clip::{self, BoolKind, Path};
 use crate::i18n::{tr, tr_f};
 use crate::ids::OperationId;
-use crate::model::{FingerSpec, LoopData};
+use crate::model::{FingerSpec, LoopData, Points};
 use crate::shapes::S;
 
 /// Which corners get a relief.
@@ -230,7 +230,7 @@ pub fn reliefs_with_undercut(
             grp: None,
             lay: None,
             fj: None,
-            pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
+            pts: Points::new(p.iter().flat_map(|q| [q[0], q[1]]).collect()),
             ..Default::default()
         })
         .collect();

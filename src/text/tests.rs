@@ -188,11 +188,11 @@ fn moved_turned_scaled_and_mirrored_shapes_are_found_again() {
 fn edited_outlines_do_not_fit() {
     let src = plus();
     let mut now = src.clone();
-    now[0].pts.truncate(10); // a point less
+    now[0].pts.keep(&[0, 1, 2, 3, 4]); // a point less
     let refs: Vec<&LoopData> = now.iter().collect();
     assert!(fit_affine(&src, &refs).is_none());
     let mut now = src.clone();
-    now[1].pts[2] += 2000; // one corner pulled out by 2 mm
+    now[1].pts.moving()[2] += 2000; // one corner pulled out by 2 mm
     let refs: Vec<&LoopData> = now.iter().collect();
     assert!(fit_affine(&src, &refs).unwrap().1 > 0.1);
 }

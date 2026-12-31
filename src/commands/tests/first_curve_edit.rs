@@ -342,8 +342,9 @@ fn the_other_edits_of_an_older_shape_move_no_start_and_no_tab() {
         let (mut d, id) = put(&o);
         let far = (0..o.l.pts.len() / 2).max_by_key(|k| o.l.pts[2 * k]);
         let far = far.expect("points");
-        let move_it =
-            |l: &mut LoopData| (l.pts[2 * far], l.start) = (l.pts[2 * far] + 400, Some(0.3));
+        let move_it = |l: &mut LoopData| {
+            (l.pts.moving()[2 * far], l.start) = (l.pts.moving()[2 * far] + 400, Some(0.3))
+        };
         drawing::edit_points(&mut d, id, false, move_it).expect("edits");
         same(places(&d, id), was, "point");
     }

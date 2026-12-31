@@ -872,7 +872,7 @@ fn holder_on_the_return_to_a_right_hand_zero() {
     d.ops[0].p.ramp = false;
     d.loops[0] = crate::model::LoopData {
         ops: vec![d.ops[0].id],
-        pts: vec![50000, 10000, 20000, 10000, 20000, 30000],
+        pts: crate::model::Points::new(vec![50000, 10000, 20000, 10000, 20000, 30000]),
         ..Default::default()
     };
     with_holder(&mut d, 12.0, 10.0);

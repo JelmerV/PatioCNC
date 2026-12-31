@@ -142,7 +142,7 @@ fn a_plate_changed_by_hand_leaves_the_box_and_the_rest_follows() {
         None,
         &crate::selection::Selection::from([plate]),
         false,
-        |l| l.pts[0] += 3000,
+        |l| l.pts.moving()[0] += 3000,
     )
     .unwrap();
     let edited = doc.data().loops.iter().find(|l| l.id == plate).cloned();

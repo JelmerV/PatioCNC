@@ -2,22 +2,23 @@
 //! `test_detect.py` and `test_joints.py` cases where they apply).
 use super::super::{detect as detect_loops, Detection, Mate, MateKind, Settings};
 use super::*;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use std::f64::consts::PI;
 
 /// A closed shape through the points (mm).
 fn poly(pts: &[P]) -> LoopData {
     LoopData {
         c: 1,
-        pts: pts
-            .iter()
-            .flat_map(|p| {
-                [
-                    (p[0] * 1000.0).round() as i64,
-                    (p[1] * 1000.0).round() as i64,
-                ]
-            })
-            .collect(),
+        pts: Points::new(
+            pts.iter()
+                .flat_map(|p| {
+                    [
+                        (p[0] * 1000.0).round() as i64,
+                        (p[1] * 1000.0).round() as i64,
+                    ]
+                })
+                .collect(),
+        ),
         ..LoopData::default()
     }
 }

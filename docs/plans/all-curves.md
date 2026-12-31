@@ -60,7 +60,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 ### 2. File format
 
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
-- There is one project format, now 6 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` once for both keys, and the samples and fixtures were saved again.
+- There is one project format, now 7 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` to 6 for both keys and AC2b to 7 for the node ids and places (contract 7); the samples and fixtures were saved again each time.
 - Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently (compared within 1e-6 mm, because sin and cos differ between computers); `n` of the wrong length is refused; unknown letters are refused.
 
 ### 3. Curve intersection (`src/curve/intersect.rs`, new)

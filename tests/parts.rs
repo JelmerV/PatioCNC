@@ -435,7 +435,11 @@ fn steps_on_parts_are_named_and_deleting_instances_says_what_it_takes() {
     parts::break_into_shapes(&mut b, i);
     assert_eq!(changes::label(&d, &b), "Ungroup");
     let mut p = d.clone();
-    p.parts[0].loops[1].pts.iter_mut().for_each(|v| *v += 1000);
+    p.parts[0].loops[1]
+        .pts
+        .moving()
+        .iter_mut()
+        .for_each(|v| *v += 1000);
     assert_eq!(changes::label(&d, &p), "Edit group Bracket");
     let ids: Vec<ObjectId> = d.instances.iter().map(|i| i.id).collect();
     let one = deps::instance_impact(&d, &patiocnc_core::selection::Selection::from([ids[0]]));

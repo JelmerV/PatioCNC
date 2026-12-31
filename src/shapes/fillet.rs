@@ -18,6 +18,8 @@ fn original(l: &LoopData) -> Option<(LoopData, Option<BTreeSet<usize>>)> {
     let mut source = l.clone();
     source.fillet = None;
     source.pts.clone_from(&saved.source);
+    // what is made of it anew must not take a number that is on the old one
+    source.pts.number_above(&l.pts);
     let (was, _, _) = round_raw(
         &source,
         CornerKind::Fillet,
@@ -41,7 +43,7 @@ fn original(l: &LoopData) -> Option<(LoopData, Option<BTreeSet<usize>>)> {
     {
         return None;
     }
-    for (i, v) in source.pts.iter_mut().enumerate() {
+    for (i, v) in source.pts.moving().iter_mut().enumerate() {
         *v = v.checked_add(delta[i % 2])?;
     }
     Some((source, corners))
@@ -111,6 +113,8 @@ fn round_raw(
     let bends = bends(&p, closed, &sharp, kind, size, tol, most);
     let (mut done, mut limited) = (0, 0);
     let mut out: Vec<[f64; 2]> = Vec::new();
+    // the points that stay, and where they are now: a corner is gone, and all that takes its place is new
+    let mut stay: Vec<(usize, usize)> = Vec::with_capacity(n);
     for i in 0..n {
         if let Some(bend) = bends.get(&i) {
             if !bend.is_empty() {
@@ -120,6 +124,7 @@ fn round_raw(
             continue;
         }
         let Some((phi, ua, ub, da, db)) = corner_at(&p, i, closed).filter(|_| chosen(i)) else {
+            stay.push((i, out.len()));
             out.push(p[i]);
             continue;
         };
@@ -136,6 +141,7 @@ fn round_raw(
         };
         let t = want.min(la).min(lb);
         if t < 1e-4 {
+            stay.push((i, out.len()));
             out.push(p[i]);
             continue;
         }
@@ -187,13 +193,14 @@ fn round_raw(
     res.drop_native();
     res.fillet = (kind == CornerKind::Fillet).then(|| {
         Box::new(Fillet {
-            source: l.pts.clone(),
+            source: res.pts.clone(),
             radius: size,
             corners: only.map(|indices| indices.iter().copied().collect()),
             curve,
         })
     });
-    res.pts = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+    let xy = out.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+    res.pts.edited(xy, stay);
     res.rc = None;
     Some((res, done, limited))
 }
@@ -396,10 +403,10 @@ mod tests {
         let mut expected = make(3.);
         translate(&mut expected, 5., 7.);
         assert_eq!(
-            round_corners(&saved, CornerKind::Fillet, 3.).unwrap().0.pts,
-            expected.pts
+            round_corners(&saved, CornerKind::Fillet, 3.).unwrap().0.pts[..],
+            expected.pts[..]
         );
-        saved.pts[0] += 100;
+        saved.pts.moving()[0] += 100;
         assert_eq!(fillet_radius(&saved), None);
     }
 
@@ -429,6 +436,6 @@ mod tests {
         let saved = &back.data.loops[0];
         assert_eq!(fillet_radius(saved), Some(3.));
         let again = round_corners(saved, CornerKind::Fillet, 5.).unwrap().0;
-        assert_eq!(again.pts, make(5.).pts);
+        assert_eq!(again.pts[..], make(5.).pts[..]);
     }
 }

@@ -8,7 +8,7 @@
 //! them afterwards and Undo brings them back (CVD4 as amended on 19 December 2026).
 use super::{dist, is_open_path, plain, pts, Options, Report, P};
 use crate::curve::Builder;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::shapes::S;
 
 /// Whether Join may take `l`: an open polyline that is not a drawn shape, or an open curve shape.
@@ -200,6 +200,7 @@ fn curve(out: &[Option<LoopData>], l: &LoopData, c: &Chain, close: bool) -> Opti
     let mut r = l.clone();
     let bound = if exact && ce == 0.0 { None } else { Some(ce) };
     r.set_native(k, bound).ok()?;
+    r.number_as(l);
     Some(r)
 }
 
@@ -223,10 +224,11 @@ fn polyline(out: &[Option<LoopData>], l: &LoopData, c: &Chain, close: bool) -> L
         r.c = 1;
     }
     r.drop_native();
-    r.pts = v
-        .iter()
+    let xy = (v.iter())
         .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
         .collect();
+    r.pts = Points::new(xy);
+    r.number_as(l);
     r
 }
 

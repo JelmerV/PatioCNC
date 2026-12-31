@@ -3,7 +3,7 @@ use std::sync::Arc;
 use super::*;
 use crate::document::edit::ListEdit;
 use crate::ids::OperationId;
-use crate::model::{Operation, Relief, TabPt};
+use crate::model::{Operation, Points, Relief, TabPt};
 use crate::shapes;
 
 fn id(n: u64) -> ObjectId {
@@ -443,7 +443,7 @@ fn compound_payload_budget_counts_geometry_order_labels_and_selection() {
         else {
             unreachable!()
         };
-        value.pts = vec![0; 128];
+        value.pts = Points::new(vec![0; 128]);
         batch.push(Change::Shape(ListEdit::Insert { at, value }));
     }
     h.record(

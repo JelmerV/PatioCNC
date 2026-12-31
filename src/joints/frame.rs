@@ -12,7 +12,7 @@
 //!
 //! The fingers for the new thickness are cut in that frame and put back in place: a turned or mirrored set keeps its fingers.
 use super::{make_fingers, Refit};
-use crate::model::{FingerSpec, LoopData};
+use crate::model::{FingerSpec, LoopData, Points};
 use crate::shapes::S;
 
 type P = [f64; 2];
@@ -319,7 +319,7 @@ fn try_frame(
     // each new shape takes the place, the direction and the start of the shape it replaces
     let mut out: Vec<Option<LoopData>> = vec![None; group.len()];
     for ((mut l, a), &(j, o, back)) in cut.into_iter().zip(&tool).zip(&m) {
-        l.pts = put(&f, a, o, back, &points(&l));
+        l.pts = Points::new(put(&f, a, o, back, &points(&l)));
         let g = group[j];
         (l.grp, l.lay, l.ops) = (g.grp, g.lay, g.ops.clone());
         out[j] = Some(l);
@@ -429,10 +429,11 @@ impl Located {
             .map(|(k, l)| {
                 let mut l = l.clone();
                 let upright = points(&l);
-                l.pts = match (self.tool.get(k), self.matches.get(k)) {
+                let pts = match (self.tool.get(k), self.matches.get(k)) {
                     (Some(a), Some(&(_, o, back))) => put(&self.frame, a, o, back, &upright),
                     _ => put(&self.frame, &upright, 0, self.frame.mirror, &upright),
                 };
+                l.pts = Points::new(pts);
                 l
             })
             .collect()

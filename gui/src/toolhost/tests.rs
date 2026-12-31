@@ -101,7 +101,7 @@ fn the_preview_is_what_apply_writes() {
     assert!(a.apply_shape_tool(offset::ID));
     let added: Vec<_> = a.doc.data().loops[before..].to_vec();
     let strip = |v: &[patiocnc_core::model::LoopData]| -> Vec<Vec<i64>> {
-        v.iter().map(|l| l.pts.clone()).collect()
+        v.iter().map(|l| l.pts.to_vec()).collect()
     };
     assert_eq!(strip(&added), strip(&ghost));
     assert_eq!(
@@ -560,7 +560,7 @@ fn fit_joints_says_why_a_changed_set_shows_nothing_and_fits_it_afresh() {
     assert!(a.apply_shape_tool(fj::ID));
     let members = a.doc.selection().clone();
     let key = a.doc.data().groups[0].id;
-    a.edit(None, |d| d.loops[0].pts[0] += 2000);
+    a.edit(None, |d| d.loops[0].pts.moving()[0] += 2000);
     a.doc.set_selection(members);
     a.open_tool_window(ToolWin::Shape(fj::ID));
     frame(&mut a);
@@ -695,7 +695,7 @@ fn reopening_a_fillet_restores_its_radius_and_edits_the_same_corners() {
     let expected = shapes::round_corners(&polygon, shapes::CornerKind::Fillet, 2.)
         .unwrap()
         .0;
-    assert_eq!(a.doc.data().loops.last().unwrap().pts, expected.pts);
+    assert_eq!(*a.doc.data().loops.last().unwrap().pts, *expected.pts);
 }
 
 /// A fillet rounds the corner at the picked node of a curve and makes a polyline of it: the picked nodes are let go, so applying another radius changes the
@@ -726,5 +726,5 @@ fn a_curves_fillet_lets_go_of_its_picked_nodes_and_can_be_changed() {
     let kind = shapes::CornerKind::Fillet;
     let expected = shapes::round_corners_at(&curve, kind, 5., Some(&corner)).unwrap();
     assert_eq!(expected.1, 1);
-    assert_eq!(a.doc.data().loops.last().unwrap().pts, expected.0.pts);
+    assert_eq!(*a.doc.data().loops.last().unwrap().pts, *expected.0.pts);
 }

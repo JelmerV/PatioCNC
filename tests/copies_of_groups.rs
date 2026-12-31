@@ -444,7 +444,7 @@ fn run(seed: u64, seen: &mut Seen) {
         // the same outlines, but for a rounding error
         let outlines = |d: &ProjectData| -> Vec<Vec<i64>> {
             let cut = shapes_cut(d).into_iter().filter(|l| !l.ops.is_empty());
-            cut.map(|l| l.pts).collect()
+            cut.map(|l| l.pts.to_vec()).collect()
         };
         if check_cutting(&after).is_ok() && outlines(&wanted) == outlines(&after) {
             assert!(

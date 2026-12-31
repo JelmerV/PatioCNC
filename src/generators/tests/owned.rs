@@ -119,7 +119,7 @@ impl DynGenerator for Owner {
             if self.reach_into_part {
                 if let Some(l) = ctx.data.parts.first().and_then(|p| p.loops.first()) {
                     let mut l = l.clone();
-                    l.pts.clear();
+                    l.pts = Default::default();
                     plan.members.push(Member::Replace(l));
                 }
             }

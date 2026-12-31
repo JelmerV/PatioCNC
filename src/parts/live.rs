@@ -8,7 +8,7 @@ type Cuts = Vec<(Vec<i64>, Vec<OperationId>, Option<u64>)>;
 
 fn cuts(d: &ProjectData) -> Cuts {
     let mut all: Cuts = (crate::expand::cutting(d).loops.iter())
-        .map(|l| (l.pts.clone(), l.ops.clone(), l.start.map(f64::to_bits)))
+        .map(|l| (l.pts.to_vec(), l.ops.clone(), l.start.map(f64::to_bits)))
         .collect();
     all.sort_unstable();
     all

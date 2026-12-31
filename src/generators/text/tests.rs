@@ -135,7 +135,7 @@ fn a_text_follows_its_shape_edited_point_by_point() {
     let mut doc = Document::new(f, String::new());
     // the rectangle made twice as wide
     edit_shapes(&mut doc, None, &one(src), false, |l| {
-        for p in l.pts.chunks_exact_mut(2) {
+        for p in l.pts.moving().chunks_exact_mut(2) {
             p[0] *= 2;
         }
     })
@@ -227,7 +227,7 @@ fn in_a_part_the_text_follows_its_shape_there() {
         .map(|l| l.id)
         .unwrap();
     for l in part.loops.iter_mut().filter(|l| l.id == src) {
-        for p in l.pts.chunks_exact_mut(2) {
+        for p in l.pts.moving().chunks_exact_mut(2) {
             p[1] *= 2;
         }
     }
@@ -283,7 +283,7 @@ fn letters_moved_or_edited_by_hand_stay_and_the_text_follows_no_longer() {
             for l in d.loops.iter_mut().filter(|l| l.grp == Some(GID)) {
                 match edit {
                     "moved" => shapes::translate(l, 0.0, 3.0),
-                    _ if l.id == first => l.pts[1] += S as i64,
+                    _ if l.id == first => l.pts.moving()[1] += S as i64,
                     _ => {}
                 }
             }
@@ -341,9 +341,12 @@ fn what_a_following_text_has_to_say_reaches_the_document_once_per_step() {
     translate_selection(&mut doc, &one(src), 10.0, 0.0).unwrap();
     let note = doc.take_follow_note().unwrap_or_default();
     assert!(note.contains("No Such Font 5i"), "{note}");
-    edit_shapes(&mut doc, None, &one(src), false, |l| l.pts[0] += 500).unwrap();
+    edit_shapes(&mut doc, None, &one(src), false, |l| {
+        l.pts.moving()[0] += 500
+    })
+    .unwrap();
     assert!(doc.take_follow_note().is_some(), "a point edit");
-    crate::commands::scripted::run(&mut doc, None, |d| d.loops[0].pts[0] += 500).unwrap();
+    crate::commands::scripted::run(&mut doc, None, |d| d.loops[0].pts.moving()[0] += 500).unwrap();
     assert!(
         doc.take_follow_note().is_some(),
         "a command on a working copy"

@@ -122,7 +122,7 @@ fn same_ids(loose: &ProjectData, grouped: &ProjectData) -> HashMap<ObjectId, Obj
     let sorted = |d: &ProjectData| {
         let (flat, ids) = flat(d);
         let mut all: Vec<_> = flat.loops.into_iter().zip(ids).collect();
-        all.sort_by(|(a, _), (b, _)| (&a.pts, &a.ops, &a.name).cmp(&(&b.pts, &b.ops, &b.name)));
+        all.sort_by(|(a, _), (b, _)| (&*a.pts, &a.ops, &a.name).cmp(&(&*b.pts, &b.ops, &b.name)));
         all.into_iter().map(|(_, id)| id)
     };
     sorted(loose).zip(sorted(grouped)).collect()
@@ -254,7 +254,7 @@ fn by_place(mut v: Vec<LoopData>) -> Vec<LoopData> {
 
 /// The shapes, whatever their order.
 fn multiset(mut v: Vec<LoopData>) -> Vec<LoopData> {
-    v.sort_by(|a, b| (&a.pts, &a.name).cmp(&(&b.pts, &b.name)));
+    v.sort_by(|a, b| (&*a.pts, &a.name).cmp(&(&*b.pts, &b.name)));
     v
 }
 

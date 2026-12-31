@@ -243,7 +243,7 @@ impl<'a> ToolContext<'a> {
             if held.contains(&p.id) || p.loops.iter().any(|l| self.selection.contains(&l.id)) {
                 p.children.iter().for_each(|i| place(i, h));
                 for l in &p.loops {
-                    (l.id, &l.pts, l.c).hash(h);
+                    (l.id, &*l.pts, l.c).hash(h);
                 }
             }
         }

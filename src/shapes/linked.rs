@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use crate::clip::Path;
 use crate::i18n::tr;
 use crate::ids::{LayerId, ObjectId, OperationId};
-use crate::model::{LoopData, ProjectData, ShapeGroup};
+use crate::model::{LoopData, Points, ProjectData, ShapeGroup};
 use crate::selection::Selection;
 
 use super::tile_fill::{Pattern, TileFill};
@@ -501,7 +501,7 @@ fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<
                 hide: prev.hide,
                 lock: prev.lock,
                 start: prev.start,
-                pts: path.into_iter().flatten().collect(),
+                pts: Points::new(path.into_iter().flatten().collect()),
                 ..Default::default()
             }
         })
@@ -848,7 +848,7 @@ fn members_hash(d: &ProjectData, group: i64) -> u64 {
             l.el.is_some(),
         )
             .hash(&mut h);
-        (l.rc.is_some(), l.fj.is_some(), &l.pts).hash(&mut h);
+        (l.rc.is_some(), l.fj.is_some(), &*l.pts).hash(&mut h);
     }
     h.finish()
 }

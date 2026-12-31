@@ -155,7 +155,12 @@ pub(crate) fn line_nodes(l: &LoopData) -> Option<Vec<Pt>> {
 pub(crate) fn set_line_nodes(l: &mut LoopData, points: &[Pt]) -> bool {
     let bound = l.native().and_then(|n| n.error_bound());
     let c = lines(points, l.closed()).filter(|c| c.closed == l.closed());
-    c.is_some_and(|c| l.set_native(c, bound).is_ok())
+    let was = l.clone();
+    let done = c.is_some_and(|c| l.set_native(c, bound).is_ok());
+    if done {
+        l.number_as(&was);
+    }
+    done
 }
 
 /// The contour of straight lines through `points`, without those a step of the grid or less from the one before; closed when it is

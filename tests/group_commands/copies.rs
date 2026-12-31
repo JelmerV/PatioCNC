@@ -15,7 +15,7 @@ fn cells(cols: u32, rows: u32) -> GridArray {
 
 /// Every shape as it is cut, and its place.
 fn cut(d: &ProjectData) -> BTreeSet<Vec<i64>> {
-    shapes_cut(d).into_iter().map(|l| l.pts).collect()
+    shapes_cut(d).into_iter().map(|l| l.pts.to_vec()).collect()
 }
 
 #[test]

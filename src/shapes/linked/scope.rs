@@ -530,7 +530,7 @@ fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
         return false;
     };
     for (slot, first) in slots.into_iter().zip(firsts) {
-        d.loops[slot].pts.rotate_left(2 * first);
+        d.loops[slot].pts.start_at(first);
     }
     true
 }

@@ -1,5 +1,5 @@
 //! Text that was set straight, bent round a circle or along the edge of a shape.
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::shapes::S;
 
 /// Wraps a straight-set outline round a circle of radius `r` mm. `origin` is where the baseline touches the circle, at
@@ -210,7 +210,7 @@ pub fn along_shape(
             }
         }
         let mut m = l.clone();
-        m.pts = dense
+        let pts = dense
             .iter()
             .flat_map(|p| {
                 let s = s0 + p[0] - (fx0 + fx1) / 2.0;
@@ -224,6 +224,7 @@ pub fn along_shape(
                 ]
             })
             .collect();
+        m.pts = Points::new(pts);
         out.push(m);
     }
     Ok(out)

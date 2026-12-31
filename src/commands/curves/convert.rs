@@ -95,6 +95,7 @@ fn to_curve(
         let mut curve = new.clone();
         let start = l.start.and_then(|f| crate::shapes::point_at_fraction(l, f));
         if (curve.set_native(r.contour, Some(ce.unwrap_or(0.0) + r.deviation))).is_ok() {
+            curve.number_as(&new);
             if let Some(at) = start {
                 curve.start = crate::shapes::fraction_at(&curve, at).map(|(f, _)| f);
             }

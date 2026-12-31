@@ -87,7 +87,7 @@ fn cached(d: &ProjectData, units: Units, fresh: &Output) -> Vec<String> {
     });
     edit(&|e| {
         if let Some(l) = e.loops.first_mut().filter(|l| l.native().is_none()) {
-            for x in l.pts.chunks_exact_mut(2) {
+            for x in l.pts.moving().chunks_exact_mut(2) {
                 x[0] += 1500;
             }
         }

@@ -163,8 +163,10 @@ fn subtract_starts_from_the_shape_drawn_first_after_regrouping() {
 #[test]
 fn combine_puts_one_shape_in_the_group_around_its_sources() {
     let mut d = squares();
-    let at = d.loops[1].pts.clone();
-    d.loops[1].pts = (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect();
+    let at = d.loops[1].pts.to_vec();
+    d.loops[1].pts = patiocnc_core::model::Points::new(
+        (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect(),
+    );
     for how in [
         combine::UNION,
         combine::SUBTRACT,
@@ -345,7 +347,7 @@ fn a_changed_set_in_a_group_is_fitted_afresh_there() {
     scripted::run(&mut doc, None, |d| {
         let p = d.parts.iter_mut().find(|p| p.id == part_id).unwrap();
         // a corner moved by hand
-        p.loops[0].pts[0] += 3_000;
+        p.loops[0].pts.moving()[0] += 3_000;
     })
     .unwrap();
     let marks = fj::found_at(&ToolContext::of(&doc), None);

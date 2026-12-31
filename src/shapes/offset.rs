@@ -2,7 +2,7 @@
 //! other shape through the kernel, with the outer corners joined round, sharp (mitred) or bevelled.
 use crate::clip::{BoolKind, OffsetJoin, Path};
 use crate::curve::Contour;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 
 use super::{CURVE_EDIT_TOL_MM, OFFSET_ARC_TOLERANCE, S};
 
@@ -59,7 +59,7 @@ pub fn offset_loop_with_join(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> V
             grp: None,
             lay: l.lay,
             fj: None,
-            pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
+            pts: Points::new(p.iter().flat_map(|q| [q[0], q[1]]).collect()),
             ..Default::default()
         })
         .collect()

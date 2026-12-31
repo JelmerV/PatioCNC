@@ -105,6 +105,8 @@ impl Contour {
             }
             let end = self.node_after(run[run.len() - 1]);
             moves.nodes[end].get_or_insert((piece, run.len()));
+            let nodes = run.iter().enumerate().map(|(k, &i)| (i, k));
+            self.carry_numbers(&mut c, nodes.chain([(end, run.len())]));
             self.carry_types(&mut c, inner);
             c.validate()?;
             pieces.push(c);
@@ -135,6 +137,7 @@ impl Contour {
         if !types.is_empty() {
             c.fill_types(&inner_types(self, |n| n));
         }
+        self.carry_numbers(&mut c, (0..last).map(|k| (k, k)));
         c.validate()?;
         if c.signed_area().abs() < MIN_AREA_MM2 {
             return Err(CurveError::NoArea);
@@ -201,6 +204,8 @@ impl Contour {
             chosen.extend(inner_types(&b, |k| k + at_b));
             c.fill_types(&chosen);
         }
+        // the numbers of the second start above those of the first
+        self.carry_numbers(&mut c, (0..=na).map(|k| (k, at_a + k)));
         c.validate()?;
         let moves = |count: usize, at: usize, reversed: bool| {
             let from = |k: usize, last: usize| if reversed { last - k } else { k };

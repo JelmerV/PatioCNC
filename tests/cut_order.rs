@@ -163,7 +163,7 @@ fn a_pocket_the_tool_cannot_cross_is_cut_as_two() {
         [80, 50],
         [10, 50],
     ];
-    l.pts = xy.iter().flatten().map(|v| v * 1000).collect();
+    l.pts = patiocnc_core::model::Points::new(xy.iter().flatten().map(|v| v * 1000).collect());
     l.rc = None;
     d.loops.push(l);
     assert_eq!(visits(&run(&d, "neck"), SIDE).len(), 2);
@@ -304,7 +304,7 @@ fn open_lines_are_cut_to_and_fro() {
     for i in 0..10 {
         let mut l = shapes::new_rect([0.0, 0.0], [1.0, 1.0], 0.0, OperationId::from_wire(1));
         let y = 10_000 + i * 10_000;
-        l.pts = vec![10_000, y, 110_000, y];
+        l.pts = patiocnc_core::model::Points::new(vec![10_000, y, 110_000, y]);
         l.c = 0;
         l.rc = None;
         d.loops.push(l);

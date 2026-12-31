@@ -667,7 +667,7 @@ fn a_radius_typed_for_an_older_rectangle_with_a_large_one_counts() {
         assert_eq!(shapes::bbox(shape(&d, id)), shapes::bbox(&old));
         // points that are not that rectangle are left alone
         let mut other = old;
-        other.pts[10] += 50;
+        other.pts.moving()[10] += 50;
         let id = add(&mut d, other);
         let n = curves::set_primitive_value(&mut d, &[id].into(), Value::Radius(150.0), false);
         assert_eq!(n.expect("nothing").value, 0, "{radius}");

@@ -8,12 +8,14 @@ use std::collections::BTreeMap;
 pub mod generated;
 mod limits;
 pub mod native;
+pub(crate) mod points;
 pub use generated::{
     BoxRecord, DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth,
     FittedShape, Generated, PlateRef, ReliefProfile, ReliefRecord, ReliefSource, SavedSettings,
     SavedValue, FIT_VERSION,
 };
 pub use limits::{Held, Limits, Strain};
+pub use points::Points;
 
 fn d_true() -> bool {
     true
@@ -1394,12 +1396,12 @@ pub struct FingerSpec {
 
 /// Original coordinates and point selection of the last editable fillet on a polygon.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(try_from = "native::FilletWire", into = "native::FilletWire")]
 pub struct Fillet {
-    pub source: Vec<i64>,
+    pub source: Points,
     pub radius: f64,
     pub corners: Option<Vec<usize>>,
     /// Whether `source` holds the derived points of a curve shape, whose fillet is as fine as its other edits.
-    #[serde(default, skip_serializing_if = "is_false")]
     pub curve: bool,
 }
 
@@ -1440,7 +1442,7 @@ pub struct LoopData {
     /// The live grid array (`ProjectData::arrays`, by id) this shape is an original of: its copies are cut and drawn with it.
     pub arr: Option<i64>,
     /// Flat list: X0, Y0, X1, Y1, ... in 1/1000 mm. For a native shape, derived from its contour ([`native`]).
-    pub pts: Vec<i64>,
+    pub pts: Points,
     /// Native geometry (CV2a): authoritative while current. Read it through [`LoopData::native`] and change it only with
     /// [`LoopData::set_native`] or [`LoopData::drop_native`]: the field is public only so that struct literals elsewhere can
     /// end in `..Default::default()`. A value set here directly is checked by nothing; once it is not what the shape says, it

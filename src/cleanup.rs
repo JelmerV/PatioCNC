@@ -180,12 +180,8 @@ pub fn simplify(
                 }
                 continue;
             }
-            l.pts = v
-                .iter()
-                .zip(&keep)
-                .filter(|(_, &b)| b)
-                .flat_map(|(p, _)| [(p[0] * S).round() as i64, (p[1] * S).round() as i64])
-                .collect();
+            let stay: Vec<usize> = (0..n).filter(|&k| keep[k]).collect();
+            l.pts.keep(&stay);
             removed += n - k;
         }
     }
@@ -318,20 +314,18 @@ pub fn clean_alike(
             if plain(l) {
                 // drop points that sit on top of the previous one
                 let v = pts(l);
-                let mut keep: Vec<P> = Vec::with_capacity(v.len());
-                for q in v {
-                    if keep.last().is_none_or(|p| dist(*p, q) > 1e-6) {
-                        keep.push(q);
+                let mut keep: Vec<usize> = Vec::with_capacity(v.len());
+                for (k, q) in v.iter().enumerate() {
+                    if keep.last().is_none_or(|&p| dist(v[p], *q) > 1e-6) {
+                        keep.push(k);
                     }
                 }
-                if l.closed() && keep.len() > 1 && dist(keep[0], keep[keep.len() - 1]) <= 1e-6 {
+                if l.closed() && keep.len() > 1 && dist(v[keep[0]], v[keep[keep.len() - 1]]) <= 1e-6
+                {
                     keep.pop();
                 }
                 if keep.len() * 2 != l.pts.len() {
-                    l.pts = keep
-                        .iter()
-                        .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
-                        .collect();
+                    l.pts.keep(&keep);
                 }
             }
             let degenerate = l.pts.len() < 4
@@ -403,10 +397,11 @@ mod tests {
             .chain(side([40.0, 40.0], [0.0, 40.0]))
             .chain(side([0.0, 40.0], [0.0, 0.0]))
             .collect();
-        sq[0].pts = ring
-            .iter()
-            .flat_map(|q| [(q[0] * 1000.0) as i64, (q[1] * 1000.0) as i64])
-            .collect();
+        sq[0].pts = Points::new(
+            ring.iter()
+                .flat_map(|q| [(q[0] * 1000.0) as i64, (q[1] * 1000.0) as i64])
+                .collect(),
+        );
         let n = super::simplify(&mut sq, &BTreeSet::from([0]), 0.01);
         assert_eq!(n, 36, "only the four corners stay");
         assert_eq!(sq[0].pts.len(), 8);
@@ -434,6 +429,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::model::Points;
     use crate::shapes::{new_poly, new_rect};
 
     fn line(a: P, b: P) -> LoopData {
@@ -491,12 +487,13 @@ mod tests {
         let mut v = pts(&again);
         v.rotate_left(2);
         v.reverse();
-        again.pts = v
-            .iter()
-            .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
-            .collect();
+        again.pts = Points::new(
+            v.iter()
+                .flat_map(|q| [(q[0] * S).round() as i64, (q[1] * S).round() as i64])
+                .collect(),
+        );
         let mut dot = line([5.0, 5.0], [6.0, 5.0]);
-        dot.pts = vec![5000, 5000, 5000, 5000];
+        dot.pts = Points::new(vec![5000, 5000, 5000, 5000]);
         let l = vec![
             rect,
             again,

@@ -86,7 +86,7 @@ fn a_feature_held_by_a_tab_keeps_its_outlines_when_its_part_is_broken_into_shape
     for (tabs, by_hand) in [(false, false), (false, true), (true, true)] {
         let mut doc = held(tabs, by_hand);
         let pts = |d: &ProjectData| -> Vec<Vec<i64>> {
-            let mut all: Vec<_> = shapes_cut(d).into_iter().map(|l| l.pts).collect();
+            let mut all: Vec<_> = shapes_cut(d).into_iter().map(|l| l.pts.to_vec()).collect();
             all.sort();
             all
         };
@@ -111,7 +111,7 @@ fn an_edit_beside_a_held_feature_leaves_its_outlines() {
     let mut doc = held(false, false);
     let tiles = |d: &ProjectData| -> Vec<Vec<i64>> {
         let all = d.parts[0].loops.iter().filter(|l| l.grp.is_some());
-        all.map(|l| l.pts.clone()).collect()
+        all.map(|l| l.pts.to_vec()).collect()
     };
     let was = tiles(doc.data());
     let at = doc.data().instances[0].id;

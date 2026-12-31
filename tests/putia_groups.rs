@@ -99,7 +99,7 @@ fn kept(d: &ProjectData) -> BTreeMap<ObjectId, LoopData> {
             l.hide |= hidden.contains(&l.id);
             l.lock = false;
             (l.grp, l.arr, l.start) = (None, None, None);
-            l.pts.clear();
+            l.pts = Default::default();
             (l.id, l)
         })
         .collect()
@@ -114,7 +114,7 @@ fn tabs(d: &ProjectData) -> usize {
 fn cut(d: &ProjectData) -> Vec<(Vec<i64>, Vec<i64>)> {
     let e = patiocnc_core::expand::cutting(d);
     let ops = |l: &LoopData| l.ops.iter().map(|o| o.get()).collect();
-    let mut all: Vec<_> = e.loops.iter().map(|l| (l.pts.clone(), ops(l))).collect();
+    let mut all: Vec<_> = e.loops.iter().map(|l| (l.pts.to_vec(), ops(l))).collect();
     all.sort();
     all
 }
@@ -460,11 +460,11 @@ fn tabs_that_do_nothing_are_kept() {
 #[test]
 fn hostile_coordinates_open() {
     let mut d = grid(OpKind::Online);
-    d.loops[0].pts = vec![i64::MAX, i64::MIN, 0, 0, i64::MIN, i64::MAX];
+    d.loops[0].pts = Points::new(vec![i64::MAX, i64::MIN, 0, 0, i64::MIN, i64::MAX]);
     let (new, _) = open(&d, &marks(&[&[1, 2]]));
     assert!(cut(&new) == cut(&d));
     let mut d = grid(OpKind::Online);
-    d.loops[0].pts.clear();
+    d.loops[0].pts = Default::default();
     d.loops[1].start = Some(f64::MAX);
     load_project_with_report(&putia(&d, &marks(&[&[1, 2]])).to_string()).unwrap();
 }

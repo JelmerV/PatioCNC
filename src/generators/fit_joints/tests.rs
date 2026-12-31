@@ -277,7 +277,7 @@ fn a_set_is_found_by_its_kept_last_shapes_whatever_the_fit_makes_of_the_design_n
     let mut rec = record(&d, key).unwrap().clone();
     let mut loops = d.loops.clone();
     let i = loops.iter().position(|l| l.id == rec.last[0].id).unwrap();
-    loops[i].pts[0] += 40;
+    loops[i].pts.moving()[0] += 40;
     rec.last[0].pts[0] += 40;
     assert_eq!(reversed(&loops, &g, &rec), Ok(false));
     let plan = refit(&loops, &g, &rec, 9.0, None).unwrap();
@@ -349,7 +349,7 @@ fn a_thickness_drag_fits_once_a_frame_and_gives_what_fits_without_the_memo_give(
     // a change to a member between two frames is still noticed
     let one = doc.data().loops[1].id;
     crate::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
-        l.pts[1] += 700
+        l.pts.moving()[1] += 700
     })
     .unwrap();
     let note = thickness(&mut doc, 8.0);

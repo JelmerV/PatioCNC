@@ -238,7 +238,7 @@ fn change_source(d: &mut ProjectData, source: ObjectId) {
     let l = l.unwrap();
     // a rectangle stretched and moved keeps its four points
     let right = l.pts.chunks(2).map(|p| p[0]).max().unwrap();
-    for p in l.pts.chunks_mut(2) {
+    for p in l.pts.moving().chunks_mut(2) {
         p[1] += 1250;
         p[0] += if p[0] == right { 3377 } else { 0 };
     }
@@ -767,7 +767,7 @@ fn a_loose_outline_is_numbered_as_its_feature_makes_it() {
     let exact = |d: &ProjectData, what: &str| {
         for g in d.groups.iter().filter(|g| g.linked.is_some()) {
             let own = d.loops.iter().filter(|l| l.grp == Some(g.id));
-            let own: Vec<Vec<i64>> = own.map(|l| l.pts.clone()).collect();
+            let own: Vec<Vec<i64>> = own.map(|l| l.pts.to_vec()).collect();
             let made = g.linked.as_ref().unwrap().contours(d).unwrap();
             let made: Vec<Vec<i64>> = (made.into_iter())
                 .map(|p| p.into_iter().flatten().collect())
@@ -788,7 +788,7 @@ fn a_loose_outline_is_numbered_as_its_feature_makes_it() {
             .iter_mut()
             .filter(|l| l.grp.is_some() && results.contains(&l.grp))
         {
-            l.pts.rotate_left(2);
+            l.pts.start_at(1);
         }
         let back = load_project_with_report(&save_project(&file).unwrap())
             .unwrap()

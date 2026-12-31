@@ -571,7 +571,7 @@ mod crossing_tests {
         assert!(!point_in_loop(&empty, [0.0, 0.0]));
         assert!(nearest_on_loop(&empty, [0.0, 0.0]).is_none());
         let single = LoopData {
-            pts: vec![3000, 4000],
+            pts: Points::new(vec![3000, 4000]),
             ..Default::default()
         };
         assert!((dist_to_loop(&single, [0.0, 0.0]) - 5.0).abs() < 1e-9);

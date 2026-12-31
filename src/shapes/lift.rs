@@ -89,7 +89,9 @@ impl LoopData {
         if let Some(p) = drawn_primitive(self, LIFT_TOL_MM) {
             // it has other points and may start at another place, and the chosen start is counted from there
             let start = self.start.and_then(|f| point_at_fraction(self, f));
+            let was = self.clone();
             if self.set_primitive(p).is_ok() {
+                self.number_as(&was);
                 if let Some(at) = start {
                     self.start = fraction_at(self, at).map(|(f, _)| f);
                 }
@@ -97,7 +99,10 @@ impl LoopData {
             }
         }
         let c = through_points(self).ok_or(LiftError::TooFewPoints)?;
-        self.set_native(c, None).map_err(LiftError::Native)
+        let was = self.clone();
+        self.set_native(c, None).map_err(LiftError::Native)?;
+        self.number_as(&was);
+        Ok(())
     }
 
     /// The primitive a typed value changes: the record, or what a polyline was drawn as. Its corners are built again, so here they may be
@@ -274,7 +279,7 @@ fn along(l: &LoopData, form: Form, centre: Pt, size: [f64; 2]) -> Option<Primiti
 }
 
 /// Twice the signed area of the polyline (mm²).
-fn twice_area(l: &LoopData) -> f64 {
+pub(crate) fn twice_area(l: &LoopData) -> f64 {
     let p: Vec<Pt> = iter_points(l).collect();
     let o = p.first().copied().unwrap_or_default();
     let next = p.iter().cycle().skip(1);

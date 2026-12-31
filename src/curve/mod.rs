@@ -29,6 +29,7 @@ pub mod fit;
 mod intersect;
 mod lower;
 mod nodes;
+mod numbers;
 mod ops;
 pub mod pen;
 pub mod primitive;
@@ -45,6 +46,7 @@ pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
 pub use nodes::{
     Edited, JoinEnds, Joined, Moves, Nearest, NodeHandle, NodeType, SegType, SMOOTH_TOL,
 };
+pub use numbers::{Numbers, MAX_NUMBER};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 pub use snap::{SnapKind, SnapPoint};
@@ -158,6 +160,8 @@ pub enum CurveError {
     NotAnEnd,
     /// The stored node types are not one per node.
     NodeTypes,
+    /// The node numbers are not one per node.
+    NodeNumbers,
 }
 
 impl std::fmt::Display for CurveError {
@@ -204,6 +208,7 @@ impl std::fmt::Display for CurveError {
             CurveError::AlreadyEnd => write!(f, "the node is an end of the curve already"),
             CurveError::NotAnEnd => write!(f, "the node is not an end of an open curve"),
             CurveError::NodeTypes => write!(f, "the node types are not one per node"),
+            CurveError::NodeNumbers => write!(f, "the node numbers are not one per node"),
         }
     }
 }
@@ -247,6 +252,8 @@ pub struct Contour {
     /// The type of each node, or empty when none is stored: every node is then what its handles say. Read it with
     /// [`Contour::node_type`].
     types: Vec<NodeType>,
+    /// The permanent numbers of the nodes. Every operation here carries them.
+    numbers: Numbers,
 }
 
 impl Contour {
@@ -254,13 +261,14 @@ impl Contour {
         Contour::of(start, Vec::new(), false)
     }
 
-    /// The contour of these parts as they are, without node types: not checked ([`Contour::validate`]).
+    /// A new contour of these parts as they are, without node types: not checked ([`Contour::validate`]).
     pub fn of(start: Pt, segs: Vec<Seg>, closed: bool) -> Self {
         Contour {
             start,
             segs,
             closed,
             types: Vec::new(),
+            numbers: Numbers::default(),
         }
     }
 
@@ -283,6 +291,7 @@ impl Contour {
     fn push(&mut self, seg: Seg) {
         let end = self.segs.len();
         self.segs.push(seg);
+        self.numbers.grow(end + 1);
         if !self.types.is_empty() {
             self.types.push(NodeType::Corner);
             self.types[end] = self.read_type(end);
@@ -310,6 +319,7 @@ impl Contour {
         }
         last.set_to(start);
         self.closed = true;
+        self.numbers.shrink(self.segs.len() + 1);
         if !self.types.is_empty() {
             // the two ends are one node now, as its handles say
             self.types.truncate(self.segs.len());
@@ -344,6 +354,30 @@ impl Contour {
         self.segs.iter().all(|s| matches!(s, Seg::Line { .. }))
     }
 
+    /// The permanent numbers of the nodes.
+    pub fn numbers(&self) -> &Numbers {
+        &self.numbers
+    }
+
+    /// Puts `numbers` on the nodes, when they are as many.
+    pub(crate) fn renumber(&mut self, numbers: Numbers) {
+        if numbers.fit(self.node_count()) {
+            self.numbers = numbers;
+        }
+    }
+
+    /// Gives `out`, made from this contour, the numbers and the types of its nodes: node `from` went to `to` for each pair of
+    /// `nodes`, and the others are new.
+    fn carry(&self, out: &mut Contour, nodes: impl IntoIterator<Item = (usize, usize)> + Clone) {
+        self.carry_numbers(out, nodes.clone());
+        self.carry_types(out, nodes);
+    }
+
+    /// [`Contour::carry`] for the numbers alone, for an edit after which a node that stays has another type.
+    fn carry_numbers(&self, out: &mut Contour, nodes: impl IntoIterator<Item = (usize, usize)>) {
+        out.numbers = (self.numbers).carried(self.node_count(), out.node_count(), nodes);
+    }
+
     /// Node `n`'s position.
     pub fn node(&self, n: usize) -> Option<Pt> {
         (n < self.node_count()).then(|| self.seg_from(n))
@@ -363,6 +397,9 @@ impl Contour {
         }
         if !self.types.is_empty() && self.types.len() != self.node_count() {
             return Err(CurveError::NodeTypes);
+        }
+        if !self.numbers.fit(self.node_count()) {
+            return Err(CurveError::NodeNumbers);
         }
         Ok(())
     }

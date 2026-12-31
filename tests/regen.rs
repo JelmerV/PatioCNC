@@ -166,7 +166,7 @@ fn a_hand_edited_set_is_detached_and_keeps_its_outline() {
     // plate 2's first point moves: set 2 no longer matches its fingers
     let plate2 = set(doc.data(), 2)[0].id;
     edit_shapes(&mut doc, None, &Selection::from([plate2]), false, |l| {
-        l.pts[0] += 2000
+        l.pts.moving()[0] += 2000
     })
     .unwrap();
     let edited = doc.data().clone();
@@ -195,7 +195,7 @@ fn a_hand_edited_set_is_detached_and_keeps_its_outline() {
 fn pts_of(d: &ProjectData, ids: &[ObjectId]) -> Vec<Vec<i64>> {
     ids.iter()
         .filter_map(|id| d.loops.iter().find(|l| l.id == *id))
-        .map(|l| l.pts.clone())
+        .map(|l| l.pts.to_vec())
         .collect()
 }
 
@@ -407,7 +407,7 @@ fn tabs_stay_on_their_plate_and_a_linked_result_follows_in_the_same_step() {
         d.loops
             .iter()
             .filter(|l| result.contains(&l.id))
-            .map(|l| l.pts.clone())
+            .map(|l| l.pts.to_vec())
             .collect()
     };
     let before = doc.data().clone();

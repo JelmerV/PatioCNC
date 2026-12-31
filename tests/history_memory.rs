@@ -35,7 +35,7 @@ fn project_with(n: usize) -> Document {
 
 fn loop_bytes(l: &LoopData) -> usize {
     std::mem::size_of::<LoopData>()
-        + l.pts.capacity() * std::mem::size_of::<i64>()
+        + l.pts.len() * std::mem::size_of::<i64>()
         + l.ops.capacity() * std::mem::size_of::<i64>()
         + l.name.capacity()
 }
@@ -51,7 +51,7 @@ fn retained_history_bytes(doc: &Document) -> usize {
 
 fn nudge(d: &mut ProjectData, k: usize, dx: i64) {
     let l = &mut d.loops[k];
-    for x in l.pts.iter_mut().step_by(2) {
+    for x in l.pts.moving().iter_mut().step_by(2) {
         *x += dx;
     }
 }
@@ -183,7 +183,7 @@ fn journal_nudge(
     at: usize,
 ) {
     let mut value = d.loops[at].clone();
-    for x in value.pts.iter_mut().step_by(2) {
+    for x in value.pts.moving().iter_mut().step_by(2) {
         *x += 1000;
     }
     let edit = Change::Shape(ListEdit::Replace {

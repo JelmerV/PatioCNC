@@ -20,6 +20,7 @@ use patiocnc_core::ids;
 use patiocnc_core::ids::LayerId;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::model::Points;
 use patiocnc_core::model::{
     Clamp, GridArray, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
     Units,
@@ -382,32 +383,39 @@ fn geometry_degenerate_empty_and_overflow_coordinates_never_panic() {
         LoopData::default(),
         LoopData {
             c: 1,
-            pts: vec![1000],
+            pts: Points::new(vec![1000]),
             ..Default::default()
         }, // odd-length slice
         LoopData {
             c: 1,
-            pts: vec![1000, 2000],
+            pts: Points::new(vec![1000, 2000]),
             ..Default::default()
         }, // 1 point
         LoopData {
             c: 1,
-            pts: vec![0, 0, 0, 0, 0, 0],
+            pts: Points::new(vec![0, 0, 0, 0, 0, 0]),
             ..Default::default()
         }, // zero-area closed
         LoopData {
             c: 0,
-            pts: vec![5000, 5000, 5000, 5000],
+            pts: Points::new(vec![5000, 5000, 5000, 5000]),
             ..Default::default()
         }, // zero-length open
         LoopData {
             c: 1,
-            pts: vec![i64::MAX / 4, 0, i64::MAX / 4, i64::MAX / 4, 0, i64::MAX / 4],
+            pts: Points::new(vec![
+                i64::MAX / 4,
+                0,
+                i64::MAX / 4,
+                i64::MAX / 4,
+                0,
+                i64::MAX / 4,
+            ]),
             ..Default::default()
         },
         LoopData {
             c: 1,
-            pts: vec![i64::MIN / 4, i64::MIN / 4, 0, i64::MIN / 4, 0, 0],
+            pts: Points::new(vec![i64::MIN / 4, i64::MIN / 4, 0, i64::MIN / 4, 0, 0]),
             ..Default::default()
         },
     ];
@@ -1178,7 +1186,7 @@ mod reference {
 
 fn raw_loop(pts: &[[i64; 2]], closed: bool) -> LoopData {
     LoopData {
-        pts: pts.iter().flat_map(|p| [p[0], p[1]]).collect(),
+        pts: Points::new(pts.iter().flat_map(|p| [p[0], p[1]]).collect()),
         c: u8::from(closed),
         ..LoopData::default()
     }
@@ -1372,7 +1380,7 @@ fn shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries() {
         shapes::new_poly(&[[0.0, 0.001], [100.0, 0.001]], false, None).expect("line one unit up"),
     ];
     let mut shifted = base.clone();
-    for v in shifted.pts.iter_mut().step_by(2) {
+    for v in shifted.pts.moving().iter_mut().step_by(2) {
         *v += 1; // one integer unit (1 µm) to the right: near-equal distances everywhere
     }
     loops.push(shifted);
@@ -1461,7 +1469,7 @@ fn reference_pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64
 /// The pre-R5 `parts::shape_world` (per-point `to_world`, allocating reversal).
 fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
     let mut o = l.clone();
-    for c in o.pts.as_chunks_mut::<2>().0 {
+    for c in o.pts.moving().as_chunks_mut::<2>().0 {
         let w = parts::to_world(inst, [c[0] as f64 / S, c[1] as f64 / S]);
         c[0] = (w[0] * S).round() as i64;
         c[1] = (w[1] * S).round() as i64;
@@ -1475,7 +1483,7 @@ fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
             .map(|c| [c[0], c[1]])
             .collect();
         v.reverse();
-        o.pts = v.into_iter().flatten().collect();
+        o.pts = Points::new(v.into_iter().flatten().collect());
     }
     o
 }
@@ -1908,8 +1916,8 @@ fn parts_pick_tolerance_boundary_and_rounded_world_aabb_pruning() {
         let part = parts::part_of(&d, i).expect("part");
         for pl in &part.loops {
             assert_eq!(
-                parts::shape_world(i, pl).pts,
-                reference_shape_world(i, pl).pts,
+                *parts::shape_world(i, pl).pts,
+                *reference_shape_world(i, pl).pts,
                 "instance {}",
                 i.id
             );

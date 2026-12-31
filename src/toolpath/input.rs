@@ -94,7 +94,7 @@ impl<'a> Contour<'a> {
             .map_err(|_| Diag::CurveTooFine)?
             .0;
         let mut own = l.clone();
-        own.pts = pts;
+        own.pts = crate::model::Points::new(pts);
         Ok(Contour {
             l: Cow::Owned(own),
             curve,
@@ -147,7 +147,7 @@ impl Serialize for Contour<'_> {
         let l = &*self.l;
         let mut st = s.serialize_struct("Contour", if self.curve.is_some() { 8 } else { 5 })?;
         st.serialize_field("c", &l.c)?;
-        st.serialize_field("pts", &l.pts)?;
+        st.serialize_field("pts", &*l.pts)?;
         st.serialize_field("cr", &l.cr.is_some_and(|v| v != 0.0))?;
         st.serialize_field("pt", &l.pt.is_some())?;
         st.serialize_field("start", &l.start)?;

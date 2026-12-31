@@ -339,6 +339,7 @@ const KNOWN: &[(&str, &str)] = &[
     ("Plug made again", "AC3c"),
     ("arrays::copy_steps", IDS),
     ("combine", "AC3d"),
+    ("curves::convert::convert_to_polylines", IDS),
     ("curves::convert::set_primitive_value", IDS),
     ("curves::nodes::break_at_node", IDS),
     ("curves::nodes::delete_nodes", IDS),

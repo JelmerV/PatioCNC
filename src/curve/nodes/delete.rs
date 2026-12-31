@@ -76,7 +76,7 @@ impl Contour {
     /// `c`, this contour with only its nodes `kept`, with their types; refused when it is not valid.
     fn checked_without(&self, mut c: Contour, kept: &[usize]) -> Result<Contour, CurveError> {
         let stay = kept.iter().enumerate().map(|(new, &old)| (old, new));
-        self.carry_types(&mut c, stay);
+        self.carry(&mut c, stay);
         c.validate()?;
         if c.closed && c.signed_area().abs() < MIN_AREA_MM2 {
             return Err(CurveError::NoArea);

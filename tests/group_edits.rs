@@ -66,7 +66,7 @@ fn one(id: ObjectId) -> Selection {
 /// What is cut: each outline with its operations, in any order.
 fn cuts(d: &ProjectData) -> Vec<(Vec<i64>, Vec<OperationId>)> {
     let mut all: Vec<_> = (shapes_cut(d).into_iter())
-        .map(|l| (l.pts, l.ops))
+        .map(|l| (l.pts.to_vec(), l.ops))
         .collect();
     all.sort();
     all

@@ -11,15 +11,16 @@ use std::f64::consts::PI;
 pub(in crate::fit_joints) fn poly(pts: &[P]) -> LoopData {
     LoopData {
         c: 1,
-        pts: pts
-            .iter()
-            .flat_map(|p| {
-                [
-                    (p[0] * 1000.0).round() as i64,
-                    (p[1] * 1000.0).round() as i64,
-                ]
-            })
-            .collect(),
+        pts: crate::model::Points::new(
+            pts.iter()
+                .flat_map(|p| {
+                    [
+                        (p[0] * 1000.0).round() as i64,
+                        (p[1] * 1000.0).round() as i64,
+                    ]
+                })
+                .collect(),
+        ),
         ..LoopData::default()
     }
 }
@@ -146,7 +147,7 @@ pub(in crate::fit_joints) fn fitted(
 }
 
 pub(in crate::fit_joints) fn um(pts: &[P]) -> Vec<i64> {
-    poly(pts).pts
+    poly(pts).pts.to_vec()
 }
 
 #[test]

@@ -94,7 +94,7 @@ impl Shape {
             simple: matches!(&region[..], [r] if (clip::area(r) - whole).abs() <= 1e-3 * whole),
             region,
             wider: OnceCell::new(),
-            copies: vec![(l.pts.clone(), cut_by(d, l).collect())],
+            copies: vec![(l.pts.to_vec(), cut_by(d, l).collect())],
         }
     }
 

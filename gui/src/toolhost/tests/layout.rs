@@ -156,7 +156,7 @@ fn changing_the_stock_thickness_cuts_the_fingers_again() {
     // a shape that was moved follows too; one that was resized is left alone
     a.edit(None, |d| {
         for l in d.loops.iter_mut() {
-            for c in l.pts.chunks_exact_mut(2) {
+            for c in l.pts.moving().chunks_exact_mut(2) {
                 c[0] += 5000;
             }
         }
@@ -165,7 +165,7 @@ fn changing_the_stock_thickness_cuts_the_fingers_again() {
     assert!((depth_of(&a) - 4.0).abs() < 1e-6);
     a.edit(None, |d| {
         for l in d.loops.iter_mut() {
-            for c in l.pts.chunks_exact_mut(2) {
+            for c in l.pts.moving().chunks_exact_mut(2) {
                 c[0] = c[0] * 11 / 10;
             }
         }

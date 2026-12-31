@@ -95,13 +95,6 @@ pub fn mirror_placement(inst: &mut PartInstance, left_right: bool, c: f64) {
     }
 }
 
-#[inline]
-fn reverse_pairs_in_place(pts: &mut Vec<i64>) {
-    let n = pts.len() / 2;
-    pts.truncate(n * 2);
-    pts.as_chunks_mut::<2>().0.reverse();
-}
-
 /// A shape of a Part as the instance places it on the stock; a native shape keeps its contour (CV2a). A mirrored instance reverses the point order of every closed shape
 /// (as `shapes::mirror_x` does), so climb and conventional milling stay physically right; open paths keep their order. The start
 /// point is measured again on the placed shape. Circles and drill points stay what they are; rectangles and ellipses only under a
@@ -119,13 +112,14 @@ pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
     let mut o = l.clone();
     // a native shape (CV2a) places its contour and derives its points again
     if !o.transform_native(&placement(inst), true) {
-        for pt in o.pts.chunks_exact_mut(2) {
+        o.drop_native();
+        for pt in o.pts.moving().chunks_exact_mut(2) {
             let w = to_w([pt[0] as f64 / S, pt[1] as f64 / S]);
             pt[0] = to_i(w[0]);
             pt[1] = to_i(w[1]);
         }
         if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-            reverse_pairs_in_place(&mut o.pts);
+            o.pts.reverse();
         }
     }
     if let Some(p) = start {
@@ -662,13 +656,14 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
         f: s * inst.x - c * inst.y,
     };
     if !o.transform_native(&m, true) {
-        for pt in o.pts.chunks_exact_mut(2) {
+        o.drop_native();
+        for pt in o.pts.moving().chunks_exact_mut(2) {
             let w = to_l([pt[0] as f64 / S, pt[1] as f64 / S]);
             pt[0] = to_i(w[0]);
             pt[1] = to_i(w[1]);
         }
         if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-            reverse_pairs_in_place(&mut o.pts);
+            o.pts.reverse();
         }
     }
     if let Some(p) = start {

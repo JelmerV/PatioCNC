@@ -20,7 +20,7 @@ pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
     }
     l.drop_native();
     let (ix, iy) = (to_i(dx), to_i(dy));
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[0] += ix;
         c[1] += iy;
     }
@@ -48,7 +48,7 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         let (x, y) = (c[0] as f64 / S - cx, c[1] as f64 / S - cy);
         c[0] = to_i(cx + x * cs - y * sn);
         c[1] = to_i(cy + x * sn + y * cs);
@@ -80,16 +80,13 @@ pub fn mirror_x(l: &mut LoopData, cx: f64) {
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[0] = to_i(2.0 * cx - c[0] as f64 / S);
     }
     // a mirrored loop runs the other way round; keep the original order of the points
-    let n = l.pts.len() / 2;
-    let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-    if n > 2 && l.closed() {
-        v.reverse();
+    if l.pts.count() > 2 && l.closed() {
+        l.pts.reverse();
     }
-    l.pts = v.into_iter().flatten().collect();
     restart(l, start);
 }
 
@@ -101,15 +98,12 @@ pub fn mirror_y(l: &mut LoopData, cy: f64) {
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[1] = to_i(2.0 * cy - c[1] as f64 / S);
     }
-    let n = l.pts.len() / 2;
-    let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-    if n > 2 && l.closed() {
-        v.reverse();
+    if l.pts.count() > 2 && l.closed() {
+        l.pts.reverse();
     }
-    l.pts = v.into_iter().flatten().collect();
     restart(l, start);
 }
 
@@ -121,14 +115,15 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[0] = to_i(ax + (c[0] as f64 / S - ax) * sx);
         c[1] = to_i(ay + (c[1] as f64 / S - ay) * sy);
     }
     if let Some(rc) = l.rc {
         if let Some(b) = bbox(l) {
             let (p, used) = rounded_rect([b[0], b[1]], [b[2], b[3]], rc * sx.abs().min(sy.abs()));
-            l.pts = p.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+            l.pts
+                .redrawn(p.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect());
             l.rc = Some(used);
         }
     }
@@ -140,7 +135,7 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
         if let Some(b) = bbox(&l.clone()) {
             let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
             let point = new_point([cx, cy], None);
-            l.pts = point.pts;
+            l.pts.redrawn(point.pts.to_vec());
         }
     }
 }
@@ -158,7 +153,8 @@ pub fn set_corner_radius(l: &mut LoopData, r: f64) {
     }
     if let Some(b) = bbox(l) {
         let (p, used) = rounded_rect([b[0], b[1]], [b[2], b[3]], r);
-        l.pts = p.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+        l.pts
+            .redrawn(p.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect());
         l.rc = Some(used);
     }
 }
@@ -211,8 +207,11 @@ pub fn min_points(l: &LoopData) -> usize {
 /// Moves the points with these indices by (dx, dy) mm.
 pub fn move_points(l: &mut LoopData, idx: &std::collections::BTreeSet<usize>, dx: f64, dy: f64) {
     let (ix, iy) = (to_i(dx), to_i(dy));
+    // the points of a curve shape are nodes of its polyline from here on
+    l.drop_native();
+    let pts = l.pts.moving();
     for &i in idx {
-        if let Some(c) = l.pts.chunks_exact_mut(2).nth(i) {
+        if let Some(c) = pts.get_mut(2 * i..2 * i + 2) {
             c[0] += ix;
             c[1] += iy;
         }
@@ -247,9 +246,8 @@ pub fn insert_point(l: &mut LoopData, p: [f64; 2], tol: f64) -> Option<usize> {
     if d > tol {
         return None;
     }
-    let at = (i + 1) * 2;
-    l.pts.splice(at..at, [to_i(q[0]), to_i(q[1])]);
     make_polygon(l);
+    l.pts.insert(i + 1, [to_i(q[0]), to_i(q[1])]);
     Some(i + 1)
 }
 
@@ -260,16 +258,9 @@ pub fn delete_points(l: &mut LoopData, idx: &std::collections::BTreeSet<usize>) 
     if del == 0 || n - del < min_points(l) {
         return false;
     }
-    let mut k = 0;
-    let mut keep = Vec::with_capacity(l.pts.len());
-    for c in l.pts.chunks_exact(2) {
-        if !idx.contains(&k) {
-            keep.extend_from_slice(c);
-        }
-        k += 1;
-    }
-    l.pts = keep;
     make_polygon(l);
+    let kept: Vec<usize> = (0..n).filter(|k| !idx.contains(k)).collect();
+    l.pts.keep(&kept);
     true
 }
 
@@ -312,7 +303,8 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
     if pts.len() != n || n <= min_points(l) {
         return (n, n);
     }
-    let kept = simplified(&pts, l.closed(), tol);
+    let stay = simplified(&pts, l.closed(), tol);
+    let kept: Vec<[f64; 2]> = stay.iter().map(|&k| pts[k]).collect();
     if kept.len() < min_points(l) || kept.len() == n {
         return (n, n);
     }
@@ -320,13 +312,13 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
         let done = set_line_nodes(l, &kept);
         return (n, if done { kept.len() } else { n });
     }
-    l.pts = kept.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect();
     make_polygon(l);
+    l.pts.keep(&stay);
     (n, kept.len())
 }
 
-/// The points of a path that [`simplify`] keeps.
-fn simplified(pts: &[[f64; 2]], closed: bool, tol: f64) -> Vec<[f64; 2]> {
+/// Which points of a path [`simplify`] keeps.
+fn simplified(pts: &[[f64; 2]], closed: bool, tol: f64) -> Vec<usize> {
     let n = pts.len();
     let mut keep = vec![false; n];
     if closed {
@@ -357,11 +349,7 @@ fn simplified(pts: &[[f64; 2]], closed: bool, tol: f64) -> Vec<[f64; 2]> {
         keep[n - 1] = true;
         dp_keep(pts, tol, &mut keep);
     }
-    pts.iter()
-        .zip(&keep)
-        .filter(|(_, &k)| k)
-        .map(|(p, _)| *p)
-        .collect()
+    (0..n).filter(|&k| keep[k]).collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -421,7 +409,7 @@ pub fn combine(shapes: &[&LoopData], op: BoolOp, swap: bool) -> Vec<LoopData> {
             grp: None,
             lay: list[0].lay,
             fj: None,
-            pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
+            pts: Points::new(p.iter().flat_map(|q| [q[0], q[1]]).collect()),
             ..Default::default()
         })
         .collect()

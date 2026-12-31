@@ -66,12 +66,12 @@ fn list_bytes<Id, T>(edit: &ListEdit<Id, T>, heap_bytes: impl FnOnce(&T) -> usiz
 }
 
 fn shape_bytes(shape: &LoopData) -> usize {
-    buffer_bytes(&shape.pts)
+    shape.pts.heap_bytes()
         + buffer_bytes(&shape.ops)
         + shape.name.capacity()
         + shape.fillet.as_ref().map_or(0, |f| {
             std::mem::size_of_val(&**f)
-                + buffer_bytes(&f.source)
+                + f.source.heap_bytes()
                 + f.corners.as_ref().map_or(0, buffer_bytes)
         })
 }

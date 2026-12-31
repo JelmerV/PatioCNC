@@ -2,7 +2,7 @@
 //! can be unit-tested. Coordinates in the API are millimetres (`[f64; 2]`); the stored
 //! loop points are integers in 1/1000 mm.
 
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 
 mod construct;
 mod drawn;
@@ -34,8 +34,8 @@ pub use edit::{
     mirror_x, mirror_y, move_points, rotate_about, rotate_selection, scale_about,
     set_corner_radius, simplify, translate, BoolOp, CornerKind,
 };
-pub(crate) use lift::rect_along;
 pub use lift::LiftError;
+pub(crate) use lift::{rect_along, twice_area};
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
 pub use numbers::{keep_up, nodes_after, Seen};
 pub use offset::{offset_loop, offset_loop_with_join};
@@ -87,7 +87,7 @@ pub(super) fn loop_from(
         grp: None,
         lay: None,
         fj: None,
-        pts: pts.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect(),
+        pts: Points::new(pts.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect()),
         ..Default::default()
     }
 }

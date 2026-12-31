@@ -87,7 +87,7 @@ fn apply(doc: &mut Document, (t, v): &(&'static dyn ShapeTool, Values)) -> Vec<S
     // in any order: a preview shows none
     let drawn = |d: &ProjectData| {
         let mut v = shapes_cut(d);
-        v.sort_by(|a, b| (&a.pts, &a.name).cmp(&(&b.pts, &b.name)));
+        v.sort_by(|a, b| (&*a.pts, &a.name).cmp(&(&*b.pts, &b.name)));
         v
     };
     let (a, b) = (drawn(&shown), drawn(doc.data()));
@@ -252,8 +252,9 @@ fn new_shapes_go_where_their_sources_are() {
 fn shapes_of_several_groups_make_one_in_the_group_around_them() {
     let mut d = squares();
     // 1 and 2 overlap, so their dogbones are cut as one outline
-    let at = d.loops[1].pts.clone();
-    d.loops[1].pts = (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect();
+    let at = d.loops[1].pts.to_vec();
+    d.loops[1].pts =
+        Points::new((at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect());
     let mut doc = document(d);
     let a = group(&mut doc, &[n(1), n(7)]);
     let b = group(&mut doc, &[n(2), n(8)]);
@@ -281,8 +282,9 @@ fn shapes_of_several_groups_make_one_in_the_group_around_them() {
 #[test]
 fn a_group_left_empty_goes_and_is_named() {
     let mut d = squares();
-    let at = d.loops[1].pts.clone();
-    d.loops[1].pts = (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect();
+    let at = d.loops[1].pts.to_vec();
+    d.loops[1].pts =
+        Points::new((at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect());
     let mut doc = document(d);
     let a = group(&mut doc, &[n(1), n(7)]);
     select(&mut doc, &[a, n(2), n(8)]);

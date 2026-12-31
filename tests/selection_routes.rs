@@ -579,7 +579,7 @@ fn join_paths_joins_beside_a_group_and_moves_none() {
     let mut d = shapes::blank_project().data;
     d.loops = vec![line(0.0), line(50.0), line(100.0), line(50.0), line(200.0)];
     // the second and fourth meet
-    d.loops[3].pts = vec![60_000, 5_000, 70_000, 0];
+    d.loops[3].pts = Points::new(vec![60_000, 5_000, 70_000, 0]);
     patiocnc_core::ids::normalize(&mut d);
     let id: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
     let mut doc = document(&d);

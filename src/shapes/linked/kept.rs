@@ -138,7 +138,7 @@ fn redrawn(
         }
         let of = |loops: &[LoopData], g: i64| -> Vec<(ObjectId, Vec<i64>)> {
             (loops.iter().filter(|l| l.grp == Some(g)))
-                .map(|l| (l.id, l.pts.clone()))
+                .map(|l| (l.id, l.pts.to_vec()))
                 .collect()
         };
         let mut changed: Vec<&ShapeGroup> = (a.1.iter())
@@ -203,7 +203,7 @@ fn cut_outlines(d: &ProjectData) -> Vec<(Vec<i64>, Vec<usize>)> {
         if ops.is_empty() {
             continue;
         }
-        let mut pts = l.pts.clone();
+        let mut pts = l.pts.to_vec();
         if l.closed() && ops.iter().all(|&k| e.ops[k].p.kind == OpKind::Plug) {
             let first = (0..pts.len() / 2).min_by_key(|&k| (pts[2 * k], pts[2 * k + 1], k));
             pts.rotate_left(2 * first.unwrap_or(0));
@@ -266,7 +266,7 @@ mod tests {
             for (by, stays) in [(most, true), (most + 1, false)] {
                 let mut d = d.clone();
                 for l in (d.parts[0].loops.iter_mut()).filter(|l| made.contains(&l.id)) {
-                    l.pts[0] += by;
+                    l.pts.moving()[0] += by;
                 }
                 let was = d.clone();
                 assert_eq!(super::super::check_cutting(&d).is_ok(), stays, "{by}");
@@ -292,7 +292,7 @@ mod tests {
         (l.name, l.hide, l.lock) = ("Named".into(), true, true);
         l.ops.clear();
         assert!(e != d && super::super::inputs_hash(&e, &f) == was);
-        e.loops[0].pts[0] += 1;
+        e.loops[0].pts.moving()[0] += 1;
         assert_ne!(super::super::inputs_hash(&e, &f), was);
     }
 

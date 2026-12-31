@@ -1,5 +1,6 @@
 //! CV2d increment 2: nearest point, node moves, smooth handles, node deletion, segment kinds and arc radius.
 use super::super::*;
+use super::plain;
 use std::collections::BTreeSet;
 use std::f64::consts::{FRAC_PI_2, PI};
 
@@ -171,10 +172,9 @@ fn a_smooth_node_turns_its_other_handle_and_keeps_its_length() {
 fn deleting_a_node_joins_its_segments_by_a_fixed_rule() {
     // two lines: one line
     let l = Contour::new([0.0, 0.0]).line([10.0, 5.0]).line([20.0, 0.0]);
-    assert_eq!(
-        l.without_nodes(&set(&[1])).unwrap(),
-        Contour::new([0.0, 0.0]).line([20.0, 0.0])
-    );
+    let one = l.without_nodes(&set(&[1])).unwrap();
+    assert_eq!([one.numbers().at(0), one.numbers().at(1)], [1, 3]);
+    assert_eq!(plain(one), Contour::new([0.0, 0.0]).line([20.0, 0.0]));
     // two cubics: one cubic with the outer handles
     let cc = Contour::new([0.0, 0.0])
         .cubic([0.0, 10.0], [5.0, 10.0], [10.0, 10.0])
@@ -210,11 +210,11 @@ fn deleting_a_node_joins_its_segments_by_a_fixed_rule() {
     assert_eq!(j.segs[2], Seg::Line { to: [0.0, 0.0] });
     // an open contour's end nodes take their segment with them
     assert_eq!(
-        l.without_nodes(&set(&[0])).unwrap(),
+        plain(l.without_nodes(&set(&[0])).unwrap()),
         Contour::new([10.0, 5.0]).line([20.0, 0.0])
     );
     assert_eq!(
-        l.without_nodes(&set(&[2])).unwrap(),
+        plain(l.without_nodes(&set(&[2])).unwrap()),
         Contour::new([0.0, 0.0]).line([10.0, 5.0])
     );
     // node 0 of a closed contour: the last segment and the first join, the contour starts at the old node 1

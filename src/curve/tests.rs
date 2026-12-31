@@ -5,10 +5,17 @@ mod edit;
 mod gestures;
 mod node_types;
 mod nodes;
+mod numbers;
 mod parts;
 mod snap;
 
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
+
+/// `c` with new numbers for its nodes: to compare the geometry of an edited one with a contour made at once.
+fn plain(mut c: Contour) -> Contour {
+    c.renumber(Numbers::default());
+    c
+}
 
 fn close(a: f64, b: f64, tol: f64) -> bool {
     (a - b).abs() <= tol

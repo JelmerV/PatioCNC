@@ -1,9 +1,9 @@
 //! A shape as a project file and a recovery copy hold it: every read and write of a [`LoopData`] goes through here, so the
 //! checks are made in one place. What each field means: the [module above](super).
-use super::super::{is_false, operation_ids, Fillet, FingerSpec, LoopData};
+use super::super::{is_false, operation_ids, Fillet, FingerSpec, LoopData, Points};
 use super::record::WireRecord;
 use super::{Native, NativeError};
-use crate::curve::{Contour, NodeType, Seg};
+use crate::curve::{Contour, NodeType, Numbers, Seg};
 use crate::ids::{LayerId, ObjectId, OperationId};
 use serde::de::{self, SeqAccess, Visitor};
 use serde::ser::SerializeSeq;
@@ -152,6 +152,45 @@ pub fn wire(c: &Contour) -> impl Serialize + '_ {
     }
 }
 
+/// A [`Fillet`] as it is read and written: its points with the runs of their numbers.
+#[derive(Clone, Serialize, Deserialize)]
+pub(in crate::model) struct FilletWire {
+    source: Vec<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ids: Option<Vec<u32>>,
+    radius: f64,
+    corners: Option<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    curve: bool,
+}
+
+impl From<Fillet> for FilletWire {
+    fn from(f: Fillet) -> Self {
+        let ids = f.source.numbers().runs();
+        FilletWire {
+            source: f.source.to_vec(),
+            ids: (!ids.is_empty()).then_some(ids),
+            radius: f.radius,
+            corners: f.corners,
+            curve: f.curve,
+        }
+    }
+}
+
+impl TryFrom<FilletWire> for Fillet {
+    type Error = NativeError;
+    fn try_from(w: FilletWire) -> Result<Self, NativeError> {
+        let mut source = crate::model::Points::new(w.source);
+        source.renumber(read_numbers(w.ids, source.count())?);
+        Ok(Fillet {
+            source,
+            radius: w.radius,
+            corners: w.corners,
+            curve: w.curve,
+        })
+    }
+}
+
 /// `LoopData` as it is read. The field order is the one it was always written in, so a legacy shape's bytes do not change.
 #[derive(Deserialize)]
 pub(in crate::model) struct LoopWire {
@@ -194,6 +233,9 @@ pub(in crate::model) struct LoopWire {
     ce: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pr: Option<WireRecord>,
+    /// The numbers of the nodes, as runs ([`Numbers::runs`]); none for 1, 2, 3….
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ids: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pts: Option<Vec<i64>>,
 }
@@ -239,6 +281,8 @@ struct LoopWireRef<'a> {
     ce: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pr: Option<WireRecord>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ids: Vec<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pts: Option<&'a [i64]>,
 }
@@ -288,9 +332,21 @@ impl Serialize for LoopData {
             cv: native.map(|n| WireContourRef::of(n.contour())),
             ce: native.and_then(Native::error_bound),
             pr: native.and_then(Native::primitive).map(WireRecord::of),
-            pts: native.is_none().then_some(pts.as_slice()),
+            ids: native
+                .map_or(pts.numbers(), |n| n.contour().numbers())
+                .runs(),
+            pts: native.is_none().then_some(pts),
         }
         .serialize(s)
+    }
+}
+
+/// The numbers of `count` nodes from the runs `ids` of a file.
+fn read_numbers(ids: Option<Vec<u32>>, count: usize) -> Result<Numbers, NativeError> {
+    match ids {
+        Some(runs) if runs.is_empty() => Err(NativeError::NodeNumbers),
+        Some(runs) => Numbers::from_runs(&runs, count).ok_or(NativeError::NodeNumbers),
+        None => Ok(Numbers::default()),
     }
 }
 
@@ -314,7 +370,7 @@ impl TryFrom<LoopWire> for LoopData {
             lock: w.lock,
             start: w.start,
             arr: w.arr,
-            pts: Vec::new(),
+            pts: Points::default(),
             cv: None,
         };
         let Some(cv) = w.cv else {
@@ -324,7 +380,8 @@ impl TryFrom<LoopWire> for LoopData {
             if w.pr.is_some() {
                 return Err(NativeError::BadRecord);
             }
-            l.pts = w.pts.ok_or(NativeError::NoGeometry)?;
+            l.pts = crate::model::Points::new(w.pts.ok_or(NativeError::NoGeometry)?);
+            l.pts.renumber(read_numbers(w.ids, l.pts.count())?);
             return Ok(l);
         };
         if w.pts.is_some() {
@@ -363,6 +420,7 @@ impl TryFrom<LoopWire> for LoopData {
                 .and_then(|t| contour.with_types(t).ok())
                 .ok_or(NativeError::NodeTypes)?;
         }
+        contour.renumber(read_numbers(w.ids, contour.node_count())?);
         l.set_native(contour, w.ce)?;
         if let Some(pr) = w.pr {
             l.attach_primitive(pr.read()?)?;

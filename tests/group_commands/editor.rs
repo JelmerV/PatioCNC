@@ -34,7 +34,7 @@ fn cut(d: &ProjectData) -> Vec<Vec<i64>> {
     let mut all: Vec<_> = expand::cutting(d)
         .loops
         .iter()
-        .map(|l| l.pts.clone())
+        .map(|l| l.pts.to_vec())
         .collect();
     all.sort();
     all
@@ -59,7 +59,7 @@ fn a_group_in_the_opened_one_is_moved_there() {
         let shown: Vec<_> = expand::cutting(session.data())
             .loops
             .iter()
-            .map(|l| l.pts.clone())
+            .map(|l| l.pts.to_vec())
             .collect();
         assert!(
             shown.iter().all(|s| cut(&before).contains(s)),

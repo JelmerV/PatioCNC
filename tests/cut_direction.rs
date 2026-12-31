@@ -2,7 +2,7 @@
 //! and a conventional cut has it on the left. Every kind of operation that has a direction is cut here in a stock of its own from the
 //! final G-code, and judged by the wood that goes and the wall that stays, not by which way round a contour is drawn.
 use patiocnc_core::ids::{ObjectId, OperationId};
-use patiocnc_core::model::{Machine, OpParams, Operation, Tool};
+use patiocnc_core::model::{Machine, OpParams, Operation, Points, Tool};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::post::Dialect;
 use patiocnc_core::replay::replay;
@@ -335,7 +335,7 @@ fn the_direction_does_not_depend_on_how_an_outline_was_drawn() {
             let before = area(&d);
             for l in &mut d.loops {
                 let turned: Vec<_> = l.pts.chunks(2).rev().flatten().copied().collect();
-                l.pts = turned;
+                l.pts = Points::new(turned);
             }
             let after = area(&d);
             assert!(

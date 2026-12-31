@@ -365,6 +365,7 @@ impl Contour {
             shift += added.get(k).copied().unwrap_or(0);
         }
         let keep = map.iter().copied().enumerate();
+        self.carry_numbers(&mut c, keep.clone());
         self.carry_types(&mut c, keep.filter(|(k, _)| !reread.contains(k)));
         c.validate()?;
         if c.closed && c.signed_area().abs() < MIN_AREA_MM2 {

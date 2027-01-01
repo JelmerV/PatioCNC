@@ -673,6 +673,54 @@ fn a_sheet_made_in_the_part_editor_stays_where_it_was_made() {
     assert_eq!((&d.sheets, now(&d)), (&deeper.sheets, want));
 }
 
+/// A group that is linked, in an opened group: its copies outside change with it, and a new sheet keeps off them as they are now, a plug
+/// too, also in a group opened in that one and after an undo.
+#[test]
+fn a_sheet_made_in_the_part_editor_keeps_off_linked_copies_that_grew() {
+    use commands::{groups, modify, parts as pc};
+    let (mut d, _, [pocket, plug]) = opened();
+    let mut out = d.ops[0].clone();
+    (out.id, out.p.kind) = (OperationId::from_wire(50).unwrap(), OpKind::Outside);
+    let cut = out.id;
+    d.ops.push(out);
+    d.oid = 50;
+    let q = cut_rect(&mut d, cut, 20.0, 110.0);
+    let q = parts::make_part(&mut d, &[q].into(), "Q").unwrap();
+    let held = d.instances.iter().map(|i| i.id).collect();
+    let mut m = doc(d);
+    // the copy lies right of the shape where the next sheet would go
+    groups::duplicate_linked(&mut m, &[q].into(), [320.0, 0.0]).unwrap();
+    groups::group(&mut m, &held).unwrap();
+    let outer = m.data().instances.iter().map(|i| i.id).max().unwrap();
+
+    let mut p = m.session(parts::edit_session(m.data(), outer).unwrap());
+    let mut s = p.session(parts::edit_session(p.data(), q).unwrap());
+    let far = shapes::new_rect([170.0, 110.0], [180.0, 120.0], 0.0, Some(cut));
+    modify::add_shape(&mut s, far).unwrap();
+    pc::commit_session(&mut p, q, "Q", s.data()).unwrap();
+    let place = |p: &ProjectData| {
+        let mut p = p.clone();
+        let own = PlugPlace::New(plug_stock(&p.stock));
+        shapes::put_plug_on_sheet(&mut p, pocket, plug, &own).unwrap();
+        p
+    };
+    let made = place(p.data());
+    assert!(made.sheets[0].x > 500.0, "{}", made.sheets[0].x);
+    // a group beside it, opened in the opened one, knows it as well
+    let other = (p.data().instances.iter().find(|i| i.id != q)).unwrap().id;
+    let deeper = parts::edit_session(p.data(), other).unwrap();
+    assert_eq!(place(&deeper).sheets[0].x, made.sheets[0].x);
+
+    let want = now(&made);
+    let mut done = m.data().clone();
+    assert!(parts::commit_session(&mut done, outer, &made));
+    assert_eq!((&done.sheets, now(&done)), (&made.sheets, want));
+
+    p.undo(Scope::All).unwrap();
+    let x = place(p.data()).sheets[0].x;
+    assert!(x > 350.0 && x < 500.0, "as it was: {x}");
+}
+
 /// An opened group does not show the parts of others, but its plug keeps off them on a sheet that is there, and the sheet that it leaves
 /// stays when they are cut from it.
 #[test]

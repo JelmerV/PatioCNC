@@ -143,6 +143,8 @@ pub struct Around {
     pub drawn: Vec<[f64; 4]>,
     /// The boxes of the shapes that are cut, each with its operations.
     pub cut: Vec<(Vec<OperationId>, [f64; 4])>,
+    /// Where it places definitions that the opened group holds too: those copies change along with it.
+    pub linked: Vec<PartInstance>,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array

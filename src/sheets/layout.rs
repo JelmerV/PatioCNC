@@ -3,7 +3,7 @@
 //! What moves with a sheet are [`Parcels`]: the drawn things that lie on it, each with what must stay with it (the originals of one live
 //! array, the letters of a text, a linked offset and its source). Everything moves by whole millimetres, so what is cut does not change.
 //! The copies of a live array follow their originals. When something cannot go with its sheet, the change is refused ([`Cuts`]).
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::divided::{self, Home, Homes};
 use super::effects::{taken_in, Cuts, Effects, Standings};
@@ -87,8 +87,40 @@ pub(crate) fn relief_box(d: &ProjectData) -> Option<Box4> {
 /// project has round it.
 fn drawn(d: &ProjectData) -> Vec<Box4> {
     let mut out = drawn_beside(d, ObjectId::NONE);
-    out.extend(d.opened.iter().flat_map(|o| &o.around.drawn));
+    out.extend(drawn_around(d));
     out
+}
+
+/// The boxes of what the project has round an opened group: as it was opened, and its linked copies there as they are now.
+fn drawn_around(d: &ProjectData) -> Vec<Box4> {
+    let Some(o) = &d.opened else { return vec![] };
+    let defs = Defs::new(d);
+    let linked = o.around.linked.iter();
+    (o.around.drawn.iter().copied())
+        .chain(linked.filter_map(|i| parts::part_bbox_in(&defs, i)))
+        .collect()
+}
+
+/// The boxes of what is cut outside an opened group, each with its operations: as [`drawn_around`].
+pub(crate) fn cut_around(d: &ProjectData) -> Vec<(Vec<OperationId>, Box4)> {
+    let Some(o) = &d.opened else { return vec![] };
+    let mut out = o.around.cut.clone();
+    if !o.around.linked.is_empty() {
+        let linked = ProjectData {
+            loops: vec![],
+            arrays: vec![],
+            instances: o.around.linked.clone(),
+            ..d.clone()
+        };
+        let x = crate::expand::for_cutting(&linked);
+        out.extend(x.data.loops.iter().filter_map(cut_box));
+    }
+    out
+}
+
+/// The operations of a shape that is cut, and its box.
+fn cut_box(l: &LoopData) -> Option<(Vec<OperationId>, Box4)> {
+    (!l.ops.is_empty()).then(|| Some((l.ops.clone(), shapes::bbox(l)?)))?
 }
 
 /// [`drawn`] without placed group `group`, and without what is round an opened one.
@@ -106,12 +138,15 @@ fn drawn_beside(d: &ProjectData, group: ObjectId) -> Vec<Box4> {
         .collect()
 }
 
-/// What `d` has outside placed group `group`, for the drawing of that group once it is opened.
-pub(crate) fn around(d: &ProjectData, group: ObjectId) -> Around {
-    let mut out = d
-        .opened
-        .as_ref()
-        .map_or_else(Around::default, |o| (*o.around).clone());
+/// What `d` has outside placed group `group`, for the drawing of that group once it is opened. `held`: the definitions in it.
+pub(crate) fn around(d: &ProjectData, group: ObjectId, held: &HashSet<ObjectId>) -> Around {
+    let above = d.opened.as_ref().map(|o| &o.around);
+    let mut out = Around {
+        sheets: above.map_or_else(Vec::new, |a| a.sheets.clone()),
+        drawn: drawn_around(d),
+        cut: cut_around(d),
+        linked: vec![],
+    };
     for s in &d.sheets {
         if !out.sheets.contains(&s.id) {
             out.sheets.push(s.id);
@@ -121,11 +156,31 @@ pub(crate) fn around(d: &ProjectData, group: ObjectId) -> Around {
     out.drawn.extend(drawn_beside(d, group));
     let x = crate::expand::for_cutting(d);
     let outside = (x.data.loops.iter().zip(&x.provenance))
-        .filter(|(l, from)| {
-            !l.ops.is_empty() && (from.instance != Some(group) || from.cell.is_some())
-        })
-        .filter_map(|(l, _)| Some((l.ops.clone(), shapes::bbox(l)?)));
-    out.cut.extend(outside);
+        .filter(|(_, from)| from.instance != Some(group) || from.cell.is_some());
+    out.cut.extend(outside.filter_map(|(l, _)| cut_box(l)));
+    if held.is_empty() {
+        return out;
+    }
+    let defs = Defs::new(d);
+    let placed = (crate::expand::placements(d).into_iter())
+        .filter(|(i, cell)| i.id != group || cell.is_some())
+        .map(|(i, _)| i)
+        .chain(above.iter().flat_map(|a| a.linked.iter().cloned()));
+    for top in placed {
+        // the outermost ones: what is in them goes along
+        let mut inside: Vec<bool> = vec![];
+        for l in defs.levels(&top) {
+            let within = (l.parent).is_some_and(|k| inside.get(k).copied().unwrap_or(false));
+            let held = held.contains(&l.part.id);
+            if held && !within {
+                out.linked.push(PartInstance {
+                    arr: None,
+                    ..l.place.into_owned()
+                });
+            }
+            inside.push(held || within);
+        }
+    }
     out
 }
 
@@ -613,9 +668,11 @@ pub(crate) fn restock(
     Ok((effects, note))
 }
 
-/// What a new board has to say: what the sheet takes in, and what does not fit it.
-fn said(e: &Effects, note: Option<String>) -> Option<String> {
-    let all: Vec<String> = taken_in(e.started.len()).into_iter().chain(note).collect();
+/// What a new board of `d` has to say: what the sheet takes in, and what does not fit it.
+fn said(d: &ProjectData, e: &Effects, note: Option<String>) -> Option<String> {
+    let all: Vec<String> = (taken_in(d, e.started.len(), e.relief_started).into_iter())
+        .chain(note)
+        .collect();
     (!all.is_empty()).then(|| all.join(" "))
 }
 
@@ -634,7 +691,7 @@ pub(crate) fn set_size(
 /// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know.
 pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> Option<String> {
     match restock(d, 0, stock) {
-        Ok((e, note)) => said(&e, note),
+        Ok((e, note)) => said(d, &e, note),
         Err(e) => Some(e.to_string()),
     }
 }

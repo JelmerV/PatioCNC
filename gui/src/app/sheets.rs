@@ -3,7 +3,7 @@ use super::{App, Drag, Level, Mode};
 use crate::canvas::sheets::Waiting;
 use crate::canvas::tools::{CanvasEvent, ToolFrame};
 use eframe::egui;
-use patiocnc_core::commands::panel::{Intent, Note};
+use patiocnc_core::commands::panel::Note;
 use patiocnc_core::commands::{sheets as commands, Outcome};
 use patiocnc_core::document::edit::EditError;
 use patiocnc_core::i18n::{tr, tr_n, tr_nf};
@@ -196,15 +196,7 @@ impl App {
         // all sheets come in view, the new one among them
         self.canvas.fit_pending = true;
         let mut say = vec![];
-        let n = made.effects.stopped.len();
-        if n > 0 {
-            say.push(tr_n(
-                n as u64,
-                "With a second sheet, {n} object beside the sheets is no longer cut.",
-                "With a second sheet, {n} objects beside the sheets are no longer cut.",
-            ));
-        }
-        say.extend(relief_note(self.doc.data(), &made.effects));
+        say.extend(second_sheet_notes(self.doc.data(), &made.effects));
         if made.left_out > 0 {
             say.push(tr_n(made.left_out as u64, "{n} copy of a grid array is not on the new sheet, because the array also reaches beyond this one.", "{n} copies of a grid array are not on the new sheet, because the array also reaches beyond this one."));
         }
@@ -218,6 +210,23 @@ impl App {
         self.say_of_sheets(say);
     }
 
+    /// After a command that may have made a sheet for a plug: the new one comes in view with the others, and what lies beside the sheets
+    /// from now on is said. `before`: the project before it.
+    pub(crate) fn show_plug_sheet(&mut self, before: &patiocnc_core::model::ProjectData) {
+        let d = self.doc.data();
+        if d.sheets
+            .iter()
+            .all(|s| sheets::index_of(before, s.id).is_some())
+        {
+            return;
+        }
+        let say = (sheets::second_sheet(before, d).iter())
+            .flat_map(|e| second_sheet_notes(d, e))
+            .collect();
+        self.canvas.fit_pending = true;
+        self.say_of_sheets(say);
+    }
+
     /// Says what a change to the sheets did, with an Undo button.
     fn say_of_sheets(&mut self, say: Vec<String>) {
         if !say.is_empty() {
@@ -226,46 +235,81 @@ impl App {
         }
     }
 
-    /// Says what a new board did to its sheet, or why it was refused. What the one before it said goes: it is about another size.
-    /// `was`: the edit version before it, when it went on with the step that made that one.
-    pub(crate) fn say_of_board(&mut self, was: Option<u64>, intent: &Intent, note: Option<Note>) {
-        let sheet = match intent {
-            Intent::Sheet(id, _) => *id,
-            _ => ObjectId::NONE,
-        };
-        let told = self.ui.board_told.take();
-        let mut taken = Selection::default();
-        // the frames of one step count together, as one undo takes them all back
-        let same = |t: &&BoardTold| t.sheet == sheet && Some(t.ver) == was;
-        if let Some(t) = told.as_ref().filter(same) {
-            taken.clone_from(&t.taken);
+    /// What [`App::say_of_board`] has to know of sheet `id` from before its new board.
+    pub(crate) fn board_before(&self, id: ObjectId) -> BoardBefore {
+        let s = sheets::or_first(self.doc.data(), id).stock;
+        BoardBefore {
+            sheet: id,
+            size: [s.w, s.h],
+            ver: self.doc.edit_ver(),
+            joins: self.doc.in_continuous(),
         }
-        let (text, undo) = match note {
+    }
+
+    /// Says what a new board did to its sheet, or why it was refused. What the one before it said goes: it is about another size. What
+    /// the sheet took in just before stays said while that is still on it, and its Undo takes back the sizes since then too.
+    pub(crate) fn say_of_board(&mut self, was: &BoardBefore, note: Option<Note>) {
+        let told = self.ui.board_told.take();
+        let before = (told.as_ref()).filter(|t| (t.sheet, t.ver) == (was.sheet, was.ver));
+        // the frames of one step count together, as one undo takes them all back
+        let step = before.filter(|_| was.joins);
+        let (mut taken, mut relief) =
+            step.map_or_else(Default::default, |t| (t.taken.clone(), t.relief));
+        let from = step.map_or(was.size, |t| t.from);
+        let mut kept = None;
+        let (mut text, undo) = match note {
             Some(Note::Sheet(why)) => (Some(why), false),
             Some(Note::Reboard(done)) => {
-                taken.extend(done.effects.started.iter().copied());
-                taken.retain(|id| !done.effects.stopped.contains(id));
-                let all: Vec<String> = (sheets::taken_in(taken.len()).into_iter())
-                    .chain(done.note)
-                    .collect();
+                let e = &done.effects;
+                taken.extend(e.started.iter().copied());
+                taken.retain(|id| !e.stopped.contains(id));
+                relief = (relief || e.relief_started) && !e.relief_stopped;
+                let takes = sheets::taken_in(self.doc.data(), taken.len(), relief);
+                if takes.is_none() && done.note.is_none() {
+                    let still = |o: &TakenIn| {
+                        o.what.is_disjoint(&e.stopped) && !(o.relief && e.relief_stopped)
+                    };
+                    kept = before.and_then(|t| t.offer.clone()).filter(still);
+                }
+                let all: Vec<String> = takes.into_iter().chain(done.note).collect();
                 ((!all.is_empty()).then(|| all.join(" ")), true)
             }
             Some(Note::Fingers(m)) => (Some(m), false),
             Some(Note::GeometryReused) | None => (None, false),
         };
-        match &text {
-            Some(m) if undo => self.say_of_sheets(vec![m.clone()]),
-            Some(m) => self.say(Level::Warning, m.clone()),
-            None if told.is_some_and(|t| t.text.is_some() && t.text == self.ui.error) => {
-                self.ui.error = None;
+        let now = self.doc.edit_ver();
+        let shown = (told.as_ref()).filter(|t| t.text.is_some() && t.text == self.ui.error);
+        let mut offer = None;
+        match (text.clone(), shown) {
+            (Some(m), _) if undo => {
+                offer = (!taken.is_empty() || relief).then_some(TakenIn {
+                    what: taken.clone(),
+                    relief,
+                    size: from,
+                    steps: 1,
+                });
+                self.say_of_sheets(vec![m]);
             }
-            None => {}
+            (Some(m), _) => self.say(Level::Warning, m),
+            (None, Some(t)) => match kept {
+                Some(mut o) => {
+                    o.steps += usize::from(!was.joins && now != was.ver);
+                    offer = Some(o);
+                    text.clone_from(&t.text);
+                    self.ui.undo_offer = Some(now);
+                }
+                None => self.ui.error = None,
+            },
+            (None, None) => {}
         }
         self.ui.board_told = Some(BoardTold {
-            sheet,
-            ver: self.doc.edit_ver(),
+            sheet: was.sheet,
+            ver: now,
+            from,
             taken,
+            relief,
             text,
+            offer,
         });
     }
 
@@ -365,8 +409,30 @@ impl App {
         if self.action_button(ui, super::actions::ActionId::Undo, button) {
             self.ui.undo_offer = None;
             self.ui.error = None;
+            let told = self.ui.board_told.take().filter(|t| t.ver == version);
+            if let Some((id, back)) = told.and_then(|t| Some((t.sheet, t.offer?))) {
+                let size = |a: &Self| {
+                    let s = sheets::or_first(a.doc.data(), id).stock;
+                    [s.w, s.h]
+                };
+                for _ in 1..back.steps {
+                    if size(self) == back.size {
+                        break;
+                    }
+                    self.do_undo();
+                }
+            }
         }
     }
+}
+
+/// A sheet just before it gets a new board ([`App::board_before`]).
+pub(crate) struct BoardBefore {
+    sheet: ObjectId,
+    size: [f64; 2],
+    ver: u64,
+    /// The change goes on with the undo step that is open.
+    joins: bool,
 }
 
 /// What [`App::say_of_board`] said last.
@@ -375,9 +441,39 @@ pub struct BoardTold {
     sheet: ObjectId,
     /// The edit version after it.
     ver: u64,
+    /// The size before that step.
+    from: [f64; 2],
     /// What the sheet took in during that step.
     taken: Selection,
+    /// The relief too.
+    relief: bool,
     text: Option<String>,
+    /// What the message on screen says that the sheet took in, in that step or one before it.
+    offer: Option<TakenIn>,
+}
+
+/// What a growing sheet took in, and how to take that back.
+#[derive(Clone)]
+struct TakenIn {
+    what: Selection,
+    relief: bool,
+    /// The size before it.
+    size: [f64; 2],
+    /// How many undo steps there are since then, at most.
+    steps: usize,
+}
+
+/// What a second sheet did to what lies beside the first.
+fn second_sheet_notes(d: &patiocnc_core::model::ProjectData, e: &Effects) -> Vec<String> {
+    let n = e.stopped.len();
+    let objects = (n > 0).then(|| {
+        tr_n(
+            n as u64,
+            "With a second sheet, {n} object beside the sheets is no longer cut.",
+            "With a second sheet, {n} objects beside the sheets are no longer cut.",
+        )
+    });
+    objects.into_iter().chain(relief_note(d, e)).collect()
 }
 
 fn moved_note(e: &Effects) -> Option<String> {

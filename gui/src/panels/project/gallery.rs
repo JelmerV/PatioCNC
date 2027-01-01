@@ -7,11 +7,16 @@ use patiocnc_core::i18n::{tr, tr_f};
 
 impl App {
     pub(super) fn apply_panel_intent(&mut self, ui: &mut Ui, intent: &Intent) {
-        let was = (self.doc.in_continuous()).then(|| self.doc.edit_ver());
+        let board = match intent {
+            Intent::Stock(_) => Some(patiocnc_core::ids::ObjectId::NONE),
+            Intent::Sheet(id, _) => Some(*id),
+            _ => None,
+        };
+        let was = board.map(|id| self.board_before(id));
         let r = patiocnc_core::commands::panel::apply(&mut self.doc, intent);
         let note = self.command(r).flatten();
-        if let Intent::Stock(_) | Intent::Sheet(..) = intent {
-            return self.say_of_board(was, intent, note);
+        if let Some(was) = &was {
+            return self.say_of_board(was, note);
         }
         match note {
             Some(Note::Fingers(m) | Note::Sheet(m)) => self.say(crate::app::Level::Warning, m),

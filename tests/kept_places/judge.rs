@@ -359,6 +359,14 @@ fn wanted(
     }
     for c in &old.corners {
         match f.node(*c) {
+            // (where the outline has two nodes, the one that was picked can be the one that was cut)
+            Some(_)
+                if recut
+                    && old.line.twice(*c)
+                    && !seen.corners.iter().any(|d| far(*c, *d) < SAME) =>
+            {
+                say = Some(What::Corner);
+            }
             Some(q) => want.corners.push((q, CHANGED)),
             None => say = Some(What::Corner),
         }

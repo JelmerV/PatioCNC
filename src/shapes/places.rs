@@ -345,6 +345,9 @@ pub fn points_of(l: &LoopData, of: impl IntoIterator<Item = u32>) -> Vec<usize> 
     of.into_iter().filter_map(point).collect()
 }
 
+/// How far (mm) the outline goes past a place that a cut corner took, for the place to be at the nearest there.
+const CUT_MM: f64 = 0.1;
+
 /// An outline measured along its length.
 struct Line<'a> {
     e: Edges<'a>,
@@ -896,6 +899,10 @@ impl Run {
                 return Now::Moved(of.new.place(share));
             }
         }
+        // a corner beside it that was cut off can take its whole side away: then the nearest there is
+        let near = self.to.as_ref().map(|to| to.of(of.old.at(s)));
+        let near = near.and_then(|p| of.new.on(t, u - t, p, CUT_MM));
+        let share = near.map_or(share, |x| x.0);
         // an outline with hardly anything of the old one is another one, which only touches it
         match of.both.is_empty() && self.long(of) < SAME_OUTLINE * of.old.len {
             true => Now::Moved(of.new.place(share)),

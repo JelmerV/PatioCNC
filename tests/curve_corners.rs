@@ -285,7 +285,7 @@ fn a_linked_fillet_is_a_curve_wherever_it_is() {
 #[test]
 fn a_tab_on_a_side_that_a_chamfer_takes_away_stays_beside_it() {
     for (short, size) in [(2.0, 5.0), (2.0, 1.0), (1.2, 3.0), (0.6, 2.0)] {
-        for share in [0.1, 0.3, 0.5, 0.8] {
+        for share in [0.1, 0.3, 0.45, 0.48, 0.5, 0.8] {
             let c = path(&[
                 [10., 10.],
                 [90., 10.],
@@ -507,4 +507,65 @@ fn nothing_moves_on_a_rounded_outline_that_is_reversed() {
 fn reverse(d: &mut Document, id: ObjectId) {
     let o = commands::curves::reverse_curves(d, &[id].into()).expect("reversed");
     assert_eq!(o.value, 1);
+}
+
+/// A linked fillet whose radius does not fit for a while is stretched with its source meanwhile, and made again once it fits: its start
+/// goes along with its side.
+#[test]
+fn a_linked_fillet_that_did_not_fit_for_a_while_keeps_its_start() {
+    let sides = [
+        (0, 0.5),
+        (2, 0.1),
+        (2, 0.5),
+        (2, 0.9),
+        (3, 0.5),
+        (5, 0.3),
+        (6, 0.5),
+    ];
+    for (k, t) in sides {
+        for to in [[140.0, 50.0], [60.0, 90.0], [100.0, 25.0]] {
+            made_again_at(k, t, to);
+        }
+    }
+}
+
+fn made_again_at(k: usize, t: f64, [w, h]: [f64; 2]) {
+    let c = path(&[[10., 10.], [70., 10.], [80., 40.], [40., 60.], [10., 50.]]);
+    let (mut d, id) = doc_of(c);
+    let f = Feature::Fillet {
+        source: id,
+        radius_mm: 6.0,
+        corners: Some([2, 4].into()),
+    };
+    commands::linked::put(&mut d, None, f, None).expect("made");
+    let own = |l: &&LoopData| l.id != id;
+    let of = d.data().loops.iter().find(own).expect("the result").id;
+    let side = contour(shape(&d, of)).eval(k, t).expect("a point");
+    scripted::run(&mut d, None, |d| {
+        let l = d.loops.iter_mut().find(|l| l.id == of).expect("there");
+        l.start = places::nearest(l, side);
+    })
+    .expect("a start");
+    let start = |d: &Document| places::start_point(shape(d, of)).expect("a start");
+    assert!(apart(&[start(&d)], &[side]) < 0.01);
+    let mut size = |to: [f64; 2]| {
+        let orig: Vec<_> = (d.data().loops.iter()).map(|l| (l.id, l.clone())).collect();
+        let old = shapes::bbox(shape(&d, id)).expect("a box");
+        let new = [old[0], old[1], old[0] + to[0], old[1] + to[1]];
+        let all: Selection = orig.iter().map(|l| l.0).collect();
+        modify::resize_drag(&mut d, &all, &orig, old, new).expect("resized");
+        d.end_continuous();
+        (radii(contour(shape(&d, of))), start(&d))
+    };
+    let (small, _) = size([1.4, 1.0]);
+    assert!(small.iter().all(|r| *r < 0.2), "still fits: {small:?}");
+    let (round, at) = size([w, h]);
+    assert!(round.iter().all(|r| (r - 6.0).abs() < 1e-6), "{round:?}");
+    let want = [
+        10.0 + w / 70.0 * (side[0] - 10.0),
+        10.0 + h / 50.0 * (side[1] - 10.0),
+    ];
+    let off = apart(&[at], &[want]);
+    // it keeps its share of the side, which is shorter by what the rounded corners take more than the stretched ones did
+    assert!(off < 3.0, "{k} {t} {w} {h}: {off}");
 }

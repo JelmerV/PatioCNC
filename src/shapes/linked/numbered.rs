@@ -117,31 +117,50 @@ fn shifted(a: &[[i64; 2]], b: &[[i64; 2]]) -> Option<usize> {
     firsts.next().filter(|_| firsts.next().is_none())
 }
 
-/// The one node of `b` that the first of `a` is, when both have straight and bowed sides in the same order, and whether `b` runs the
-/// other way: for a fillet that could not be made for a while and was stretched meanwhile. None when two would do.
-fn alike(a: &LoopData, b: &LoopData) -> Option<(usize, bool)> {
-    let bowed = |l: &LoopData| -> Option<Vec<bool>> {
-        let segs = &l.native()?.contour().segs;
-        Some(
-            segs.iter()
-                .map(|s| !matches!(s, Seg::Line { .. }))
-                .collect(),
-        )
-    };
-    let (x, y) = (bowed(a)?, bowed(b)?);
+/// The straight sides of a curve, and what is bowed between two of them: the node each begins at, how many segments it has and
+/// whether it is bowed. A corner that was stretched can have more segments than the arc it was.
+fn runs(l: &LoopData) -> Option<Vec<(usize, usize, bool)>> {
+    let segs = &l.native()?.contour().segs;
+    let n = segs.len();
+    let bowed = |k: usize| !matches!(segs[k % n], Seg::Line { .. });
+    let first = (0..n).find(|&k| !bowed(k))?;
+    let mut out: Vec<(usize, usize, bool)> = vec![];
+    for k in first..first + n {
+        match out.last_mut() {
+            Some(last) if last.2 && bowed(k) => last.1 += 1,
+            _ => out.push((k % n, 1, bowed(k))),
+        }
+    }
+    Some(out)
+}
+
+/// The nodes of `a` that `b` has, and whether that runs the other way, when both have straight and bowed sides in the same order: for a
+/// fillet that could not be made for a while and was stretched meanwhile. None when that fits at more than one place.
+fn alike(a: &LoopData, b: &LoopData) -> Option<(Vec<(usize, usize)>, bool)> {
+    let (x, y) = (runs(a)?, runs(b)?);
     let n = x.len();
-    if n != y.len() || n == 0 {
+    if n != y.len() {
         return None;
     }
     let back = (twice_area(a) > 0.0) != (twice_area(b) > 0.0);
-    // the side that leaves a node arrives there when it runs back
-    let side = |shift: usize, i: usize| match back {
-        true => (shift + 2 * n - i - 1) % n,
+    let other = |shift: usize, i: usize| match back {
+        true => (shift + n - i) % n,
         false => (shift + i) % n,
     };
-    let mut firsts = (0..n).filter(|&k| (0..n).all(|i| x[i] == y[side(k, i)]));
-    let first = firsts.next()?;
-    firsts.next().is_none().then_some((first, back))
+    let mut shifts = (0..n).filter(|&s| (0..n).all(|i| x[i].2 == y[other(s, i)].2));
+    let shift = shifts.next().filter(|_| shifts.next().is_none())?;
+    let (from, to) = (a.nodes().len(), b.nodes().len());
+    let mut pairs = vec![];
+    for (i, &(node, count, _)) in x.iter().enumerate() {
+        let (first, many, _) = y[other(shift, i)];
+        // where the other begins, and with as many segments the nodes inside too
+        let inside = if count == many { count } else { 1 };
+        pairs.extend((0..inside).map(|k| {
+            let on = if back { first + many - k } else { first + k };
+            ((node + k) % from, on % to)
+        }));
+    }
+    Some((pairs, back))
 }
 
 /// Gives `now`, which is made in the place of the result `was`, the numbers of the points it still has. `before`: the
@@ -208,7 +227,7 @@ pub(super) fn again(
         .or_else(as_it_was)
         .or_else(by_name)
         .or_else(|| shifted(&a, &b).map(|k| all((k, false))))
-        .or_else(|| alike(was, now).map(all));
+        .or_else(|| alike(was, now).map(|(pairs, back)| put(pairs, back)));
     match numbers {
         Some(numbers) => now.renumber(numbers),
         None => now.number_as(was),

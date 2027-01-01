@@ -97,6 +97,12 @@ impl Line {
         (self.along[k] + t * len2.sqrt(), off)
     }
 
+    /// Whether two of its nodes are at `p`.
+    pub fn twice(&self, p: P) -> bool {
+        let at = |k: &usize| far(self.node(*k).0, p) < 1e-3;
+        (0..self.nodes.len()).filter(at).count() > 1
+    }
+
     /// Every place within `within` (mm) of `p`, one for each time the outline passes: how far along.
     pub fn passes(&self, p: P, within: f64) -> Vec<f64> {
         let mut out: Vec<(f64, f64)> = vec![];

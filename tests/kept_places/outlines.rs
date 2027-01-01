@@ -413,6 +413,7 @@ pub fn tool_to_curve(s: &mut Stage) -> Option<Did> {
 
 /// A click of Trim on a shape, loose or in a group, that a new line or circle crosses at two places, or on that one.
 pub fn trimmed(s: &mut Stage) -> Option<Did> {
+    let arch = s.r.chance(3).then(|| flat_or_round(s)).flatten();
     let d = s.doc.data();
     let made = seen::made(d);
     let view = trim::in_view(&s.doc).to_vec();
@@ -421,7 +422,8 @@ pub fn trimmed(s: &mut Stage) -> Option<Did> {
         !made.contains(&l.id) && l.pt.is_none() && l.arr.is_none() && open(l.id)
     };
     let all: Vec<&LoopData> = view.iter().filter(fits).collect();
-    let l = s.r.of(&all)?;
+    let arch = all.iter().find(|l| Some(l.id) == arch).copied();
+    let l = arch.or_else(|| s.r.of(&all))?;
     let line = Line::of(l);
     let [a, b] = [0, 1].map(|_| line.at(s.r.unit() * line.len()));
     let apart = far(a, b);
@@ -430,8 +432,21 @@ pub fn trimmed(s: &mut Stage) -> Option<Did> {
     }
     let along = |k: f64| [0, 1].map(|i| a[i] + k * (b[i] - a[i]));
     let over = s.r.from(3.0, 20.0) / apart;
-    let wall = if s.r.chance(2) {
-        Contour::new(along(-over)).line(along(1.0 + over))
+    let wall = if arch.is_some() && !s.r.chance(4) || s.r.chance(6) {
+        // (a hole on it)
+        let by = [0, 1].map(|_| s.r.from(-1.0, 1.0));
+        Contour::circle_of([a[0] + by[0], a[1] + by[1]], s.r.from(2.0, 12.0)).ok()?
+    } else if arch.is_some() || s.r.chance(2) {
+        let bend = if s.r.chance(2) {
+            s.r.from(-0.03, 0.03)
+        } else {
+            0.0
+        };
+        let (from, to) = (along(-over), along(1.0 + over));
+        match bend == 0.0 {
+            true => Contour::new(from).line(to),
+            false => Contour::new(from).arc(to, bend),
+        }
     } else {
         let by = s.r.from(-apart, apart);
         let middle = along(0.5);
@@ -511,6 +526,38 @@ pub fn trimmed(s: &mut Stage) -> Option<Did> {
         id = wall;
     }
     None
+}
+
+/// A new shape: the arched top of a door, which is a very flat arc, alone or on its two posts, or a plate with round corners.
+fn flat_or_round(s: &mut Stage) -> Option<ObjectId> {
+    let ops = s.r.of(&s.doc.data().loops)?.ops.clone();
+    let at = [s.r.from(-200.0, 400.0), s.r.from(-200.0, 400.0)];
+    // (the judge follows places along short straight pieces, which are too coarse for it on a much larger one)
+    let w = s.r.from(150.0, 900.0);
+    let to = |x: f64, y: f64| [at[0] + x, at[1] + y];
+    let bend = if s.r.chance(2) { 1.0 } else { -1.0 } * 0.004 * 20f64.powf(s.r.unit());
+    let c = match s.r.below(3) {
+        0 => Contour::new(to(0.0, 0.0)).arc(to(w, 0.0), bend),
+        1 => {
+            let c = Contour::new(to(0.0, 0.0))
+                .line(to(w, 0.0))
+                .line(to(w, 300.0));
+            c.arc(to(0.0, 300.0), bend).close().ok()?
+        }
+        _ => {
+            let l = shapes::new_rect(to(0.0, 0.0), to(w, 120.0), s.r.from(1.0, 50.0), None);
+            l.outline()?.into_owned()
+        }
+    };
+    let mut new = LoopData::default();
+    new.set_native(c, None).ok()?;
+    new.ops = ops;
+    let id = *commands::add_shapes(&mut s.doc, None, vec![new])
+        .ok()?
+        .value
+        .first()?;
+    drawing::mark(&mut s.doc, &mut s.r, id);
+    Some(id)
 }
 
 pub fn extended(s: &mut Stage) -> Option<Did> {

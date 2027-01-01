@@ -63,9 +63,20 @@ impl Cuts {
                 let (s, t) = (beside(*y, x.0), beside(*y, x.1));
                 let (u, v) = (beside(*x, y.0), beside(*x, y.1));
                 let well = |a: f64, b: f64| a * b < 0.0 && a.abs().min(b.abs()) > NEAR;
-                if well(s, t) && well(u, v) && !(own && next) {
+                let meet = s * t <= 0.0 && u * v <= 0.0 && s != t && !(own && next);
+                // (the curves are this near their short pieces, which at a small angle moves the crossing far along)
+                let by = if meet {
+                    NEAR * len / (s - t).abs()
+                } else {
+                    0.0
+                };
+                if by > 0.5 {
+                    let steps = (by / 0.5).ceil().min(200.0) as i32;
+                    let to = |k: i32| from + len * s / (s - t) + f64::from(k) * 0.5;
+                    self.maybe.extend((-steps..=steps).map(to));
+                } else if well(s, t) && well(u, v) && !(own && next) {
                     self.sure.push(from + len * s / (s - t));
-                } else if s * t <= 0.0 && u * v <= 0.0 && s != t && !(own && next) {
+                } else if meet {
                     self.maybe.push(from + len * s / (s - t));
                 }
             }
@@ -92,10 +103,14 @@ impl Cuts {
                 .extend(ours.filter(|x| b.on(*x.0).1 <= flat).map(|x| *x.1));
         }
         if !own {
-            // an open end that is on the other is a cut of it
+            // an open end that is on the other is a cut of it (on a curve the short pieces can't tell so small a distance)
             let ends = [b.at(0.0), b.at(b.len())];
             let ends = ends.into_iter().filter(|p| !b.closed && a.on(*p).1 <= ON);
-            self.sure.extend(ends.map(|p| a.on(p).0));
+            let cut = match a.nodes.len() == a.pts.len() {
+                true => &mut self.sure,
+                false => &mut self.maybe,
+            };
+            cut.extend(ends.map(|p| a.on(p).0));
         }
     }
 }
@@ -316,8 +331,10 @@ pub fn judge(
             text: format!("shape {} trimmed at {:.3?}: {text}", b.shape.get(), cut.at),
         });
     };
+    // (the copies of an array are not looked at)
+    let copy = |x: &Seen| x.nth > 0 && x.within.is_none();
     let others: Vec<&Line> = (before.iter())
-        .filter(|x| (x.shape, x.nth) != (b.shape, b.nth))
+        .filter(|x| (x.shape, x.nth) != (b.shape, b.nth) && !copy(x))
         .map(|x| &x.line)
         .collect();
     let (same, flat) = (if b.native { SAME } else { CHANGED }, flat(&b.line));
@@ -402,6 +419,11 @@ pub fn judge(
     let stays = b
         .start
         .filter(|p| part(&b.line, away, *p) == Part::Kept && round(*p));
+    let may_be = |p: P, q: P| match part(&b.line, away, p) {
+        Part::Kept => far(p, q) <= same,
+        Part::Edge => far(p, q) <= 2.0 * edge(&b.line),
+        Part::Gone => false,
+    };
     match (b.start, stays, starts.first()) {
         (_, Some(p), Some(q)) if far(p, *q) <= same => {}
         (_, Some(p), q) => fault(
@@ -410,7 +432,9 @@ pub fn judge(
             format!("wanted at {p:.3?}, {q:.3?}"),
         ),
         (Some(p), None, None) if part(&b.line, away, p) != Part::Edge => say = Some(What::Start),
-        (None, None, Some(q)) => fault(What::Start, Wrong::Extra, format!("at {q:.3?}")),
+        // (one beside a cut can be at the end that is there; one that went does not come back somewhere else)
+        (Some(p), None, Some(q)) if may_be(p, *q) => {}
+        (_, None, Some(q)) => fault(What::Start, Wrong::Extra, format!("at {q:.3?}")),
         _ => {}
     }
     // (a path that goes as a whole was taken away on purpose)

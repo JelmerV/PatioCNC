@@ -734,10 +734,15 @@ pub fn judge(
             continue;
         }
         // a new shape has no tabs, but it can have the start of the shape it was made from
-        let want = Wanted {
+        let mut want = Wanted {
             start: a.start.map(|p| (p, SAME)),
             ..Wanted::default()
         };
+        if let Some(b) = before.iter().find(|b| b.shape == a.shape && !b.line.closed) {
+            // (an open path that became part of it: its tabs waited for that)
+            let waited = b.waiting.iter().map(|t| (t.0, t.1, CHANGED));
+            want.tabs = waited.collect();
+        }
         bad.extend(want.check(a, ops, None));
     }
     bad

@@ -64,6 +64,7 @@ impl Centres {
         }
     }
 }
+
 /// Most segments within reach of the pointer that are crossed with each other, the nearest ones.
 const MOST_NEAR: usize = 400;
 /// Most pairs with a curve among those, the nearest first: however many curves go through one point, a frame takes a few milliseconds.

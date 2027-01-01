@@ -67,12 +67,10 @@ impl Contour {
         let order = self.run(i, n)?;
         if self.closed {
             let rest: Vec<usize> = (n..count).map(|k| (i + k) % count).collect();
-            return self.taken(
-                &[rest]
-                    .into_iter()
-                    .filter(|r| !r.is_empty())
-                    .collect::<Vec<_>>(),
-            );
+            return match rest.is_empty() {
+                true => self.taken(&[]),
+                false => self.taken(&[rest]),
+            };
         }
         let runs = [
             (0..i).collect::<Vec<_>>(),

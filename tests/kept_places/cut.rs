@@ -17,6 +17,8 @@ const NEAR: f64 = 0.02;
 const FLAT: f64 = 0.2;
 /// An open end this near another outline is on it for sure.
 const ON: f64 = 0.005;
+/// What is left over beside a cut and no longer than this goes along.
+const LEFT: f64 = 0.01;
 /// How far along `line` (mm) a crossing of two curves can be from that of their short pieces: they can cross at a small angle, and those
 /// of a large one are longer.
 fn edge(line: &Line) -> f64 {
@@ -67,9 +69,17 @@ impl Cuts {
         }
         // where one comes to the other, and goes from it
         if own {
-            let passes = |k: usize| a.passes(a.node(k).0, NEAR);
-            let twice = (0..a.nodes.len()).map(passes).filter(|x| x.len() > 1);
-            self.maybe.extend(twice.flatten());
+            // and all along where it lies on itself
+            let step = (a.len() / 2000.0).max(0.5);
+            let along = (0..)
+                .map(|k| f64::from(k) * step)
+                .take_while(|s| *s < a.len());
+            let nodes = (0..a.nodes.len()).map(|k| a.node(k).1);
+            for s in along.chain(nodes).chain([a.len()]) {
+                let on = a.beside(a.at(s), FLAT);
+                self.maybe
+                    .extend(on.iter().filter(|t| (*t - s).abs() > 4.0 * FLAT));
+            }
         } else {
             self.maybe
                 .extend(b.pts.iter().flat_map(|p| a.beside(*p, FLAT)));
@@ -156,7 +166,7 @@ fn part(line: &Line, (from, to): (f64, f64), p: P) -> Part {
         let ends = if line.closed {
             (true, true)
         } else {
-            (from > NEAR, to < len - NEAR)
+            (from > LEFT, to < len - LEFT)
         };
         let at_cut = |c: f64, cut: bool| cut && (s - c).abs() < near;
         if at_cut(from, ends.0) || at_cut(to, ends.1) {

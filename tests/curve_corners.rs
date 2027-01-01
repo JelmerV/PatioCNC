@@ -455,3 +455,56 @@ fn what_goes_when_a_dogbone_joins_a_plate_in_a_group_is_said() {
         );
     }
 }
+
+/// Turning the way a rounded outline runs moves nothing on it, wherever on it that is: on a side, an arc or right beside where it begins.
+#[test]
+fn nothing_moves_on_a_rounded_outline_that_is_reversed() {
+    let narrow = path(&[[10., 10.], [12.5, 10.], [12.5, 19.], [10., 19.]]);
+    let star = path(&[[10., 10.], [60., 50.], [10., 50.], [60., 10.], [35., 70.]]);
+    // one side that is most of the way round
+    let drop = Contour::new([10.0, 10.0])
+        .line([16.0, 10.0])
+        .arc([10.0, 10.0], 2.5);
+    let drop = drop.close().expect("closed");
+    for (name, c) in [
+        ("drop", drop),
+        ("plate", plate()),
+        ("bowed", bowed()),
+        ("narrow", narrow),
+        ("star", star),
+    ] {
+        for r in [0.5, 1.25, 4.0, 30.0] {
+            let (mut d, id) = doc_of(c.clone());
+            run(&mut d, id, corners::FILLET, r);
+            let n = contour(shape(&d, id)).segs.len();
+            for k in 0..n {
+                for t in [0.03, 0.3, 0.55, 0.97] {
+                    let p = contour(shape(&d, id)).eval(k, t).expect("a point");
+                    scripted::run(&mut d, None, |d| {
+                        d.loops[0].start = places::nearest(&d.loops[0], p);
+                    })
+                    .expect("a start");
+                    let was = places::start_point(shape(&d, id)).expect("on it");
+                    for way in ["reversed", "smaller", "the same again", "back"] {
+                        match way {
+                            "smaller" => {
+                                run(&mut d, id, corners::FILLET, 0.3);
+                                continue;
+                            }
+                            "the same again" => run(&mut d, id, corners::FILLET, r),
+                            _ => reverse(&mut d, id),
+                        }
+                        let now = places::start_point(shape(&d, id)).expect("still there");
+                        let off = (was[0] - now[0]).hypot(was[1] - now[1]);
+                        assert!(off < 0.01, "{name} {r} {k} {t} {way}: {was:?} {now:?}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn reverse(d: &mut Document, id: ObjectId) {
+    let o = commands::curves::reverse_curves(d, &[id].into()).expect("reversed");
+    assert_eq!(o.value, 1);
+}

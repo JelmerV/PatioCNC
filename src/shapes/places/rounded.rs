@@ -34,17 +34,21 @@ impl Rounded {
         let mut out: Vec<[f64; 2]> = vec![];
         for [was, now] in &self.made.knots {
             let (from, to, mut s) = along(source, was);
-            let t = along(l, now).2;
+            let mut t = along(l, now).2;
             if was.t > 0.0 && was.t < 1.0 {
                 // (a parameter of a cubic is no length)
                 let near = source.on(from, to - from, l.at(t), NEAR_MM);
                 s = near.map_or(s, |x| x.0);
             }
             if let Some(last) = out.last() {
-                while source.closed() && s < last[0] - source.len / 2.0 {
+                // (in order but for the place on a cubic, and each can begin at any of its nodes)
+                while source.closed() && s < last[0] - NEAR_MM.min(source.len / 2.0) {
                     s += source.len;
                 }
                 s = s.max(last[0]);
+                while l.closed() && t < last[1] - NO_LENGTH_MM {
+                    t += l.len;
+                }
             }
             out.push([s, t]);
         }

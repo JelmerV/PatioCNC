@@ -413,8 +413,19 @@ fn after(
         return Some(got);
     }
     if places::same_edges(old, new) {
-        if let Some(g) = gesture {
-            g.first.remove(&old.id);
+        // (the next frame counts from here too, though there was nothing to follow)
+        match gesture {
+            Some(g) if now == batch => {
+                let first = First {
+                    old: Arc::new(old.clone()),
+                    places: now.clone(),
+                    gave: now.clone(),
+                    told: Told::default(),
+                };
+                g.first.insert(old.id, first);
+            }
+            Some(g) => drop(g.first.remove(&old.id)),
+            None => {}
         }
         return None;
     }

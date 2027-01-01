@@ -239,3 +239,84 @@ fn slots_that_go_with_another_thickness_say_so() {
         assert_eq!(note.matches("holding tab").count(), 1, "{name}: {note}");
     }
 }
+
+/// How far a tab at `p` of the plate `l` is on along the sides it can be on: those its fingers, as deep as `deep`, go in from.
+fn on_sides(l: &LoopData, p: P, deep: f64) -> [Option<f64>; 4] {
+    let b = crate::shapes::bbox(l).expect("a plate");
+    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+    let (x, y) = (p[0] - b[0], p[1] - b[1]);
+    let on = |off: f64, along: f64| (off <= deep + 0.01).then_some(along);
+    [
+        on(y, x / w),
+        on(w - x, y / h),
+        on(h - y, x / w),
+        on(x, y / h),
+    ]
+}
+
+/// A tab stays on its side of a plate, about as far along it, whatever becomes of the fingers, also when a finger comes farther to a
+/// corner than the plate does there (the default box of the form in another thickness).
+#[test]
+fn a_tab_stays_on_its_side_of_a_plate_with_other_fingers() {
+    let sizes = [
+        [120.0, 80.0, 50.0],
+        [200.0, 120.0, 80.0],
+        [160.0, 100.0, 70.0],
+        [300.0, 200.0, 100.0],
+    ];
+    let mut wrong = vec![];
+    for [w, d, h] in sizes {
+        for (finger, t) in [(10.0, 12.0), (10.0, 5.0), (15.0, 9.0), (20.0, 3.0)] {
+            let (mut doc, key) = doc_with(&[
+                (tool::WIDTH, FieldValue::Length(w)),
+                (tool::DEPTH, FieldValue::Length(d)),
+                (tool::HEIGHT, FieldValue::Length(h)),
+                (tool::FINGER, FieldValue::Length(finger)),
+            ]);
+            assert_eq!(thickness(&mut doc, t), None);
+            crate::commands::scripted::run(&mut doc, None, |d| {
+                for l in &d.loops {
+                    let at = (0..40).filter_map(|k| places::round(l, (k as f64 + 0.37) / 40.0));
+                    let at = at.map(|place| TabPt { s: l.id, place });
+                    let p = &mut d.ops[0].p;
+                    p.tab_pts.get_or_insert_default().extend(at);
+                    p.tabs = true;
+                }
+            })
+            .expect("tabs");
+            let was = (doc.data().clone(), places_of(doc.data()));
+            let mut look = |doc: &mut Document, now_t: f64, now_f: f64, what: String| {
+                assert_eq!(doc.take_follow_note(), None, "{what}");
+                for ((id, was_at), (_, now_at)) in was.1.iter().zip(places_of(doc.data())) {
+                    let of = |d: &ProjectData| d.loops.iter().find(|l| l.id == *id).cloned();
+                    let (a, b) = (of(&was.0).expect("it"), of(doc.data()).expect("it"));
+                    let b_box = crate::shapes::bbox(&b).expect("a plate");
+                    for (p, q) in was_at.iter().zip(&now_at) {
+                        let (on, now) = (on_sides(&a, *p, t), on_sides(&b, *q, now_t));
+                        let long = [b_box[2] - b_box[0], b_box[3] - b_box[1]];
+                        let off =
+                            (0..4).filter_map(|k| Some((on[k]? - now[k]?).abs() * long[k % 2]));
+                        let off = off.fold(f64::INFINITY, f64::min);
+                        if off > finger.max(now_f) + t.max(now_t) {
+                            wrong.push(format!("{what}: {p:?} came to {q:?}, {off:.1} mm"));
+                        }
+                    }
+                }
+            };
+            for to in [3.0, 6.0, 9.0, 12.0] {
+                let mut doc = Document::new(doc.file().clone(), String::new());
+                assert_eq!(thickness(&mut doc, to), None);
+                let what = format!("{w}x{d}x{h} finger {finger}, {t} to {to} mm");
+                look(&mut doc, to, finger, what);
+            }
+            for to in [8.0, 12.0, 20.0] {
+                let mut doc = Document::new(doc.file().clone(), String::new());
+                edit(&mut doc, key, &[(tool::FINGER, FieldValue::Length(to))]);
+                let what = format!("{w}x{d}x{h} {t} mm, finger {finger} to {to}");
+                look(&mut doc, t, to, what);
+            }
+        }
+    }
+    let n = wrong.len();
+    assert!(n == 0, "{n} tabs: {}", wrong[..n.min(9)].join("\n"));
+}

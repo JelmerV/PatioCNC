@@ -1,11 +1,71 @@
 //! Which points of a plate made again are the ones it had, when it has as many on a side, and what its sides are when it has not
-//! (rule 4 of contract 7, `docs/plans/all-curves.md`). Both outlines are upright, as the tool makes them, so this needs no name for a
-//! finger: the four sides of a plate begin at the points that reach farthest to its corners.
+//! (rule 4 of contract 7, `docs/plans/all-curves.md`). Both outlines are upright, as the tool makes them, and the tool says which
+//! rectangle it cut the fingers into and how deep, so this needs no name for a finger: where a side begins is known.
 
 type P = [f64; 2];
 
-/// Two points as far as each other to a corner, but for the rounding of both (1/1000 mm).
-const ROUNDED: f64 = 2.0;
+/// How far (1/1000 mm) a point may be from where the tool puts it: the rounding, and what a set that stands turned loses.
+const ROUNDED: f64 = 4.0;
+
+/// The rectangle a plate was cut from, `[left, bottom, right, top]`, and how deep its fingers go in or stand out (1/1000 mm).
+#[derive(Clone, Copy)]
+pub(crate) struct Plate {
+    pub rect: [f64; 4],
+    pub deep: f64,
+}
+
+impl Plate {
+    /// The rectangle round the outline `p`, for a plate of which no finger stands out of its rectangle, or without fingers.
+    pub(crate) fn round(p: &[P], deep: f64) -> Self {
+        let of = |f: fn(f64, f64) -> f64, from: f64, axis: usize| {
+            p.iter().map(|q| q[axis]).fold(from, f)
+        };
+        let (lo, hi) = (f64::INFINITY, f64::NEG_INFINITY);
+        let rect = [
+            of(f64::min, lo, 0),
+            of(f64::min, lo, 1),
+            of(f64::max, hi, 0),
+            of(f64::max, hi, 1),
+        ];
+        Plate { rect, deep }
+    }
+
+    /// Where its outline `p` comes to the lower left, lower right, upper right and upper left corner. None when these do not follow
+    /// each other: a piece of a plate.
+    fn corners(&self, p: &[P]) -> Option<[usize; 4]> {
+        let n = p.len();
+        let [left, low, right, top] = self.rect;
+        let of = [
+            ([left, low], [1.0, 1.0]),
+            ([right, low], [-1.0, 1.0]),
+            ([right, top], [-1.0, -1.0]),
+            ([left, top], [1.0, -1.0]),
+        ];
+        let corner = |([x, y], [into_x, into_y]): (P, P)| {
+            let off = |q: &P, a: f64, b: f64| {
+                let (u, v) = ((q[0] - x) * into_x, (q[1] - y) * into_y);
+                (u - a * self.deep).abs().max((v - b * self.deep).abs())
+            };
+            let at = |a: f64, b: f64| p.iter().position(|q| off(q, a, b) <= ROUNDED);
+            // the corner itself, or the only end of a finger where it was; else the inner corner of what is cut out, near which a
+            // round relief can be
+            let ends = [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)];
+            let mut ends = ends.iter().filter_map(|&(a, b)| at(a, b));
+            at(0.0, 0.0)
+                .or_else(|| ends.next().filter(|_| ends.next().is_none()))
+                .or_else(|| {
+                    let inner = |i: &usize| off(&p[*i], 1.0, 1.0);
+                    (0..n).min_by(|i, j| inner(i).total_cmp(&inner(j)))
+                })
+        };
+        let mut at = [0; 4];
+        for (at, of) in at.iter_mut().zip(of) {
+            *at = corner(of)?;
+        }
+        let round: usize = (0..4).map(|k| long(&at, k, n)).sum();
+        (round == n).then_some(at)
+    }
+}
 
 fn twice_area(p: &[P]) -> f64 {
     let next = p.iter().cycle().skip(1);
@@ -13,25 +73,6 @@ fn twice_area(p: &[P]) -> f64 {
         .zip(next)
         .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
         .sum()
-}
-
-/// Where the outline `p`, which runs counter-clockwise, comes to its lower left, lower right, upper right and upper left corner: the
-/// middle of a corner that is cut out, or that has a finger on both sides. None when they do not follow each other.
-fn corners(p: &[P]) -> Option<[usize; 4]> {
-    let n = p.len();
-    let to = |k: usize, q: P| [-q[0] - q[1], q[0] - q[1], q[0] + q[1], q[1] - q[0]][k];
-    let far = |k: usize| (p.iter().map(|q| to(k, *q))).fold(f64::NEG_INFINITY, f64::max);
-    let corner = |k: usize| {
-        // from the corner across, so both of its ends come one after the other
-        let (most, across) = (far(k), far((k + 2) % 4));
-        let from = p.iter().position(|q| to((k + 2) % 4, *q) >= across)?;
-        let there = |i: &usize| to(k, p[(from + i) % n]) >= most - ROUNDED;
-        let (first, last) = ((0..n).find(there)?, (0..n).rev().find(there)?);
-        Some((from + first.midpoint(last)) % n)
-    };
-    let at = [corner(0)?, corner(1)?, corner(2)?, corner(3)?];
-    let round: usize = (0..4).map(|k| long(&at, k, n)).sum();
-    (round == n).then_some(at)
 }
 
 /// How many points side `k` has.
@@ -55,28 +96,10 @@ fn turns(p: &[P]) -> Vec<i8> {
     (0..n).map(side).collect()
 }
 
-/// The corner of the plate each point is nearest to, for the four points `at`.
-fn quarters(p: &[P], at: [usize; 4]) -> [usize; 4] {
-    let of = |f: fn(f64, f64) -> f64, from: f64| {
-        let of = |axis: usize| p.iter().map(|q| q[axis]).fold(from, f);
-        [of(0), of(1)]
-    };
-    let (lo, hi) = (of(f64::min, f64::INFINITY), of(f64::max, f64::NEG_INFINITY));
-    at.map(|i| {
-        let right = 2.0 * p[i][0] > lo[0] + hi[0];
-        match (right, 2.0 * p[i][1] > lo[1] + hi[1]) {
-            (false, false) => 0,
-            (true, false) => 1,
-            (true, true) => 2,
-            (false, true) => 3,
-        }
-    })
-}
-
 /// The points of the closed outline `old` that `new`, made in its place, still has, as pairs of their places in the two lists: those of
-/// every side that has as many as it had and turns the same way at each, in their order, and where the others begin. Nothing when `new` has no four sides.
+/// every side that has as many as it had and turns the same way at each, in their order, and where the others begin. `plates` is what the tool cut each from. Nothing when one of them has no four sides.
 /// The second is true when the two run in opposite directions.
-pub(crate) fn kept(old: &[P], new: &[P]) -> (Vec<(usize, usize)>, bool) {
+pub(crate) fn kept(old: &[P], new: &[P], plates: [Plate; 2]) -> (Vec<(usize, usize)>, bool) {
     let turned = twice_area(old) * twice_area(new) < 0.0;
     let upright = |p: &[P]| -> (Vec<P>, bool) {
         let back = twice_area(p) < 0.0;
@@ -92,23 +115,10 @@ pub(crate) fn kept(old: &[P], new: &[P]) -> (Vec<(usize, usize)>, bool) {
         let i = if a_back { n - 1 - i } else { i };
         (i, if b_back { m - 1 - j } else { j })
     };
-    let (Some(from), Some(to)) = (corners(&a), corners(&b)) else {
+    let (Some(from), Some(to)) = (plates[0].corners(&a), plates[1].corners(&b)) else {
         return (vec![], turned);
     };
     let (was, now) = (turns(&a), turns(&b));
-    // a side can end one point sooner when the fingers got deeper than they are wide
-    if n == m {
-        let quarter = quarters(&a, from);
-        let fits = |by: &usize| {
-            (0..n).all(|i| was[i] == now[(i + by) % n])
-                && quarters(&b, from.map(|i| (i + by) % n)) == quarter
-        };
-        let shift = (to[0] + n - from[0]) % n;
-        if let Some(by) = std::iter::once(shift).chain(0..n).find(fits) {
-            let all = (0..n).map(|i| pair((i, (i + by) % n)));
-            return (all.collect(), turned);
-        }
-    }
     let mut out = vec![];
     for k in 0..4 {
         let (long, new) = (long(&from, k, n), long(&to, k, m));
@@ -126,6 +136,11 @@ pub(crate) fn kept(old: &[P], new: &[P]) -> (Vec<(usize, usize)>, bool) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`super::kept`] for plates as wide and high as they are, with fingers 3 mm deep.
+    fn kept(old: &[P], new: &[P]) -> (Vec<(usize, usize)>, bool) {
+        super::kept(old, new, [old, new].map(|p| Plate::round(p, 3e3)))
+    }
 
     /// A plate of `w` by `h` with `n` notches in its lower side, from point `first`.
     fn plate(w: f64, h: f64, n: usize, first: usize) -> Vec<P> {

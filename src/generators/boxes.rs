@@ -182,7 +182,7 @@ impl DynGenerator for Boxes {
             };
             let mut ids = Vec::new();
             let mut used = vec![false; set.len()];
-            let placed = loc.place(new, &set);
+            let placed = loc.place(new, &set, [rec.t, t]);
             if let Some(bb) = crate::shapes::bbox_many(placed.iter().map(|p| &p.0)) {
                 stand.push((crate::shapes::bbox_many(set.iter().copied()), bb));
             }

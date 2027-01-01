@@ -336,7 +336,7 @@ pub fn edits(d: &ProjectData, sel: &Selection, p: &Params, dog: Option<f64>) -> 
         let Some(mut plate) = plate.map(|k| made.remove(k)) else {
             continue;
         };
-        joints::number_plate(&mut plate, l);
+        joints::number_plate(&mut plate, l, bx, [0.0, depth]);
         edits.push(PlanEdit::Replace {
             id: l.id,
             shape: LoopData {

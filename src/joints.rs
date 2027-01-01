@@ -455,14 +455,17 @@ pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
     if !upright {
         return frame::refit_placed(group, &spec, depth).unwrap_or(Refit::Stale);
     }
-    let new_spec = FingerSpec { depth, ..spec };
+    let new_spec = FingerSpec {
+        depth,
+        ..spec.clone()
+    };
     match make_fingers(base, &new_spec, op) {
         Some((mut ls, _)) => {
             for (l, g) in ls.iter_mut().zip(group.iter()) {
                 l.grp = g.grp;
                 l.lay = g.lay;
                 l.ops = g.ops.clone();
-                number_plate(l, g);
+                number_plate(l, g, base, [spec.depth, depth]);
             }
             Refit::Done(ls)
         }
@@ -470,14 +473,19 @@ pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
     }
 }
 
-/// Gives the closed outline `new`, made in the place of `old` with both upright, the numbers of the nodes it still has.
-pub(crate) fn number_plate(new: &mut LoopData, old: &LoopData) {
+/// Gives the closed outline `new`, made in the place of `old` with both upright, the numbers of the nodes it still has. Both are cut from
+/// the rectangle `bx`, with fingers as deep as `deep` says (mm; nothing for a plain rectangle).
+pub(crate) fn number_plate(new: &mut LoopData, old: &LoopData, bx: [f64; 4], deep: [f64; 2]) {
     let of = |l: &LoopData| -> Vec<[f64; 2]> {
         let nodes = l.nodes();
         nodes.iter().map(|p| p.map(|v| v as f64)).collect()
     };
     let (was, now) = (of(old), of(new));
-    let (pairs, turned) = sides::kept(&was, &now);
+    let plates = deep.map(|deep| sides::Plate {
+        rect: bx.map(|v| v * S),
+        deep: deep * S,
+    });
+    let (pairs, turned) = sides::kept(&was, &now, plates);
     new.renumber((old.numbers()).made_again(was.len(), now.len(), pairs, turned));
 }
 

@@ -11,7 +11,8 @@
 //!    set must then lie within [`FINE`] of the tool's shapes, as an unturned set must today; else it was edited by hand.
 //!
 //! The fingers for the new thickness are cut in that frame and put back in place: a turned or mirrored set keeps its fingers.
-use super::{make_fingers, sides, Refit};
+use super::sides::{self, Plate};
+use super::{make_fingers, Refit};
 use crate::model::{FingerSpec, LoopData, Points};
 use crate::shapes::S;
 
@@ -320,7 +321,11 @@ fn try_frame(
     let mut out: Vec<Option<LoopData>> = vec![None; group.len()];
     for ((mut l, a), &(j, o, back)) in cut.into_iter().zip(&tool).zip(&m) {
         let g = group[j];
-        l.pts = put(&f, a, o, back, &points(&l), &g.pts);
+        let plates = [spec.depth, depth].map(|deep| Plate {
+            rect: base.map(|v| v * S),
+            deep: deep * S,
+        });
+        l.pts = put(&f, a, o, back, &points(&l), &g.pts, plates);
         (l.grp, l.lay, l.ops) = (g.grp, g.lay, g.ops.clone());
         out[j] = Some(l);
     }
@@ -329,8 +334,16 @@ fn try_frame(
 
 /// The points of `upright` (a new shape that replaces tool shape `a`, matched at offset `o`, backwards or not) placed by
 /// `f`: running the way the replaced shape `was` runs and starting at the new point nearest to where it started, with the numbers of
-/// the points it still has.
-fn put(f: &Frame, a: &[P], o: usize, back: bool, upright: &[P], was: &Points) -> Points {
+/// the points it still has. `plates`: what the tool cut `a` and `upright` from.
+fn put(
+    f: &Frame,
+    a: &[P],
+    o: usize,
+    back: bool,
+    upright: &[P],
+    was: &Points,
+    plates: [Plate; 2],
+) -> Points {
     let (n, m) = (upright.len(), a.len());
     if n == 0 || m == 0 {
         return Points::default();
@@ -346,7 +359,7 @@ fn put(f: &Frame, a: &[P], o: usize, back: bool, upright: &[P], was: &Points) ->
         false => (from + k) % of,
     };
     let xy = laid(f, (0..n).map(|k| upright[at(k, n, start)]));
-    let (pairs, turned) = sides::kept(a, upright);
+    let (pairs, turned) = sides::kept(a, upright, plates);
     let to = |j: usize| {
         if back {
             at(j, n, start)
@@ -466,20 +479,26 @@ impl Located {
     /// `new` (the upright shapes of the plate made again, its outline first) put where the set stands, each with which shape of `set`, that was
     /// given to [`locate`], it is made in the place of. A replacing shape runs the way the replaced one runs, starts near where it
     /// started and has the numbers of the points it still has; a shape with no counterpart keeps its own order (mirrored ones turned
-    /// round, so they run the same way as the others).
+    /// round, so they run the same way as the others). `deep`: how thick (mm) the plate was and is.
     pub(crate) fn place(
         &self,
         new: &[LoopData],
         set: &[&LoopData],
+        deep: [f64; 2],
     ) -> Vec<(LoopData, Option<usize>)> {
         let upright = shapes_of(new);
         let of = counterparts(&self.tool, &upright);
-        (new.iter().zip(&upright).zip(of))
-            .map(|((l, up), k)| {
+        (new.iter().zip(&upright).zip(of).enumerate())
+            .map(|(i, ((l, up), k))| {
                 let was = k.and_then(|k| Some((self.tool.get(k)?, *self.matches.get(k)?)));
                 let was = was.and_then(|(a, (j, o, back))| Some((a, j, o, back, set.get(j)?)));
                 let pts = match was {
-                    Some((a, _, o, back, s)) => put(&self.frame, a, o, back, up, &s.pts),
+                    Some((a, _, o, back, s)) => {
+                        // (a slot in the plate has no fingers)
+                        let deep = deep.map(|t| if i == 0 { t * S } else { 0.0 });
+                        let plates = [Plate::round(a, deep[0]), Plate::round(up, deep[1])];
+                        put(&self.frame, a, o, back, up, &s.pts, plates)
+                    }
                     None if self.frame.mirror => {
                         let n = up.len();
                         let back = (0..n).map(|k| up[(n - k) % n]);

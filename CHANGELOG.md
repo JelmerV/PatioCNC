@@ -60,6 +60,7 @@ which is not changed. PutiaCNC projects still open.
   your tool rack is suggested first. Undo puts the project's tools back.
 - **One file per tool or operation** is not saved when a file would hit a clamp or leave the machine's travel where the whole job does not.
 - **The cutting length** of an operation's second and corner tools is checked too.
+- **A part cut out by separate open lines** gets the warning that it comes loose too.
 - **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
 - **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
   and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.

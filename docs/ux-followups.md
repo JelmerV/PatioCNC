@@ -58,4 +58,4 @@
 
 - **Skip an operation**: a switch that keeps it in the project and leaves it out of the program. [Planned](plans/skip-operation.md) (SK1 to SK3).
 - **Not checked yet**, for the maintainer to decide: an operation's second tool whose cutting length is not set (its depth is compared
-  with the length only when that is set), and a loose part cut out by open lines alone.
+  with the length only when that is set), and a part that *Stroke carving* cuts loose along lines or outlines.

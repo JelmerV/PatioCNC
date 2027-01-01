@@ -22,7 +22,7 @@ pub struct Numbers {
     /// what it made and is neither saved nor part of what makes two outlines equal.
     turned: bool,
     /// How often its maker made it again and said only which nodes are the same ones: between two of these a place keeps its share of
-    /// the length, wherever the outline lies. Like `turned` it compares two outlines, and is not saved.
+    /// the length, wherever the outline lies, and when none is, it can have another size. Like `turned` it compares two outlines, and is not saved.
     again: u32,
     /// Which outline they are of. What an edit makes of an outline has the numbers carried from it, and this with them. An outline
     /// that was made anew has 1, 2, 3… as well, which say nothing about the nodes of another.
@@ -200,6 +200,14 @@ impl Numbers {
     /// All new numbers for the `after` nodes that replace all `before`.
     pub fn replaced(&self, before: usize, after: usize) -> Self {
         self.carried(before, after, [])
+    }
+
+    /// [`Numbers::replaced`] by the maker of the outline, which made it again in another size: no node is the one it was, and the
+    /// outline in its new box is in the place of the old one.
+    pub(crate) fn resized(&self, before: usize, after: usize) -> Self {
+        let mut out = self.replaced(before, after);
+        out.again += 1;
+        out
     }
 
     fn top_of(&self, count: usize) -> u32 {

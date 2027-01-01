@@ -394,7 +394,7 @@ impl LoopData {
             Some((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01)
         };
         if !(0..old).all(|k| stays(k) == Some(true)) {
-            let numbers = was.numbers().replaced(old, new);
+            let numbers = was.numbers().resized(old, new);
             n.contour.renumber(numbers);
         }
     }

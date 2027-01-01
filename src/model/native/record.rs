@@ -115,7 +115,7 @@ impl LoopData {
                 Some(q) if is(q) && is(&p) => {
                     (was.numbers()).made_again(before, after, [(0, 0)], turned)
                 }
-                _ => was.numbers().replaced(before, after),
+                _ => was.numbers().resized(before, after),
             });
         }
         self.set_native(c, ce)?;

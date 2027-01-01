@@ -26,8 +26,6 @@ const ON_MM: f64 = 0.007;
 const STILL_MM: f64 = 0.003;
 /// An outline without any node of the old one that has less than this part of it, where it was or at another size, is another one.
 const SAME_OUTLINE: f64 = 0.2;
-/// It got another size when this part more of it fits that than fits where it was.
-const MORE_OF_IT: f64 = 0.1;
 /// Shorter than this (mm), a stretch has no length.
 const NO_LENGTH_MM: f64 = 1e-6;
 
@@ -742,8 +740,9 @@ impl<'a> Stretches<'a> {
         }
     }
 
-    /// The whole outline as one stretch, when no node is left: it stayed where it was, as when all corners are rounded, or it was
-    /// stretched.
+    /// The whole outline as one stretch, when no node is left: it stayed where it was, as when all corners are rounded, or its maker made
+    /// it again in another size. Only the numbers can say that: most of a long plate lies where it lay in another size as well, and the
+    /// sides of a short one whose corners are cut nearly fit the plate made shorter.
     fn whole(&self) -> Run {
         let (old, new) = (&self.old, &self.new);
         let run = |to: Motion| Run {
@@ -758,13 +757,13 @@ impl<'a> Stretches<'a> {
             is_same: OnceCell::new(),
         };
         let still = run(Motion::Similar([1.0, 0.0, 0.0, 0.0]));
+        if !new.e.numbers.again_from(old.e.numbers) {
+            return still;
+        }
         let boxes = bbox(old.e.l).zip(bbox(new.e.l)).filter(|(a, b)| a != b);
         let sized = boxes.map(|(a, b)| run(Motion::stretched(a, b)));
-        // (corners rounded as far as they go make the box a little smaller: its straight sides fit both, and then it stayed)
-        let least =
-            |still: &Run| (still.long(self) + MORE_OF_IT * old.len).max(SAME_OUTLINE * old.len);
-        let sized = sized.filter(|r| r.long(self) > least(&still));
-        sized.unwrap_or(still)
+        let least = still.long(self).max(SAME_OUTLINE * old.len);
+        sized.filter(|r| r.long(self) > least).unwrap_or(still)
     }
 
     /// The stretch between two nodes still there that has the place `s` of the old outline.

@@ -159,6 +159,31 @@ fn having(d: &ProjectData) -> Vec<u32> {
     at
 }
 
+/// Where each letter of some words is in the others: matched from the front as far as it goes, and the rest from the back.
+#[test]
+fn letters_are_matched_from_the_front_and_then_from_the_back() {
+    let of = |old: &str, new: &str| -> Vec<Option<u32>> {
+        let n = old.chars().filter(|c| !c.is_whitespace()).count() as u32;
+        (0..n).map(stays(old, new)).collect()
+    };
+    // one in the middle went, or came
+    assert_eq!(
+        of("BOARD", "BARD"),
+        [Some(0), None, Some(1), Some(2), Some(3)]
+    );
+    assert_eq!(of("BARD", "BOARD"), [Some(0), Some(2), Some(3), Some(4)]);
+    // one put before them all
+    assert_eq!(of("OAK", "SOAK"), [Some(1), Some(2), Some(3)]);
+    // another one in the middle, and a space that is no letter
+    assert_eq!(
+        of("MY OAK", "MY ELK"),
+        [Some(0), Some(1), None, None, Some(4)]
+    );
+    // none is matched twice
+    assert_eq!(of("AAA", "AA"), [Some(0), Some(1), None]);
+    assert_eq!(of("AA", "AAA"), [Some(0), Some(1)]);
+}
+
 #[test]
 fn a_letter_that_stays_keeps_its_tabs_and_start_with_other_words_and_the_others_say_so() {
     // (an A, a b, an o and a B have a hole)

@@ -577,6 +577,8 @@ fn finger_joint_cuts_the_fingers_into_the_selected_rectangles() {
         let mut new = document(base.clone(), &[1, 2]);
         let made = with_fingers(&new, edges, width, 0.05, dog, undercut);
         let mut want = new.data().clone();
+        let cut: Vec<ObjectId> = made.iter().map(|l| l.id).collect();
+        let undo = new.history().undo_len();
         for l in made {
             let i = want.loops.iter().position(|x| x.id == l.id).unwrap();
             want.loops[i] = l;
@@ -586,16 +588,14 @@ fn finger_joint_cuts_the_fingers_into_the_selected_rectangles() {
             &fingers::FINGERS,
             &values(&fingers::FINGERS, &set),
         );
-        let same = |a: &LoopData, b: &LoopData| {
-            let plain = |l: &LoopData| LoopData {
-                pts: Points::new(l.pts.to_vec()),
-                ..l.clone()
-            };
-            plain(a) == plain(b)
-        };
-        let loops = want.loops.iter().zip(&new.data().loops);
-        assert!(loops.into_iter().all(|(a, b)| same(a, b)));
-        assert_eq!(want.loops.len(), new.data().loops.len());
+        // (which points have a number is no part of what the tool draws)
+        let mut got = new.data().clone();
+        for l in want.loops.iter_mut().chain(&mut got.loops) {
+            l.pts = Points::new(l.pts.to_vec());
+        }
+        assert_eq!(got, want);
+        assert!(new.selection().iter().eq(&cut), "{:?}", new.selection());
+        assert_eq!(new.history().undo_len(), undo + 1);
         assert_eq!(p.note_ids(), [fingers::MADE]);
         assert!(!p.warns());
         assert_eq!(new.history().undo_label(0), "Finger joints");

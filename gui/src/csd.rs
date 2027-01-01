@@ -1001,6 +1001,13 @@ pub fn enter(ui: &Ui) -> bool {
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
 }
 
+/// What [`footer`] takes below a [`scroll`], with the space over it: what the scrolling part leaves free for it, so that the buttons
+/// stay on screen in a low window.
+pub fn footer_room(ui: &Ui) -> f32 {
+    let s = ui.spacing();
+    8.0 + s.interact_size.y + 2.0 * s.item_spacing.y
+}
+
 /// The body of a dialog below its pinned header: it scrolls when the window is too short to show all of it.
 /// `reserve` is the height taken by everything else in the dialog (header, padding, any pinned footer). A dialog with only the
 /// header reserves 96: the program's header bar (36) and the dialog's header, frame margins and border (60; egui counts the

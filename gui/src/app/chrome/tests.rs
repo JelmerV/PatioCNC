@@ -124,6 +124,47 @@ fn every_window_stays_whole_below_the_header() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// The windows that bring something in keep Cancel and the button beside it on screen: only what is above them scrolls.
+#[test]
+fn the_buttons_of_an_import_stay_on_screen() {
+    use crate::imagechoice::Pick;
+    let picture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/data/sketch.png"
+    );
+    let windows: [(&str, &dyn Fn(&mut App)); 3] = [
+        ("Import", &|a| a.import_picture_as(picture, Pick::Trace)),
+        ("Import", &|a| a.import_picture_as(picture, Pick::Photo)),
+        ("Place", &|a| {
+            a.tools.text.open = true;
+            a.canvas.mode = crate::app::Mode::Text;
+            for s in ["spacing", "layout", "position", "shadow"] {
+                a.tools.text.sections.insert(s.into());
+            }
+        }),
+    ];
+    for (i, (go, open)) in windows.iter().enumerate() {
+        let mut s = Screen::new();
+        open(&mut s.app);
+        s.frames(8, vec![]);
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, s.size)),
+            time: Some(s.time + 0.1),
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&s.ctx, input, |ui| s.app.ui_frame(ui));
+        for name in ["Cancel", go] {
+            let whole = out.shapes.iter().any(|c| match &c.shape {
+                egui::Shape::Text(t) => {
+                    t.galley.text() == name && c.clip_rect.contains_rect(t.visual_bounding_rect())
+                }
+                _ => false,
+            });
+            assert!(whole, "window {i}: {name} is cut off");
+        }
+    }
+}
+
 /// Enter does what the window is for, once it is there; while one of its controls has the keyboard it is for that control.
 #[test]
 fn enter_confirms_a_window_unless_a_control_has_the_keyboard() {

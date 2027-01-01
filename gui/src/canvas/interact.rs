@@ -1,4 +1,4 @@
-//! Active 2D canvas interaction phase: starts the sessions, takes the Array window's path pick and the selection's right-click
+//! Active 2D canvas interaction phase: starts the sessions, takes the Array tool's path pick and the selection's right-click
 //! menu, then hands the frame's events to the session or the active tool (`tools`); works out what the render phase reads.
 
 use crate::app::{App, Drag, Mode, View};

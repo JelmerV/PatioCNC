@@ -1,7 +1,7 @@
 //! Depth-aware roughing and complete variable-depth finishing planner (Phase 2 + Stage A).
 //!
 //! Replaces whole-path capped pass repetition with explicit machining stages:
-//! 1. Optional flat-end-mill clearing (`FlatRough`, emitted by `vcarve.rs` on tool slot 1).
+//! 1. Optional flat-end-mill clearing (emitted by `vcarve.rs` on tool slot 1).
 //! 2. `VRough` levels `j = 1..=L`: rough only where `d_f(s) > j * P`, splitting segments at
 //!    exact `d_f = k * P` crossings with `rough_depth_j(s) = min(max(0, d_f(s) - P), j * P)`.
 //! 3. `FloorFinish`: finish interior/residual V-bit floor rings at target depth once before

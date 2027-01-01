@@ -57,8 +57,11 @@ impl App {
             Wanted::Surface => self.surface_tool(&made),
         };
         if !chosen {
-            let text = "\"{name}\" is in the library now, but it does not fit here: the tool stays as it was.";
-            self.say(Level::Info, tr_f(text, &[("name", &name)]));
+            let said = tr_f(
+                "\"{name}\" is in the library now, but it does not fit here: the tool stays as it was.",
+                &[("name", &name)],
+            );
+            self.say(Level::Info, said);
         }
     }
 }

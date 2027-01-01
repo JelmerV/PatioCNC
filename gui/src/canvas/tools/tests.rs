@@ -461,7 +461,7 @@ fn operations_leaves_trim_for_select_and_keeps_measure() {
     assert_eq!(r.app.canvas.measure.len(), 1);
 }
 
-/// Hit precedence: the Array window's path pick takes the click before the active tool.
+/// Hit precedence: the Array tool's path pick takes the click before the active tool.
 #[test]
 fn a_path_pick_takes_the_click_before_the_tool() {
     let mut r = Rig::new();

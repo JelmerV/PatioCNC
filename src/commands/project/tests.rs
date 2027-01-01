@@ -113,3 +113,54 @@ fn duplicate_never_creates_a_lone_inlay_half_or_reuses_a_missing_id() {
         }
     }
 }
+
+/// A tool is chosen for a setting only when that setting takes it, as one step to undo; the others are left alone.
+#[test]
+fn a_new_tool_is_chosen_only_where_it_fits() {
+    use crate::opkind::Setting;
+    let tool = |id: &str, shape: &str, dia: f64| crate::model::Tool {
+        id: id.into(),
+        shape: shape.into(),
+        dia,
+        ..crate::toollib::seed_tools()[0].clone()
+    };
+    let (mut doc, op) = example(OpKind::Pocket);
+    let mut d = doc.data().clone();
+    d.tools = vec![
+        tool("main", "flat", 6.0),
+        tool("big", "flat", 8.0),
+        tool("small", "flat", 2.0),
+        tool("vee", "vbit", 6.0),
+    ];
+    d.ops[0].p.tool = "main".into();
+    let mut file = shapes::blank_project();
+    file.data = d;
+    doc.replace(file, String::new());
+    let mut choose = |s, ids: &[&str]| {
+        let before = doc.history().undo_len();
+        let ids: Vec<String> = ids.iter().map(|s| s.to_string()).collect();
+        let chosen = choose_tool(&mut doc, op, s, &ids).unwrap().value;
+        let steps = doc.history().undo_len() - before;
+        let p = &doc.data().ops[0].p;
+        (chosen, steps, p.tool.clone(), p.rest.clone())
+    };
+    let main = || "main".to_string();
+    // the corners need a smaller flat cutter than the main tool
+    assert_eq!(
+        choose(Setting::Rest, &["big", "vee"]),
+        (false, 0, main(), None)
+    );
+    let small = Some("small".to_string());
+    assert_eq!(
+        choose(Setting::Rest, &["big", "small"]),
+        (true, 1, main(), small.clone())
+    );
+    assert_eq!(
+        choose(Setting::Tool, &["gone"]),
+        (false, 0, main(), small.clone())
+    );
+    assert_eq!(
+        choose(Setting::Tool, &["big"]),
+        (true, 1, "big".into(), small)
+    );
+}

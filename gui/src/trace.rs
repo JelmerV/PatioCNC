@@ -1,4 +1,4 @@
-//! Import Bitmap: a picture is traced into closed shapes (see `patiocnc_core::bitmap`). The dialog shows the picture
+//! Trace picture: a picture is traced into closed shapes (see `patiocnc_core::bitmap`). The dialog shows the picture
 //! with the traced outlines on top, and the shapes are placed on the stock like any other imported drawing.
 use crate::imagechoice::Picture;
 use crate::jobs::{Job, Poll};
@@ -136,11 +136,11 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             (r.height() - 90.0 - 466.0).clamp(160.0, 460.0),
         )
     };
-    egui::Window::new("Import bitmap").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .current_pos(crate::csd::spot(ctx, "Import bitmap", egui::pos2(560.0, 172.0))).show(ctx, crate::csd::trapped(|ui| {
+    egui::Window::new("Trace picture").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
+        .current_pos(crate::csd::spot(ctx, "Trace picture", egui::pos2(560.0, 172.0))).show(ctx, crate::csd::trapped(|ui| {
         ui.set_width(dw);
-        if crate::csd::dialog_header(ui, tr("Import bitmap"), true) { cancel = true; }
-        crate::csd::scroll(ui, 96.0, |ui| {
+        if crate::csd::dialog_header(ui, tr("Trace picture"), true) { cancel = true; }
+        crate::csd::scroll(ui, 96.0 + crate::csd::footer_room(ui), |ui| {
         let (bw, bh) = t.bm.as_ref().map(|b| (b.w as f32, b.h as f32)).unwrap_or((1.0, 1.0));
         // the picture, dimmed, with the traced outlines on top
         let size = Vec2::new(dw, (dw * bh / bw).min(ph));
@@ -255,18 +255,18 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             t.dirty = true;
             t.remember = Some(Opts { width_mm: 100.0, ..t.opts.clone() });
         }
-        let count = match &t.result { Some(Ok(i)) => i.loops.len(), _ => 0 };
         match &t.result {
             Some(Ok(i)) if !i.warnings.is_empty() => { ui.add_space(4.0); ui.colored_label(ui.visuals().warn_fg_color, i.warnings.join(" ")); }
             Some(Err(e)) => { ui.add_space(4.0); ui.colored_label(ui.visuals().error_fg_color, e.as_str()); }
             _ => {}
         }
+        });
+        let count = match &t.result { Some(Ok(i)) => i.loops.len(), _ => 0 };
         ui.add_space(8.0);
         let why = if t.working() { Some(tr("Still tracing the picture")) } else { (count == 0).then(|| tr("Nothing traced: change the settings above")) };
         let pressed = crate::csd::footer(ui, crate::theme::components::primary(ui, tr("Import")), why, tr("Cancel"));
         place = pressed.go;
         cancel |= pressed.leave;
-        });
     }));
     if place {
         let mut out = None;

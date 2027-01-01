@@ -11,6 +11,7 @@ use crate::selection::Selection;
 use std::collections::{HashMap, HashSet};
 
 use crate::document::edit::{Change, EditError, ListEdit};
+use crate::document::Remade;
 use crate::document::{Changed, Document};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, ProjectData};
@@ -34,8 +35,8 @@ struct Sets {
     /// What they had to say (`Regenerated::note`: a text that follows no longer, a font that is missing) or why the coordinator made none
     /// again; the commands keep that on the document (`Document::take_follow_note`), one note per step.
     note: Option<String>,
-    /// What they were made again from, for `Document::remaking`.
-    from: Vec<LoopData>,
+    /// What they were made again from, and what they do not have any more, for `Document::remaking`.
+    remade: Remade,
 }
 
 /// What the generators make of an edit (Ext 5i): the sets that read what `w` changed against `before` (a text along a shape
@@ -56,7 +57,7 @@ fn follow(before: &ProjectData, w: &mut ProjectData, continuous: bool) -> Sets {
         Ok(r) => Sets {
             changed: !r.changed.is_empty(),
             note: r.note(),
-            from: r.from,
+            remade: r.remade,
         },
         Err(e) => Sets {
             note: Some(e.to_string()),
@@ -93,24 +94,29 @@ fn followed(d: &ProjectData, changes: Vec<Change>, continuous: bool) -> (Vec<Cha
 }
 
 /// What a drag that is over makes of the sets it moved over the sheets (`Document::follow_moves_at_end`): `was` is where every shape lay
-/// before it. Nothing moves here any more, so the sets are made again from the outlines the document has (no `Document::remaking`).
-fn moved(was: &Boards, d: &ProjectData) -> (Vec<Change>, Option<String>) {
-    remade(was, d, vec![])
+/// before it.
+fn moved(was: &Boards, d: &ProjectData) -> (Vec<Change>, Option<String>, Remade) {
+    with_moves(was, d, vec![])
 }
 
 /// `changes` with the sets made again whose shapes they leave elsewhere on the sheets than they `was`, and nothing else followed.
-fn remade(was: &Boards, d: &ProjectData, changes: Vec<Change>) -> (Vec<Change>, Option<String>) {
+fn with_moves(
+    was: &Boards,
+    d: &ProjectData,
+    changes: Vec<Change>,
+) -> (Vec<Change>, Option<String>, Remade) {
+    let none = Remade::default();
     let mut w = d.clone();
     if crate::document::edit::apply(&mut w, changes.clone()).is_err() {
-        return (changes, None);
+        return (changes, None, none);
     }
     match crate::generators::follow_moves(crate::generators::REGISTRY, was, &mut w) {
-        Ok(r) if r.changed.is_empty() => (changes, r.note()),
+        Ok(r) if r.changed.is_empty() => (changes, r.note(), none),
         Ok(r) => {
             repair(d, &mut w);
-            (crate::document::derive_changes(d, &w), r.note())
+            (crate::document::derive_changes(d, &w), r.note(), r.remade)
         }
-        Err(e) => (changes, Some(e.to_string())),
+        Err(e) => (changes, Some(e.to_string()), none),
     }
 }
 
@@ -236,12 +242,12 @@ fn derived_noting<R>(
 /// Runs `f` on the document's kept working copy (`Document::take_working_copy`) and applies what it changed, after the
 /// reference repairs, as one step or (`continuous`) a frame of the open gesture. A frame that changes nothing costs one
 /// comparison with the project: no clone, no repair, no step. The copy is kept for the next call when it still equals the
-/// project. `f` also returns what it made again itself, as [`Sets::from`].
+/// project. `f` also returns what it made again itself, as [`Sets::remade`].
 fn on_working_copy<R>(
     doc: &mut Document,
     label: Option<&str>,
     continuous: bool,
-    f: impl FnOnce(&mut ProjectData) -> (R, Vec<LoopData>),
+    f: impl FnOnce(&mut ProjectData) -> (R, Remade),
 ) -> Result<Outcome<R>, EditError> {
     // a step closes the open gesture, which can still change the project (a library sync that waited for it, a gesture
     // taken back): close it before reading what the step is built from
@@ -249,15 +255,14 @@ fn on_working_copy<R>(
         doc.end_continuous();
     }
     let mut w = doc.take_working_copy();
-    let (r, mut from) = f(&mut w);
+    let (r, remade) = f(&mut w);
     // `==` is the cheap test; data it calls different still goes through the repairs and the typed diff below
     if continuous && w == *doc.data() {
         doc.keep_equal_working_copy(w);
         return Ok(outcome(doc, r, Changed::default()));
     }
     let mut sets = follow(doc.data(), &mut w, continuous);
-    from.append(&mut sets.from);
-    sets.from = from;
+    sets.remade = remade.then(sets.remade);
     repair(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
     let changed = apply(doc, label, changes, sets, continuous)?;
@@ -271,7 +276,7 @@ pub(crate) fn run<R>(
     label: Option<&str>,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> Result<Outcome<R>, EditError> {
-    on_working_copy(doc, label, false, |d| (f(d), vec![]))
+    on_working_copy(doc, label, false, |d| (f(d), Remade::default()))
 }
 
 /// [`run`] for a command whose results become the selection: `pick` reads it from what `f` returned (`None`: the
@@ -292,19 +297,12 @@ pub(crate) fn run_selecting<R>(
         }
         Changed::default()
     } else {
-        doc.remaking(sets.from, |doc| doc.apply_selecting(label, changes, select))?
+        doc.remaking(sets.remade, |doc| {
+            doc.apply_selecting(label, changes, select)
+        })?
     };
     doc.note_followed(sets.note, false);
     Ok(outcome(doc, r, changed))
-}
-
-/// Positions in a shape list as a removal loop needs them: each once, in rising order, none past the end. The commands
-/// that still take positions get them from a plan made a moment earlier; a stale one must not panic or take a neighbour.
-pub(crate) fn removable(positions: impl IntoIterator<Item = usize>, len: usize) -> Vec<usize> {
-    let mut v: Vec<usize> = positions.into_iter().filter(|&i| i < len).collect();
-    v.sort_unstable();
-    v.dedup();
-    v
 }
 
 /// One frame of a gesture built by [`derived`]: joins the open gesture, as [`Document::apply_continuous`].
@@ -313,7 +311,7 @@ pub(crate) fn run_continuous<R>(
     label: Option<&str>,
     f: impl FnOnce(&mut ProjectData) -> R,
 ) -> Result<Outcome<R>, EditError> {
-    on_working_copy(doc, label, true, |d| (f(d), vec![]))
+    on_working_copy(doc, label, true, |d| (f(d), Remade::default()))
 }
 
 /// Closure edits over a whole project, for tests, benchmarks, fuzz runs and the scripted screenshot scenes only.
@@ -360,7 +358,7 @@ fn apply(
     if continuous {
         doc.follow_moves_at_end(moved);
     }
-    let changed = doc.remaking(sets.from, |doc| match continuous {
+    let changed = doc.remaking(sets.remade, |doc| match continuous {
         true => doc.apply_continuous(label, changes),
         false => doc.apply(label, changes),
     })?;
@@ -764,16 +762,15 @@ pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<(
         Some(_) => vec![],
         None => delete_changes(d, sel),
     };
-    let (mut note, mut label) = (None, None);
+    let (mut note, mut label, mut made) = (None, None, Remade::default());
     if several(d) && !changes.is_empty() {
         // the step is named after what was deleted, not after the set that followed
         let mut w = d.clone();
         let applied = crate::document::edit::apply(&mut w, changes.clone()).ok();
         label = applied.map(|a| crate::document::label::of(&w, &a.inverse));
-        // (what stays does not move, so this needs no `Document::remaking`)
-        (changes, note) = remade(&Boards::new(d), d, changes);
+        (changes, note, made) = with_moves(&Boards::new(d), d, changes);
     }
-    let changed = doc.apply(label.as_deref(), changes)?;
+    let changed = doc.remaking(made, |doc| doc.apply(label.as_deref(), changes))?;
     doc.note_followed(note, false);
     Ok(outcome(doc, (), changed))
 }

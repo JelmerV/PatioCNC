@@ -152,7 +152,9 @@ A project can have several sheets of material ([plan](../plans/sheets.md)), side
   it in `ToolContext::sheet`.
 - A generated set (fingers, a box, fitted joints) is made for the thickness it lies on. A new thickness makes again only the sets on that sheet, and a
   set moved to another thickness is made for it in the same step. A drag does that once, as its last frame
-  (`Document::follow_moves_at_end`), so passing over a sheet changes nothing. Over two thicknesses it stays as it was, with a note; beside the sheets it keeps
+  (`Document::follow_moves_at_end`), so passing over a sheet changes nothing. Whatever makes sets
+  again passes on `document::Remade` (the outlines as they lay before that, and those that are not made any more) to `Document::remaking`, or tabs go
+  without a message (`tests/sheet_places.rs`). Over two thicknesses it stays as it was, with a note; beside the sheets it keeps
   the thickness it was made for.
 - A sheet with the Z zero of the first one keeps it when that changes (`sheets::zero`). Each sheet has its own checks (`checks::run_sheet`): most read the
   sheet's one-sheet project, a `Stage::Sheets` check reads the whole project too (another Z zero, a plug on another sheet than its pocket).

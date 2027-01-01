@@ -5,12 +5,13 @@
 //! A new outline has 1, 2, 3… in order, which takes no memory and nothing in a file. An edit says where each node went
 //! ([`Numbers::carried`]); a new node gets a number above every one the outline has had.
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// The most a number in a file may be: far more nodes than a file can hold, with room above it for new ones.
 pub const MAX_NUMBER: u32 = 1 << 30;
 
 /// The numbers of the nodes of one outline, in the order of its nodes. How many there are is known by the outline that has them.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone)]
 pub struct Numbers {
     /// Empty for 1, 2, 3….
     list: Vec<u32>,
@@ -20,6 +21,33 @@ pub struct Numbers {
     /// arcs has the same numbers in both directions, and its two edges change places. It compares what an edit was given with
     /// what it made and is neither saved nor part of what makes two outlines equal.
     turned: bool,
+    /// How often its maker made it again and said only which nodes are the same ones: between two of these a place keeps its share of
+    /// the length, wherever the outline lies, and when none is, it can have another size. Like `turned` it compares two outlines, and is not saved.
+    again: u32,
+    /// Which outline they are of. What an edit makes of an outline has the numbers carried from it, and this with them. An outline
+    /// that was made anew has 1, 2, 3… as well, which say nothing about the nodes of another.
+    of: u64,
+}
+
+impl Default for Numbers {
+    fn default() -> Self {
+        static OUTLINES: AtomicU64 = AtomicU64::new(1);
+        let of = OUTLINES.fetch_add(1, Ordering::Relaxed);
+        Numbers {
+            list: Vec::new(),
+            top: 0,
+            turned: false,
+            again: 0,
+            of,
+        }
+    }
+}
+
+/// Only what makes two of them equal: shapes are compared by what this writes too.
+impl std::fmt::Debug for Numbers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Numbers").field(&self.list).finish()
+    }
 }
 
 impl PartialEq for Numbers {
@@ -29,12 +57,12 @@ impl PartialEq for Numbers {
 }
 
 impl Numbers {
-    /// The numbers `list`, which are all different.
-    fn of(list: Vec<u32>, top: u32, turned: bool) -> Self {
+    /// The numbers `list`, which are all different, in the place of these.
+    fn with(&self, list: Vec<u32>, top: u32) -> Self {
         let plain = (list.iter().zip(1..)).all(|(&n, k)| n == k);
         let top = top.max(list.iter().copied().max().unwrap_or(0));
         let list = if plain { Vec::new() } else { list };
-        Numbers { list, top, turned }
+        Numbers { list, top, ..*self }
     }
 
     /// The number of node `k`, for an outline that has such a node.
@@ -68,6 +96,16 @@ impl Numbers {
     /// The memory they hold.
     pub(crate) fn heap_bytes(&self) -> usize {
         self.list.capacity() * size_of::<u32>()
+    }
+
+    /// Whether they are of the outline with the numbers `other`, or of what edits made of it: a number both have is the same node.
+    pub fn same_outline(&self, other: &Self) -> bool {
+        self.of == other.of
+    }
+
+    /// Whether the maker of the outline made it again since it had the numbers `other` ([`Numbers::again`]).
+    pub fn again_from(&self, other: &Self) -> bool {
+        self.again != other.again
     }
 
     /// Whether the outline runs the other way than the one with the numbers `other` that it was made from.
@@ -107,7 +145,7 @@ impl Numbers {
             let new = list.iter_mut().filter(|n| **n == 0);
             new.zip(free).for_each(|(n, free)| *n = free);
         }
-        Numbers::of(list, top, self.turned)
+        self.with(list, top)
     }
 
     /// One more node, after the last of `before`.
@@ -131,9 +169,45 @@ impl Numbers {
         self
     }
 
+    /// The numbers for an outline with `after` nodes that its maker made again: `nodes` are the same ones, as for [`Numbers::carried`],
+    /// and what lies between two of these is in the place of what was there, by share of the length. `turned`: it runs the other way.
+    pub(crate) fn made_again(
+        &self,
+        before: usize,
+        after: usize,
+        nodes: impl IntoIterator<Item = (usize, usize)>,
+        turned: bool,
+    ) -> Self {
+        let mut out = self.carried(before, after, nodes);
+        if self.backwards(before) != turned {
+            // the new ones count the way the maker makes them, so that this can be asked of them again
+            let top = self.top_of(before);
+            let slots = || (0..after).filter(|&k| out.at(k) > top);
+            let new: Vec<(usize, u32)> = slots().zip(slots().rev().map(|k| out.at(k))).collect();
+            new.into_iter().for_each(|(k, n)| out.list[k] = n);
+        }
+        out.again += 1;
+        out.turned ^= turned;
+        out
+    }
+
+    /// Whether the numbers of the `count` nodes count down along the outline: it runs the other way than it was made.
+    pub(crate) fn backwards(&self, count: usize) -> bool {
+        let up = |k: &usize| self.at(*k) < self.at((k + 1) % count);
+        !self.list.is_empty() && 2 * (0..count).filter(up).count() < count
+    }
+
     /// All new numbers for the `after` nodes that replace all `before`.
     pub fn replaced(&self, before: usize, after: usize) -> Self {
         self.carried(before, after, [])
+    }
+
+    /// [`Numbers::replaced`] by the maker of the outline, which made it again in another size: no node is the one it was, and the
+    /// outline in its new box is in the place of the old one.
+    pub(crate) fn resized(&self, before: usize, after: usize) -> Self {
+        let mut out = self.replaced(before, after);
+        out.again += 1;
+        out
     }
 
     fn top_of(&self, count: usize) -> u32 {
@@ -189,7 +263,7 @@ impl Numbers {
             }
         }
         let mut seen = HashSet::with_capacity(count);
-        (list.iter().all(|n| seen.insert(*n))).then(|| Numbers::of(list, 0, false))
+        (list.iter().all(|n| seen.insert(*n))).then(|| Numbers::default().with(list, 0))
     }
 }
 

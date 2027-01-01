@@ -8,6 +8,7 @@ use super::{
     GeneratorContext, Instance, InstanceKey, Member, Owned, RegenError, RegenPlan, Request,
     SetScope, Touched,
 };
+use crate::document::{places::Gone, Remade};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartTabPt, ProjectData, Relief, ShapeGroup};
 use crate::settings::{same_form, FieldContext, Values};
@@ -37,8 +38,8 @@ pub struct Regenerated {
     pub ran: Vec<InstanceKey>,
     pub changed: Vec<InstanceKey>,
     pub findings: Vec<Finding>,
-    /// The shapes it replaced as they lay then, moved by the edit it followed but not made again yet, for `Document::remaking`.
-    pub(crate) from: Vec<LoopData>,
+    /// The outlines it made again, for `Document::remaking`.
+    pub remade: Remade,
 }
 
 impl Regenerated {
@@ -287,12 +288,21 @@ fn follow_indexed(
         rollback(staged, log);
         return Err(e);
     }
-    done.from = (log.into_iter())
-        .filter_map(|u| match u {
-            Undo::Replaced(_, _, l) => Some(l),
-            _ => None,
-        })
-        .collect();
+    for u in log {
+        match u {
+            Undo::Replaced(_, _, l) => done.remade.from.push(l),
+            Undo::Removed(_, _, l, ops, in_part) => {
+                let own = ops.iter().flat_map(|o| o.p.tab_pts.iter().flatten());
+                let own = own.map(|t| t.s).chain(in_part.iter().map(|t| t.s));
+                done.remade.gone.push(Gone {
+                    id: l.id,
+                    tabs: own.filter(|s| *s == l.id).count(),
+                    start: l.start.is_some(),
+                });
+            }
+            _ => {}
+        }
+    }
     Ok(done)
 }
 
@@ -463,8 +473,6 @@ fn apply(
                     .iter()
                     .position(|x| x.id == l.id)
                     .ok_or_else(|| invalid(l.id))?;
-                let mut l = l;
-                l.number_again(&loops[i]);
                 if loops[i] != l {
                     let old = std::mem::replace(&mut loops[i], l);
                     log.push(Undo::Replaced(scope, i, old));

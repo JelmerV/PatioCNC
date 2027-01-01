@@ -511,7 +511,7 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
         }
     }
     assert!(into > 0);
-    let known = ["combine", "corners", "fingers", "offset"];
+    let known = ["combine", "corners", "offset"];
     assert_eq!(remade.into_iter().collect::<Vec<_>>(), known);
 }
 

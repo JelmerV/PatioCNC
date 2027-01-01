@@ -43,6 +43,9 @@ pub struct FitRecord {
 pub struct FittedShape {
     pub id: ObjectId,
     pub pts: Vec<i64>,
+    /// Which point of the drawn shape each point is, counted from 1, when a fit left some of them out; empty: one for each, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub of: Vec<u32>,
 }
 
 /// One member as drawn: its points and what makes it a rectangle, a circle or an ellipse.

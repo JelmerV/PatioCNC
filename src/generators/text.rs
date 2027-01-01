@@ -8,7 +8,7 @@
 //!   have had since they were set, as the Text tool's Edit text does (`text::relay_group`).
 //!
 //! The font comes from `Assets` by the name the text records; a font that is not there leaves the letters as they are,
-//! with a note. Letters keep their ids, tabs and operations while their number stays; else they are set anew.
+//! with a note. A letter that stays is the shape it was (`text::letters`).
 use super::{
     Dependency, DynGenerator, GeneratorContext, GeneratorDescriptor, GeneratorId, Instance, Member,
     Mode, RegenError, RegenPlan, SetScope,
@@ -19,7 +19,7 @@ use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::settings::{DefaultValue, FieldKind, FieldSpec, Values, When};
 use crate::text::{relay_group, shape_path, Flow, RelayFont};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 /// The text generator.
 pub struct Texts;
@@ -218,30 +218,17 @@ impl DynGenerator for Texts {
         )
         .map_err(unfit)?;
         let mut plan = RegenPlan::default();
-        if w.loops.len() == old.len() {
-            // as many letters, each in the place of the old one: its outline is new, the shape and what was set on it (its
-            // name, start, array, and its own hidden and locked state) stay
-            plan.members
-                .extend(w.loops.into_iter().zip(&old).map(|(l, was)| {
-                    Member::Replace(LoopData {
-                        pts: l.pts,
-                        c: l.c,
-                        rc: l.rc,
-                        cr: l.cr,
-                        el: l.el,
-                        pt: l.pt,
-                        cv: None,
-                        ..was.clone()
-                    })
-                }));
-        } else {
-            plan.members
-                .extend(old.iter().map(|l| Member::Remove(l.id)));
-            plan.members.extend(w.loops.into_iter().map(|mut l| {
-                l.id = crate::ids::ObjectId::NONE;
-                Member::Add(l)
-            }));
-        }
+        let was: HashSet<ObjectId> = old.iter().map(|l| l.id).collect();
+        let now: HashSet<ObjectId> = w.loops.iter().map(|l| l.id).collect();
+        let gone = old.iter().filter(|l| !now.contains(&l.id));
+        plan.members.extend(gone.map(|l| Member::Remove(l.id)));
+        plan.members.extend(w.loops.into_iter().map(|l| {
+            if was.contains(&l.id) {
+                return Member::Replace(l);
+            }
+            let id = ObjectId::NONE;
+            Member::Add(LoopData { id, ..l })
+        }));
         plan.group = w.groups.into_iter().next();
         Ok(plan)
     }

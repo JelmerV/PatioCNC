@@ -2,6 +2,7 @@
 //! an edit began, and how a gesture ended, for the app to report and count.
 use super::edit::{Change, EditError};
 use super::Document;
+use super::Remade;
 use crate::curve::primitive::PrimitiveValue;
 use crate::ids::ObjectId;
 use crate::model::ProjectData;
@@ -98,8 +99,8 @@ impl Document {
     }
 }
 
-/// The changes, and the note, that make the generated sets of a project for the sheets they lie on now, given where the shapes lay before.
-pub(super) type FollowMoves = fn(&Boards, &ProjectData) -> (Vec<Change>, Option<String>);
+/// The changes, the note and what was made again, that make the generated sets of a project for the sheets they lie on now, given where the shapes lay before.
+pub(super) type FollowMoves = fn(&Boards, &ProjectData) -> (Vec<Change>, Option<String>, Remade);
 
 impl Document {
     /// With several sheets: when the gesture the next frame belongs to ends, `make` says what becomes of the sets it moved over them. That is
@@ -116,8 +117,9 @@ impl Document {
         let Some((was, make)) = self.moves.take().filter(|_| self.gesture.is_some()) else {
             return;
         };
-        let (changes, note) = make(&was, &self.file.data);
-        if self.apply_continuous(None, changes).is_ok() {
+        let (changes, note, remade) = make(&was, &self.file.data);
+        let last = self.remaking(remade, |doc| doc.apply_continuous(None, changes));
+        if last.is_ok() {
             if let Some(note) = note {
                 self.add_note(note);
             }

@@ -728,7 +728,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     if instance(d, inst).is_none() {
         return false;
     }
-    crate::sheets::plugs::boards_from_session(d, sub);
+    let _ = crate::sheets::plugs::boards_from_session(d, sub);
     write_back(d, inst, sub, Tabs::Find(&Cancel::never())).is_some()
 }
 

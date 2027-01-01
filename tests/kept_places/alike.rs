@@ -10,18 +10,25 @@ use patiocnc_core::model::{LoopData, Place, ProjectData, ShapeGroup, Sheet, Stoc
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::{self, places};
 use patiocnc_core::sheets::all;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 type P = [f64; 2];
 
-/// The outlines, and the places on them.
-type Held = (Vec<(ObjectId, Vec<P>)>, Vec<Vec<P>>);
+/// As good as the same (mm): the rounding of a shape in a turned group.
+const SAME: f64 = 0.003;
+
+type Outline = (ObjectId, Vec<P>);
+
+/// The outlines, by their points in any order (made again, one can begin at another of them), and the places on them.
+type Held = (Vec<Outline>, Vec<Vec<P>>);
 
 fn held(d: &ProjectData) -> Held {
     let (mut lines, mut on) = (vec![], vec![]);
     let mut put = |l: &LoopData, tabs: Vec<Place>| {
         let at = |t: &Place| places::point_at(l, t).expect("on the outline").0;
-        lines.push((l.id, shapes::points(l)));
+        let mut points = shapes::points(l);
+        points.sort_by(|p, q| p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])));
+        lines.push((l.id, points));
         on.push(l.start.iter().chain(&tabs).map(at).collect());
         on.push(l.start.iter().map(at).collect());
     };
@@ -165,7 +172,7 @@ fn start(seed: u64) -> Option<Start> {
     let mut r = Rng::new(seed);
     let sizes = [90.0, 76.0, 131.0, 104.0].map(|v| v + 7.0 * (seed % 5) as f64);
     let size = [r.of(&sizes)?, r.of(&sizes)?, r.of(&sizes)? - 30.0];
-    let doc = over_three_sheets(&drawing_with(&mut r, 8 * seed + 4, size));
+    let doc = over_three_sheets(&drawing_with(&mut r, 8 * seed + 4, Some(size)));
     let mut s = stage(doc.data(), r, None);
     followed(&mut s);
     let sets = taken(&mut s);
@@ -200,6 +207,7 @@ fn twice(start: &Start, r: &Rng, name: &str, edit: Edit, ran: &mut Ran) -> Optio
     want.settled();
     one.settled();
     let was = boards::made_for(one.doc.data());
+    let there: BTreeSet<ObjectId> = held(one.doc.data()).0.iter().map(|x| x.0).collect();
     for s in [&mut want, &mut one] {
         edit(s);
         s.doc.end_continuous();
@@ -219,7 +227,17 @@ fn twice(start: &Start, r: &Rng, name: &str, edit: Edit, ran: &mut Ran) -> Optio
     }
     let (now, is) = (said(&mut one), boards::made_for(one.doc.data()));
     let (a, b) = (held(want.doc.data()), held(one.doc.data()));
-    if a.0 != b.0 {
+    let other = |((id, p), (of, q)): (&Outline, &Outline)| id != of || far(p, q) > SAME;
+    if a.0.len() != b.0.len() || a.0.iter().zip(&b.0).any(other) {
+        ran.1 += 1;
+        return None;
+    }
+    // fingers that the edit cuts into a plate without any, for the thin sheet and then for the other, are made twice, and that is another
+    // share of a side than when they are cut once: nothing was moved here, and the judge says where the places are
+    if is
+        .keys()
+        .any(|id| !was.contains_key(id) && there.contains(id))
+    {
         ran.1 += 1;
         return None;
     }
@@ -227,7 +245,7 @@ fn twice(start: &Start, r: &Rng, name: &str, edit: Edit, ran: &mut Ran) -> Optio
     ran.0 += usize::from(is.iter().any(again));
     let off = a.1.iter().zip(&b.1).map(|(a, b)| far(a, b));
     let off = off.fold(0.0, f64::max);
-    if off > 0.003 {
+    if off > SAME {
         return Some(format!("{name}, {t} mm: {off:.3} mm off, {now:?}"));
     }
     (before.is_empty() && then != now).then(|| format!("{name}, {t} mm: {now:?}, not {then:?}"))

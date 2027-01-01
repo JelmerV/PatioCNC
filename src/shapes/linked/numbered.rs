@@ -143,7 +143,15 @@ pub(super) fn again(
         let (old, f) = before?.of.as_ref()?;
         let (source, g) = after?;
         let (path, names) = named(old, f)?;
-        let (shift, back) = listing(&path, a)?;
+        // an edit that moved or resized the outline too, or a frame of a drag, which counts from its start: then it goes on from
+        // the one the last edit made
+        let last = before?.made.iter().find(|l| l.id == was.id);
+        let of = |l: &LoopData| {
+            let (shift, back) = listing(&path, l.pts.as_chunks::<2>().0)?;
+            Some((shift, back, l.pts.numbers().clone()))
+        };
+        let (shift, back, numbers) = of(was).or_else(|| of(last?))?;
+        let n = path.len();
         let (_, new) = named(source, g).filter(|(p, _)| p.len() == b.len())?;
         let other = source.numbers().turned_from(old.numbers());
         // a corner with more or fewer points still has the two its sides end at
@@ -163,7 +171,12 @@ pub(super) fn again(
             Some((i, to))
         };
         let pairs: Vec<_> = new.into_iter().enumerate().filter_map(from).collect();
-        Some(put(pairs, other != back))
+        let numbers = numbers.carried(n, b.len(), pairs);
+        Some(if other != back {
+            numbers.turned()
+        } else {
+            numbers
+        })
     };
     // an edit of the outline itself, which its source did not follow, comes to nothing
     let as_it_was = || {

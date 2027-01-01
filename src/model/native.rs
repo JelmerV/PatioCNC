@@ -394,7 +394,7 @@ impl LoopData {
             Some((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01)
         };
         if !(0..old).all(|k| stays(k) == Some(true)) {
-            let numbers = was.numbers().replaced(old, new);
+            let numbers = was.numbers().resized(old, new);
             n.contour.renumber(numbers);
         }
     }
@@ -456,7 +456,14 @@ impl LoopData {
         let around = |l: &LoopData| crate::shapes::twice_area(l) > 0.0;
         let closed = self.closed() && was.closed();
         let turned = closed && around(self) != around(was);
-        let nodes = same_places(&old, &new, turned);
+        // the two ends of a path that is closed are one node now, the first
+        let near = |a: [i64; 2], b: [i64; 2]| (0..2).all(|k| (a[k] - b[k]).abs() <= 1);
+        let ends_meet = self.closed() && !was.closed() && old.len() > 2;
+        let left = match (old.first(), old.last()) {
+            (Some(a), Some(b)) if ends_meet && near(*a, *b) => &old[..old.len() - 1],
+            _ => &old[..],
+        };
+        let nodes = same_places(left, &new, turned);
         // (the area of an outline that crosses itself does not say it)
         let there: Vec<usize> = nodes.iter().map(|x| x.1).collect();
         let turned = runs_back(&there, new.len()).unwrap_or_else(|| match closed {
@@ -468,24 +475,6 @@ impl LoopData {
             numbers = numbers.turned();
         }
         self.renumber(numbers);
-    }
-
-    /// Give the nodes the numbers they had in `was`, for a generator that builds the outline again: with as many nodes and the same
-    /// corners in and out it has them in the same order, and else those at the same place have theirs.
-    pub(crate) fn number_again(&mut self, was: &LoopData) {
-        let turns = |l: &LoopData| {
-            let p = l.nodes();
-            let n = p.len();
-            let side = |i: usize| {
-                let [a, b, c] = [p[i], p[(i + 1) % n], p[(i + 2) % n]].map(|q| q.map(i128::from));
-                ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])).signum()
-            };
-            (l.closed(), (0..n).map(side).collect::<Vec<_>>())
-        };
-        match turns(self) == turns(was) {
-            true => self.renumber(was.numbers().clone()),
-            false => self.number_as(was),
-        }
     }
 
     /// Put `numbers`, one per node, on the nodes.

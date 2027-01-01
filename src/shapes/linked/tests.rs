@@ -463,6 +463,51 @@ fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() 
 }
 
 #[test]
+fn a_place_on_a_fillet_that_is_dragged_along_with_its_source_stays_on_its_side() {
+    // (a frame counts from the start of the drag, and the corner has other points at every size)
+    let mut file = blank_project();
+    let source = crate::ids::fresh(&mut file.data);
+    let mut triangle = shapes::new_poly(&[[0.0, 0.0], [60.0, 0.0], [10.0, 30.0]], true, None);
+    let l = triangle.as_mut().expect("a triangle");
+    l.id = source;
+    file.data.loops.extend(triangle);
+    let mut doc = Document::new(file, String::new());
+    let fillet = Feature::Fillet {
+        source,
+        radius_mm: 3.0,
+        corners: Some(BTreeSet::from([2, 3])),
+    };
+    let made = edit(&mut doc, |d| put(d, None, fillet, None)).unwrap();
+    let id = *made.first().unwrap();
+    let shape = |doc: &Document, id| doc.data().loops.iter().find(|l| l.id == id).cloned();
+    // 30% from the left corner on the side to the upper one, which runs to it
+    let at = |doc: &Document| {
+        let p = shapes::points(&shape(doc, source).expect("the triangle"));
+        [0, 1].map(|k| p[0][k] + 0.3 * (p[2][k] - p[0][k]))
+    };
+    let on = at(&doc);
+    edit(&mut doc, |d| {
+        let l = d.loops.iter_mut().find(|l| l.id == id).unwrap();
+        l.start = shapes::places::nearest(l, on);
+    });
+    let both = Selection::from([source, id]);
+    let orig: Vec<_> = [source, id].map(|id| (id, shape(&doc, id).unwrap())).into();
+    let (from, mut counts) = ([0.0, 0.0, 60.0, 30.0], BTreeSet::new());
+    for to in [[90.0, 24.0], [75.0, 26.0], [140.0, 20.0], [60.0, 45.0]] {
+        let to = [0.0, 0.0, to[0], to[1]];
+        crate::commands::modify::resize_drag(&mut doc, &both, &orig, from, to).unwrap();
+        let now = shape(&doc, id).unwrap();
+        counts.insert(now.pts.len());
+        let start = now.start.expect("a start");
+        let (p, want) = (shapes::places::point_at(&now, &start).unwrap().0, at(&doc));
+        let off = (p[0] - want[0]).hypot(p[1] - want[1]);
+        // (the share is that of the side up to the round corner)
+        assert!(off < 1.5, "{to:?}: {p:?} for {want:?}");
+    }
+    assert!(counts.len() > 1, "{counts:?}");
+}
+
+#[test]
 fn nest_does_not_turn_a_tile_fill_or_a_linked_inlay() {
     use crate::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
     let (mut doc, ids) = doc_with(&[([0.0, 0.0], [40.0, 40.0]), ([60.0, 0.0], [70.0, 10.0])]);

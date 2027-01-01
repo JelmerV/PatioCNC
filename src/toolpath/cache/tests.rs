@@ -86,9 +86,9 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     // shape's optional primitive record `pr`, hashed as a skipped field, changes the part holding the shapes, and the operation key
     // below is unchanged; sheets: the stock's optional `name`, hashed as a skipped field, changes the part holding the stock, and no
     // operation key; a plug's sheet in place of its piece, hashed as a skipped field, changes the part holding the operations; a sheet's optional
-    // `nestLock` like the name; curves everywhere AC2b: the numbers of a shape's nodes `ids`, hashed as a skipped field, change the part holding
-    // the shapes)
-    assert_eq!(fingerprints, (10634025886929949884, 1810339384328182609));
+    // `nestLock` like the name; curves everywhere AC2b: the numbers of a shape's nodes `ids` and the `letter` an outline of a text is, hashed
+    // as skipped fields, change the part holding the shapes)
+    assert_eq!(fingerprints, (7068918231400405143, 1810339384328182609));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(

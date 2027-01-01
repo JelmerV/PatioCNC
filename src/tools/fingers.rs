@@ -1,16 +1,16 @@
 //! Finger joint: cuts tabs or slots into the edges of the selected rectangles, for plates that slot together. The fingers are
 //! as deep as the stock is thick, and remember how they were cut (`FingerSpec`), so a new stock thickness cuts them again
-//! (`commands::project::set_stock`). Each rectangle is replaced by its jointed outline (and its dogbone reliefs), which
-//! become the selection. The tool ends once the fingers are cut.
+//! (`commands::project::set_stock`). Each rectangle becomes its jointed outline (with its dogbone reliefs), which
+//! is the selection then. The tool ends once the fingers are cut.
 use super::corners::{self, CutterFrom};
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
-    ToolId, ToolNote, Typed, TypedTool, Unavailable,
+    reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor, ToolId,
+    ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::{n_, tr, tr_f, tr_nf};
 use crate::ids;
 use crate::joints::{self, Edge};
-use crate::model::{FingerSpec, ProjectData};
+use crate::model::{FingerSpec, LoopData, ProjectData};
 use crate::selection::Selection;
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
 use crate::shapes;
@@ -337,7 +337,7 @@ fn edits(ctx: &ToolContext, p: &Params, dog: Option<f64>) -> Planned {
             dog,
             undercut: (dog.is_some() && p.undercut > 0.0).then_some(p.undercut),
         };
-        let Some((made, n)) = joints::make_fingers(bx, &spec, l.first_operation()) else {
+        let Some((mut made, n)) = joints::make_fingers(bx, &spec, l.first_operation()) else {
             return Planned::nothing(ToolNote::warning(
                 NO_FIT,
                 tr_f(
@@ -347,9 +347,26 @@ fn edits(ctx: &ToolContext, p: &Params, dog: Option<f64>) -> Planned {
             ));
         };
         dogs += n;
-        edits.push(PlanEdit::Remove {
+        // the plate itself goes on as the shape it was; what the dogbones cut off is new
+        let size = |s: &LoopData| shapes::bbox(s).map_or(0.0, |b| (b[2] - b[0]) * (b[3] - b[1]));
+        let plate = (0..made.len()).max_by(|a, b| size(&made[*a]).total_cmp(&size(&made[*b])));
+        let Some(mut plate) = plate.map(|k| made.remove(k)) else {
+            continue;
+        };
+        joints::number_plate(&mut plate, l, bx, [0.0, depth]);
+        edits.push(PlanEdit::Replace {
             id: l.id,
-            to: Removed::Remade,
+            shape: LoopData {
+                pts: plate.pts,
+                fj: plate.fj,
+                c: 1,
+                cv: None,
+                rc: None,
+                cr: None,
+                el: None,
+                fillet: None,
+                ..l.clone()
+            },
         });
         edits.extend(made.into_iter().map(|mut shape| {
             shape.ops = l.ops.clone();

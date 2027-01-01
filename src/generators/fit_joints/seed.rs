@@ -5,7 +5,7 @@
 //! was changed since it was fitted, is taken as it is.
 use std::collections::BTreeMap;
 
-use super::{outline, params_of, stand, Frame};
+use super::{outline, params_of, stand, Stand};
 use crate::fit_joints::Override;
 use crate::model::{FitRecord, Generated, LoopData, Points, ShapeGroup};
 
@@ -20,9 +20,10 @@ pub struct Seed {
     pub changed: usize,
 }
 
-/// The drawn shape of member `l` in `rec`, where the set stands (`frame`).
-fn drawn(l: &LoopData, rec: &FitRecord, frame: &Frame) -> Option<LoopData> {
-    let s = rec.design.iter().find(|s| s.id == l.id)?;
+/// The drawn shape of member `l` in `rec`, where the set stands.
+fn drawn(l: &LoopData, rec: &FitRecord, set: &Stand) -> Option<LoopData> {
+    let k = rec.design.iter().position(|s| s.id == l.id)?;
+    let s = &rec.design[k];
     let d = LoopData {
         pts: Points::new(s.pts.clone()),
         rc: s.rc,
@@ -30,7 +31,8 @@ fn drawn(l: &LoopData, rec: &FitRecord, frame: &Frame) -> Option<LoopData> {
         cr: s.cr,
         ..LoopData::default()
     };
-    let mut l = frame.lay(outline::with_outline(l, &d));
+    let nodes = rec.last.get(k)?.nodes(l, *set.listed.get(k)?, &d);
+    let mut l = set.frame.lay(outline::with_outline(l, &d, nodes));
     l.fj = None;
     Some(l)
 }
@@ -38,7 +40,7 @@ fn drawn(l: &LoopData, rec: &FitRecord, frame: &Frame) -> Option<LoopData> {
 /// The start of a fitted set made of `shapes` (closed shapes among `loops`, whose groups are `groups`).
 pub fn seed(loops: &[LoopData], groups: &[ShapeGroup], shapes: &[&LoopData]) -> Seed {
     // each fitted set the shapes are in, found once: its record and where it stands
-    let mut sets: BTreeMap<i64, Option<(&FitRecord, Frame)>> = BTreeMap::new();
+    let mut sets: BTreeMap<i64, Option<(&FitRecord, Stand)>> = BTreeMap::new();
     let mut out = Seed {
         design: Vec::with_capacity(shapes.len()),
         overrides: BTreeMap::new(),
@@ -50,11 +52,8 @@ pub fn seed(loops: &[LoopData], groups: &[ShapeGroup], shapes: &[&LoopData]) -> 
             let Some(Generated::FitJoints(rec)) = &g.generated else {
                 return None;
             };
-            Some(
-                *sets
-                    .entry(key)
-                    .or_insert_with(|| stand(loops, g, rec).ok().map(|(_, f)| (rec, f))),
-            )
+            let found = || stand(loops, g, rec).ok().map(|s| (rec, s));
+            Some(&*sets.entry(key).or_insert_with(found))
         });
         let from = match set {
             // in no fitted set
@@ -63,11 +62,11 @@ pub fn seed(loops: &[LoopData], groups: &[ShapeGroup], shapes: &[&LoopData]) -> 
                 out.changed += 1;
                 None
             }
-            Some(Some((rec, frame))) => {
+            Some(Some((rec, set))) => {
                 for (k, o) in params_of(rec).overrides {
                     out.overrides.entry(k).or_insert(o);
                 }
-                drawn(l, rec, &frame)
+                drawn(l, rec, set)
             }
         };
         out.design.push(from.unwrap_or_else(|| LoopData {

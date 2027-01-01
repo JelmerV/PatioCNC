@@ -1,6 +1,8 @@
 //! The flat map between a text as it was set and where its letters are now.
+use super::letters::Letter;
 use crate::model::LoopData;
 use crate::shapes::S;
+use std::collections::HashMap;
 
 /// A flat map of the plane: `x' = m[0] x + m[1] y + t[0]`, `y' = m[2] x + m[3] y + t[1]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -111,13 +113,19 @@ pub fn fit_affine(src: &[LoopData], now: &[&LoopData]) -> Option<(Affine, f64)> 
     if src.len() != now.len() || src.is_empty() {
         return None;
     }
+    // (a letter that came later is drawn after the others)
+    let which: HashMap<Letter, &LoopData> =
+        now.iter().filter_map(|l| Some((l.letter?, *l))).collect();
+    let by_letter = src.iter().map(|l| which.get(&l.letter?).copied());
+    let by_letter: Option<Vec<&LoopData>> = by_letter.collect();
+    let now = by_letter.unwrap_or_else(|| now.to_vec());
     // the letters are set as polylines: a curve shape was edited by hand, however little it moved
     if now.iter().any(|l| l.is_native()) && !src.iter().any(|l| l.is_native()) {
         return None;
     }
     if src
         .iter()
-        .zip(now)
+        .zip(&now)
         .any(|(a, b)| a.pts.len() != b.pts.len() || a.closed() != b.closed())
     {
         return None;
@@ -125,7 +133,7 @@ pub fn fit_affine(src: &[LoopData], now: &[&LoopData]) -> Option<(Affine, f64)> 
     let mut best: Option<(Affine, f64)> = None;
     for reversed in [false, true] {
         let mut pairs: Vec<([f64; 2], [f64; 2])> = Vec::new();
-        for (a, b) in src.iter().zip(now) {
+        for (a, b) in src.iter().zip(&now) {
             let s: Vec<[f64; 2]> = a
                 .pts
                 .chunks_exact(2)

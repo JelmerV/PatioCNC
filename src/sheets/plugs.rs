@@ -2,6 +2,7 @@
 //! thickness. That sheet is an ordinary one. `OpParams::sheet` only says where the inlay commands put the plug, and a linked plug is
 //! placed from that sheet's corner; what is cut from where is decided by where it lies, as for everything else.
 use super::{all, index_of, layout, Places, SheetError, SheetView};
+use crate::document::Remade;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, Stock};
 use crate::nesting::Defs;
@@ -78,9 +79,10 @@ pub(crate) fn sheet_for(
 
 /// Gives the project's sheets the boards and the clamps of their own that the Part editor left them with (`parts::commit_session`),
 /// before the shapes are written back: what is made for a sheet's thickness follows. Several sheets keep their size (`sheets::keep_size`).
-/// Returns what the person should know: a set that does not fit it, or why a sheet stays as it was.
-pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec<String> {
-    let mut notes = vec![];
+/// Returns what the person should know: a set that does not fit it, or why a sheet stays as it was; and what was made again, for
+/// `Document::remaking`.
+pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> (Vec<String>, Remade) {
+    let (mut notes, mut remade) = (vec![], Remade::default());
     // a set made again here takes new ids, and the session gave out some already
     d.sid = d.sid.max(sub.sid);
     for s in all(sub) {
@@ -97,9 +99,13 @@ pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec
             [stock.w, stock.h] = [now.w, now.h];
         }
         if now != stock {
-            // (`Restocked::from` is not needed: several sheets keep their size and one does not move, so the sets are made again in place)
-            let done = layout::restock(d, k, stock);
-            notes.extend(done.map_or_else(|e| Some(e.to_string()), |done| done.note));
+            match layout::restock(d, k, stock) {
+                Ok(done) => {
+                    notes.extend(done.note);
+                    remade = remade.then(done.remade);
+                }
+                Err(e) => notes.push(e.to_string()),
+            }
         }
     }
     for s in &sub.sheets {
@@ -107,7 +113,7 @@ pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec
             now.clamps.clone_from(&s.clamps);
         }
     }
-    notes
+    (notes, remade)
 }
 
 /// Brings the sheets that the Part editor made into the project, whose operations and shapes are in it by now. They were given room that

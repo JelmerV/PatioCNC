@@ -11,6 +11,7 @@
 //!    set must then lie within [`FINE`] of the tool's shapes, as an unturned set must today; else it was edited by hand.
 //!
 //! The fingers for the new thickness are cut in that frame and put back in place: a turned or mirrored set keeps its fingers.
+use super::sides::{self, Plate};
 use super::{make_fingers, Refit};
 use crate::model::{FingerSpec, LoopData, Points};
 use crate::shapes::S;
@@ -319,8 +320,12 @@ fn try_frame(
     // each new shape takes the place, the direction and the start of the shape it replaces
     let mut out: Vec<Option<LoopData>> = vec![None; group.len()];
     for ((mut l, a), &(j, o, back)) in cut.into_iter().zip(&tool).zip(&m) {
-        l.pts = Points::new(put(&f, a, o, back, &points(&l)));
         let g = group[j];
+        let plates = [spec.depth, depth].map(|deep| Plate {
+            rect: base.map(|v| v * S),
+            deep: deep * S,
+        });
+        l.pts = put(&f, a, o, back, &points(&l), &g.pts, plates);
         (l.grp, l.lay, l.ops) = (g.grp, g.lay, g.ops.clone());
         out[j] = Some(l);
     }
@@ -328,28 +333,86 @@ fn try_frame(
 }
 
 /// The points of `upright` (a new shape that replaces tool shape `a`, matched at offset `o`, backwards or not) placed by
-/// `f`: running the way the replaced shape runs and starting at the new point nearest to where it started.
-fn put(f: &Frame, a: &[P], o: usize, back: bool, upright: &[P]) -> Vec<i64> {
-    let n = upright.len();
-    if n == 0 || a.is_empty() {
-        return Vec::new();
+/// `f`: running the way the replaced shape `was` runs and starting at the new point nearest to where it started, with the numbers of
+/// the points it still has. `plates`: what the tool cut `a` and `upright` from.
+fn put(
+    f: &Frame,
+    a: &[P],
+    o: usize,
+    back: bool,
+    upright: &[P],
+    was: &Points,
+    plates: [Plate; 2],
+) -> Points {
+    let (n, m) = (upright.len(), a.len());
+    if n == 0 || m == 0 {
+        return Points::default();
     }
     // the tool's point that the shape's first point matches, and the new point nearest to it
-    let first = a[if back { o } else { (a.len() - o) % a.len() }];
+    let first = a[if back { o } else { (m - o) % m }];
     let start = (0..n)
         .min_by(|&x, &y| dist2(upright[x], first).total_cmp(&dist2(upright[y], first)))
         .unwrap_or(0);
-    (0..n)
-        .flat_map(|k| {
-            let i = if back {
-                (start + n - k) % n
-            } else {
-                (start + k) % n
-            };
-            let p = f.place(upright[i]);
-            [p[0].round() as i64, p[1].round() as i64]
-        })
-        .collect()
+    // the same both ways: which of the points comes at place k, and where point k comes
+    let at = |k: usize, of: usize, from: usize| match back {
+        true => (from + of - k) % of,
+        false => (from + k) % of,
+    };
+    let xy = laid(f, (0..n).map(|k| upright[at(k, n, start)]));
+    let (pairs, turned) = sides::kept(a, upright, plates);
+    let to = |j: usize| {
+        if back {
+            at(j, n, start)
+        } else {
+            (j + n - start) % n
+        }
+    };
+    let pairs = pairs.into_iter().map(|(i, j)| (at(i, m, o), to(j)));
+    was.made_again(xy, pairs, turned)
+}
+
+/// The points `upright` placed by `f`, in whole 1/1000 mm.
+fn laid(f: &Frame, upright: impl Iterator<Item = P>) -> Vec<i64> {
+    let whole = |p: P| p.map(|v| v.round() as i64);
+    upright.flat_map(|p| whole(f.place(p))).collect()
+}
+
+/// For each of the shapes `new` of a plate, the outline first, which of `old` it is made in the place of: a slot the one that lay
+/// nearest to it, as a share of the plate.
+fn counterparts(old: &[Vec<P>], new: &[Vec<P>]) -> Vec<Option<usize>> {
+    let mut out = vec![None; new.len()];
+    let (Some(a), Some(b)) = (old.first(), new.first()) else {
+        return out;
+    };
+    out[0] = Some(0);
+    let centres = |all: &[Vec<P>], plate: &Vec<P>| -> Vec<P> {
+        let of = bbox(std::slice::from_ref(plate));
+        let share = |b: [f64; 4], k: usize| {
+            ((b[k] + b[k + 2]) / 2.0 - of[k]) / (of[k + 2] - of[k]).max(1.0)
+        };
+        let box_of = |s: &Vec<P>| bbox(std::slice::from_ref(s));
+        (all.iter().skip(1).map(box_of))
+            .map(|b| [share(b, 0), share(b, 1)])
+            .collect()
+    };
+    let (was, now) = (centres(old, a), centres(new, b));
+    let mut taken = vec![false; was.len()];
+    // the nearest pair first. Most slots lie nearly where they were: only the others are compared with all that are left
+    for most in [1.0 / was.len().max(1) as f64, f64::INFINITY] {
+        let mut near: Vec<(f64, usize, usize)> = vec![];
+        for (k, p) in now.iter().enumerate().filter(|(k, _)| out[k + 1].is_none()) {
+            let left = was.iter().enumerate().filter(|(j, _)| !taken[*j]);
+            let pairs = left.map(|(j, q)| (dist2(*p, *q), k, j));
+            near.extend(pairs.filter(|x| x.0 <= most));
+        }
+        near.sort_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))));
+        for (_, k, j) in near {
+            if out[k + 1].is_none() && !taken[j] {
+                (out[k + 1], taken[j]) = (Some(j + 1), true);
+            }
+        }
+    }
+    out
 }
 
 /// Where a set of upright shapes stands in a drawing: the turn, mirror and shift that lay them onto the placed shapes,
@@ -415,26 +478,37 @@ pub(crate) fn locate(tool: &[LoopData], set: &[&LoopData]) -> Option<Located> {
 }
 
 impl Located {
-    /// Which placed shape each tool shape is (an index into the `set` given to [`locate`]).
-    pub(crate) fn placed_index(&self, tool_shape: usize) -> Option<usize> {
-        self.matches.get(tool_shape).map(|m| m.0)
-    }
-
-    /// `new` (upright shapes; new shape `k` replaces tool shape `k` when there is one) put where the set stands. A replacing
-    /// shape runs the way the replaced one runs and starts near where it started; a shape with no counterpart keeps its own
-    /// order (mirrored ones turned round, so they run the same way as the others).
-    pub(crate) fn place(&self, new: &[LoopData]) -> Vec<LoopData> {
-        new.iter()
-            .enumerate()
-            .map(|(k, l)| {
-                let mut l = l.clone();
-                let upright = points(&l);
-                let pts = match (self.tool.get(k), self.matches.get(k)) {
-                    (Some(a), Some(&(_, o, back))) => put(&self.frame, a, o, back, &upright),
-                    _ => put(&self.frame, &upright, 0, self.frame.mirror, &upright),
+    /// `new` (the upright shapes of the plate made again, its outline first) put where the set stands, each with which shape of `set`, that was
+    /// given to [`locate`], it is made in the place of. A replacing shape runs the way the replaced one runs, starts near where it
+    /// started and has the numbers of the points it still has; a shape with no counterpart keeps its own order (mirrored ones turned
+    /// round, so they run the same way as the others). `deep`: how thick (mm) the plate was and is.
+    pub(crate) fn place(
+        &self,
+        new: &[LoopData],
+        set: &[&LoopData],
+        deep: [f64; 2],
+    ) -> Vec<(LoopData, Option<usize>)> {
+        let upright = shapes_of(new);
+        let of = counterparts(&self.tool, &upright);
+        (new.iter().zip(&upright).zip(of).enumerate())
+            .map(|(i, ((l, up), k))| {
+                let was = k.and_then(|k| Some((self.tool.get(k)?, *self.matches.get(k)?)));
+                let was = was.and_then(|(a, (j, o, back))| Some((a, j, o, back, set.get(j)?)));
+                let pts = match was {
+                    Some((a, _, o, back, s)) => {
+                        // (a slot in the plate has no fingers)
+                        let deep = deep.map(|t| if i == 0 { t * S } else { 0.0 });
+                        let plates = [Plate::round(a, deep[0]), Plate::round(up, deep[1])];
+                        put(&self.frame, a, o, back, up, &s.pts, plates)
+                    }
+                    None if self.frame.mirror => {
+                        let n = up.len();
+                        let back = (0..n).map(|k| up[(n - k) % n]);
+                        Points::new(laid(&self.frame, back))
+                    }
+                    None => Points::new(laid(&self.frame, up.iter().copied())),
                 };
-                l.pts = Points::new(pts);
-                l
+                (LoopData { pts, ..l.clone() }, was.map(|w| w.1))
             })
             .collect()
     }

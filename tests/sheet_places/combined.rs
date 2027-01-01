@@ -425,3 +425,33 @@ fn what_is_drawn_again_after_a_set_leaves_its_places_alone() {
     );
     assert!(alike > 12 * n, "{alike} of {n}");
 }
+
+/// A gesture counts from where it began, whatever goes and comes back in its frames. At 1 mm a side of a box can have other fingers than
+/// before and after: from then on a place there keeps its share of the side and not of its own edge, which is up to 2.8 mm from it.
+#[test]
+fn a_thickness_typed_in_frames_ends_as_one_step_does() {
+    let [(_, one), typed @ .., (_, back)] = IN_PLACE else {
+        panic!("four ways")
+    };
+    for (set, k, t) in cases() {
+        let most = if set == Set::Box { 3.0 } else { 0.002 };
+        for (how, place) in PLACED.iter().enumerate() {
+            let (d, _) = start(set, k, None, how);
+            let run = |f: Way| {
+                let mut doc = doc(d.clone());
+                let said = f(&mut doc, t);
+                (doc.data().clone(), said)
+            };
+            let (want, says) = run(*one);
+            for (way, f) in typed {
+                let what = format!("{set:?} {k}, {place}, {way} to {t} mm");
+                let (now, said) = run(*f);
+                let off = apart(&want, &now, |_| true).expect("the same outlines");
+                assert!(off < most, "{what}: {off:.3} mm off");
+                assert_eq!(said, says, "{what}");
+            }
+            let what = format!("{set:?} {k}, {place}, {t} mm and back");
+            same_again(&d, &run(*back).0, &what);
+        }
+    }
+}

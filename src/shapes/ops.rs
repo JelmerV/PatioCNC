@@ -62,13 +62,18 @@ pub fn repair_refs(d: &mut ProjectData) {
 
 /// A shape's import or text group is one that exists, and each has an id of its own: the first keeps it, as it is the one that
 /// counted. An edit is refused while a reference dangles, so a file with one could be opened but not changed.
+/// Only a shape of a text says which letter it is.
 fn repair_shape_groups(d: &mut ProjectData) {
     let parts = (d.parts.iter_mut()).map(|p| (&mut p.loops, &mut p.groups));
     for (loops, groups) in std::iter::once((&mut d.loops, &mut d.groups)).chain(parts) {
         let mut seen = std::collections::HashSet::new();
         groups.retain(|g| seen.insert(g.id));
+        let texts = groups.iter().filter(|g| g.text.is_some());
+        let texts: std::collections::HashSet<i64> = texts.map(|g| g.id).collect();
         for l in loops.iter_mut() {
             l.grp.take_if(|g| !seen.contains(g));
+            l.letter
+                .take_if(|_| l.grp.is_none_or(|g| !texts.contains(&g)));
         }
     }
 }

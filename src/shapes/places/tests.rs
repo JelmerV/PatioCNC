@@ -23,6 +23,13 @@ fn edited(l: &LoopData, to: &[P], stay: &[(usize, usize)]) -> LoopData {
     l
 }
 
+/// The outline `l` made again with the points `to`, which are all new, by an edit that says it is the same one in another size.
+fn resized(l: &LoopData, to: &[P]) -> LoopData {
+    let mut new = edited(l, to, &[]);
+    new.pts = l.pts.made_again(new.pts.to_vec(), [], false);
+    new
+}
+
 /// Where a place of `old` at the point `p` is on `new`, and whether it had to move along the outline; `None` when it is gone.
 fn goes(old: &LoopData, new: &LoopData, p: P) -> Option<(P, bool)> {
     let place = nearest(old, p).expect("a place");
@@ -112,8 +119,8 @@ fn an_outline_with_all_new_nodes_keeps_places_on_what_lies_where_it_lay() {
     stays(&old, &edited(&old, &round, &[]), [20.0, 0.0], [20.0, 0.0]);
     // twice as wide: along with it
     let wide = SQUARE.map(|p| [2.0 * p[0], p[1]]);
-    stays(&old, &edited(&old, &wide, &[]), [10.0, 0.0], [20.0, 0.0]);
-    stays(&old, &edited(&old, &wide, &[]), [40.0, 10.0], [80.0, 10.0]);
+    stays(&old, &resized(&old, &wide), [10.0, 0.0], [20.0, 0.0]);
+    stays(&old, &resized(&old, &wide), [40.0, 10.0], [80.0, 10.0]);
 }
 
 #[test]
@@ -242,6 +249,34 @@ fn a_narrow_plate_that_is_rounded_keeps_its_tabs_apart() {
     }
 }
 
+/// The same with bevels: they take so much off the ends that the sides nearly fit the plate made shorter as well.
+#[test]
+fn a_narrow_plate_with_cut_corners_that_are_cut_again_keeps_its_start() {
+    let plate = [
+        [411.296, 332.486],
+        [410.074, 331.265],
+        [410.074, 323.203],
+        [411.296, 321.981],
+        [412.517, 323.203],
+        [412.517, 331.265],
+    ];
+    let cut = [
+        [411.907, 331.876],
+        [410.685, 331.876],
+        [410.074, 330.401],
+        [410.074, 324.067],
+        [410.685, 322.592],
+        [411.907, 322.592],
+        [412.517, 324.067],
+        [412.517, 330.402],
+    ];
+    let old = loop_from(&plate, true, None);
+    let new = edited(&old, &cut, &[]);
+    for p in [[410.074, 329.052], [412.517, 325.0]] {
+        stays(&old, &new, p, p);
+    }
+}
+
 /// An outline that was made again in another size, all with new nodes: after rounding, the node it begins at lies on its last edge too.
 #[test]
 fn an_outline_made_again_in_another_size_keeps_places_apart() {
@@ -256,9 +291,42 @@ fn an_outline_made_again_in_another_size_keeps_places_apart() {
     let mut to = was.map(|p| [p[0] * x, p[1] * y]);
     to[0][1] += 0.001;
     let old = loop_from(&was, true, None);
-    let new = edited(&old, &to, &[]);
+    let new = resized(&old, &to);
     for p in [[20.5, 44.5], [2.5, 38.0], [15.5, 10.0]] {
         let (q, _) = goes(&old, &new, p).expect("is there");
         assert!(far(q, [p[0] * x, p[1] * y]) < 0.01, "{p:?}: {q:?}");
+    }
+}
+
+/// Every width of a long, narrow plate with round corners, of which each has more or fewer points than it had: a tab keeps its share
+/// of the side, as the edit says that this is the plate in another size. Most of it lies where it lay, and that does not count.
+#[test]
+fn a_long_plate_in_another_size_keeps_every_share_of_its_sides() {
+    for (w, h, r) in [
+        (400.0, 60.0, 8.0),
+        (300.0, 18.0, 2.0),
+        (300.0, 18.0, 8.0),
+        (120.0, 25.0, 4.0),
+    ] {
+        let old = crate::shapes::new_rect([0.0, 0.0], [w, h], r, None);
+        for by in [0.995, 0.98, 0.95, 0.93, 0.9, 0.7, 1.01, 1.06, 1.4] {
+            for (x, y) in [(by, 1.0), (by, by)] {
+                let mut new = old.clone();
+                crate::shapes::scale_about(&mut new, 0.0, 0.0, x, y);
+                for (p, side) in [(0.1, 0.0), (0.5, h), (0.8, 0.0), (0.93, h)] {
+                    let p = [r + p * (w - 2.0 * r), side];
+                    let (q, moved) = goes(&old, &new, p).expect("is there");
+                    let straight = (w - 2.0 * r) * x - 2.0 * r * (x.min(y) - x);
+                    let want = [
+                        r * x.min(y) + (p[0] - r) / (w - 2.0 * r) * straight,
+                        side * y,
+                    ];
+                    assert!(
+                        !moved && far(q, want) < 0.01,
+                        "{w}x{h} by {x},{y}: {p:?} {q:?} {want:?}"
+                    );
+                }
+            }
+        }
     }
 }

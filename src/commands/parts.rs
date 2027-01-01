@@ -1,6 +1,7 @@
 //! Linked-Part commands (Ext 2b-2): `make_part`, `make_unique`, `break_into_shapes`, Skip cutting and committing a group editor
 //! session. Each makes one step.
 
+use crate::document::Remade;
 use crate::ids::{ObjectId, OperationId};
 use crate::selection::Selection;
 use std::collections::HashSet;
@@ -170,15 +171,16 @@ pub fn commit_session_with(
         .collect();
     let write = |d: &mut ProjectData| {
         if parts::instance(d, instance).is_none() {
-            return false;
+            return (false, Remade::default());
         }
         // before the shapes: what lies on or beyond a sheet that grew moves here as it did there
-        boards = crate::sheets::plugs::boards_from_session(d, sub);
-        parts::write_back(d, instance, sub, tabs).is_some()
+        let (said, remade) = crate::sheets::plugs::boards_from_session(d, sub);
+        boards = said;
+        (parts::write_back(d, instance, sub, tabs).is_some(), remade)
     };
     let out = doc.on_purpose_for(
         |id| plain.contains(&id),
-        |doc| doc.told_there(|doc| run(doc, Some(&label), write)),
+        |doc| doc.told_there(|doc| super::on_working_copy(doc, Some(&label), false, write)),
     )?;
     for note in boards {
         doc.add_note(note);

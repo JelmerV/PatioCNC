@@ -63,7 +63,7 @@ fn sequence(d: &ProjectData) -> Vec<Cut> {
             let mut shape = l.clone();
             shape.renumber(crate::curve::Numbers::default());
             (shape.id, shape.grp) = (ObjectId::NONE, None);
-            (shape.start, shape.lock) = (None, false);
+            (shape.start, shape.lock, shape.letter) = (None, false, None);
             // a plug operation works on the area inside, wherever the outline starts
             if l.closed() && !l.ops.is_empty() && l.ops.iter().all(|o| plugs.contains(o)) {
                 let n = l.pts.len() / 2;

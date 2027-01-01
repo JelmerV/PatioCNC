@@ -5,6 +5,7 @@ use super::record::WireRecord;
 use super::{Native, NativeError};
 use crate::curve::{Contour, NodeType, Numbers, Seg};
 use crate::ids::{LayerId, ObjectId, OperationId};
+use crate::text::Letter;
 use serde::de::{self, SeqAccess, Visitor};
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -247,6 +248,8 @@ pub(in crate::model) struct LoopWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     arr: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    letter: Option<Letter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     cv: Option<WireContour>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ce: Option<f64>,
@@ -295,6 +298,8 @@ struct LoopWireRef<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     arr: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    letter: Option<Letter>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cv: Option<WireContourRef<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ce: Option<f64>,
@@ -328,6 +333,7 @@ impl Serialize for LoopData {
             lock,
             start,
             arr,
+            letter,
             pts,
             cv: _,
         } = self;
@@ -348,6 +354,7 @@ impl Serialize for LoopData {
             lock: *lock,
             start: *start,
             arr: *arr,
+            letter: *letter,
             cv: native.map(|n| WireContourRef::of(n.contour())),
             ce: native.and_then(Native::error_bound),
             pr: native.and_then(Native::primitive).map(WireRecord::of),
@@ -389,6 +396,7 @@ impl TryFrom<LoopWire> for LoopData {
             lock: w.lock,
             start: w.start,
             arr: w.arr,
+            letter: w.letter,
             pts: Points::default(),
             cv: None,
         };

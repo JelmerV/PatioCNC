@@ -113,7 +113,7 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
     if let Some(rc) = l.rc {
         if let Some(b) = bbox(l) {
             let (p, used) = rounded_rect([b[0], b[1]], [b[2], b[3]], rc * sx.abs().min(sy.abs()));
-            redraw_rect(l, &p);
+            redraw_rect(l, &p, true);
             l.rc = Some(used);
         }
     }
@@ -131,28 +131,40 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
 }
 
 /// The corners `p` of a rectangle for the points of `l`. A rectangle that was turned or mirrored begins at another corner or runs the
-/// other way than one that is drawn: each point stays the one it is nearest to.
-fn redraw_rect(l: &mut LoopData, p: &[[f64; 2]]) {
+/// other way than one that is drawn: each point stays the one it is nearest to. Round corners of another radius can have more points or
+/// fewer. Each still begins and ends where it did when the rectangle was `resized`; otherwise its sides are where they were, and only
+/// the corners are others.
+fn redraw_rect(l: &mut LoopData, p: &[[f64; 2]], resized: bool) {
     let xy: Vec<[i64; 2]> = p.iter().map(|q| [to_i(q[0]), to_i(q[1])]).collect();
     let old = l.pts.as_chunks::<2>().0;
-    let n = xy.len();
-    if old.len() != n || n < 4 {
+    let (n, m) = (xy.len(), old.len());
+    let same = n == m;
+    if n < 4 || !same && (!resized || n.min(m) < 8 || m % 4 > 0) {
         l.pts.redrawn(xy.concat());
         return;
     }
+    // the points to go by: where each corner begins and ends, unless there are as many
+    let ends = |n: usize| (0..4).flat_map(move |c| [c * (n / 4), (c + 1) * (n / 4) - 1]);
+    let nodes: Vec<(usize, usize)> = match same {
+        true => (0..n).map(|k| (k, k)).collect(),
+        false => ends(m).zip(ends(n)).collect(),
+    };
     let at = |k: usize, first: usize, back: bool| (first + if back { n - k } else { k }) % n;
     let off = |first: usize, back: bool| -> f64 {
-        let gap = |(k, a): (usize, &[i64; 2])| {
-            let b = xy[at(k, first, back)];
+        let gap = |&(j, k): &(usize, usize)| {
+            let (a, b) = (old[j], xy[at(k, first, back)]);
             (a[0] - b[0]).abs() as f64 + (a[1] - b[1]).abs() as f64
         };
-        old.iter().enumerate().map(gap).sum()
+        nodes.iter().map(gap).sum()
     };
     let all = (0..4).flat_map(|c| [(c * (n / 4), false), ((c * (n / 4) + n - 1) % n, true)]);
     let best = all.min_by(|a, b| off(a.0, a.1).total_cmp(&off(b.0, b.1)));
     let (first, back) = best.unwrap_or((0, false));
     let xy: Vec<i64> = (0..n).flat_map(|k| xy[at(k, first, back)]).collect();
-    l.pts.redrawn(xy);
+    match same {
+        true => l.pts.redrawn(xy),
+        false => l.pts = l.pts.made_again(xy, nodes, false),
+    }
 }
 
 /// Change a rectangle's corner radius, keeping its size and place.
@@ -168,7 +180,7 @@ pub fn set_corner_radius(l: &mut LoopData, r: f64) {
     }
     if let Some(b) = bbox(l) {
         let (p, used) = rounded_rect([b[0], b[1]], [b[2], b[3]], r);
-        redraw_rect(l, &p);
+        redraw_rect(l, &p, false);
         l.rc = Some(used);
     }
 }

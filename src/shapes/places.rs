@@ -242,7 +242,7 @@ impl Now {
 /// Whether every edge of `old` is the edge with the same name of `new`, both shapes of a document: nothing to follow.
 pub(crate) fn same_edges(old: &LoopData, new: &LoopData) -> bool {
     let ((n, a), (m, b)) = (held(old), held(new));
-    old.c == new.c && n == m && a == b && !b.turned_from(a)
+    old.c == new.c && n == m && a == b && !b.turned_from(a) && b.same_outline(a)
 }
 
 /// Where the place of `old` is on `new`, which an edit made of it.
@@ -303,7 +303,8 @@ pub fn moved(old: &LoopData, new: &LoopData, place: Place) -> Place {
         (k + 1 < n || l.closed()).then(|| numbers.at((k + 1) % n))
     };
     let turned = held(new).1.turned_from(held(old).1);
-    match end(old, place.node) {
+    let own = held(new).1.same_outline(held(old).1);
+    match end(old, place.node).filter(|_| own) {
         Some(e) if turned && end(new, e) == Some(place.node) => place.turned(e),
         Some(e) if !turned && end(new, place.node) == Some(e) => place,
         // a rectangle that lost its round corners, or a circle that starts at another node
@@ -581,6 +582,8 @@ pub(crate) struct Stretches<'a> {
     old: Line<'a>,
     new: Line<'a>,
     turned: bool,
+    /// Its maker made it again: a place keeps its share of the stretch between two nodes both have, wherever that lies now.
+    by_share: bool,
     /// The nodes both have, in the order of the old outline: how far along each.
     both: Vec<(f64, f64)>,
     /// The only stretch when they have none, once that was asked.
@@ -590,9 +593,12 @@ pub(crate) struct Stretches<'a> {
 impl<'a> Stretches<'a> {
     pub(crate) fn new(old: &'a LoopData, new: &'a LoopData) -> Option<Self> {
         let to = Edges::of(new)?;
-        let by_number: HashMap<u32, usize> =
-            (0..to.nodes()).map(|k| (to.numbers.at(k), k)).collect();
         let from = Edges::of(old)?;
+        let nodes = match to.numbers.same_outline(from.numbers) {
+            true => 0..to.nodes(),
+            false => 0..0,
+        };
+        let by_number: HashMap<u32, usize> = nodes.map(|k| (to.numbers.at(k), k)).collect();
         let there: Vec<usize> = (0..from.nodes())
             .filter_map(|k| by_number.get(&from.numbers.at(k)).copied())
             .collect();
@@ -641,10 +647,14 @@ impl<'a> Stretches<'a> {
             old,
             new,
             turned,
+            by_share: false,
             both: vec![],
             whole: OnceCell::new(),
         };
         out.both = out.in_order(both);
+        let (was, now) = (out.old.e.numbers, out.new.e.numbers);
+        let alike = out.old.closed() == out.new.closed();
+        out.by_share = alike && !out.both.is_empty() && now.again_from(was);
         Some(out)
     }
 
@@ -692,7 +702,11 @@ impl<'a> Stretches<'a> {
         if self.both.is_empty() {
             return (self.whole.get_or_init(|| self.whole())).now(self, s);
         }
-        self.run(s).now(self, s)
+        let run = self.run(s);
+        match self.by_share {
+            true => run.share(self, s),
+            false => run.now(self, s),
+        }
     }
 
     /// Where the new outline, on the stretch from `from` over `long`, passes `p` the way the old one does at `s`, where `to` took it.
@@ -712,7 +726,9 @@ impl<'a> Stretches<'a> {
     /// `place` on the edge between the same two nodes.
     fn kept(&self, place: Place) -> Option<Place> {
         let (old, new) = (&self.old.e, &self.new.e);
-        let k = old.index(place.node)?;
+        let k = old
+            .index(place.node)
+            .filter(|_| new.numbers.same_outline(old.numbers))?;
         let end = old.numbers.at(old.next(k)?);
         let there = |from: u32, to: u32| {
             let k = new.index(from)?;
@@ -724,8 +740,9 @@ impl<'a> Stretches<'a> {
         }
     }
 
-    /// The whole outline as one stretch, when no node is left: it stayed where it was, as when all corners are rounded, or it was
-    /// stretched.
+    /// The whole outline as one stretch, when no node is left: it stayed where it was, as when all corners are rounded, or its maker made
+    /// it again in another size. Only the numbers can say that: most of a long plate lies where it lay in another size as well, and the
+    /// sides of a short one whose corners are cut nearly fit the plate made shorter.
     fn whole(&self) -> Run {
         let (old, new) = (&self.old, &self.new);
         let run = |to: Motion| Run {
@@ -740,11 +757,13 @@ impl<'a> Stretches<'a> {
             is_same: OnceCell::new(),
         };
         let still = run(Motion::Similar([1.0, 0.0, 0.0, 0.0]));
+        if !new.e.numbers.again_from(old.e.numbers) {
+            return still;
+        }
         let boxes = bbox(old.e.l).zip(bbox(new.e.l)).filter(|(a, b)| a != b);
         let sized = boxes.map(|(a, b)| run(Motion::stretched(a, b)));
-        let least = |still: &Run| still.long(self).max(SAME_OUTLINE * old.len);
-        let sized = sized.filter(|r| r.long(self) > least(&still));
-        sized.unwrap_or(still)
+        let least = still.long(self).max(SAME_OUTLINE * old.len);
+        sized.filter(|r| r.long(self) > least).unwrap_or(still)
     }
 
     /// The stretch between two nodes still there that has the place `s` of the old outline.
@@ -821,6 +840,15 @@ impl<'a> Stretches<'a> {
 }
 
 impl Run {
+    /// The place `s` of the old outline at its share of this stretch.
+    fn share(&self, of: &Stretches, s: f64) -> Now {
+        let part = |p: &Part| {
+            of.new
+                .place(p.from + (s - self.from) / self.long.max(1e-9) * p.long)
+        };
+        self.now.first().map_or(Now::Gone, |p| Now::At(part(p)))
+    }
+
     /// How much (mm) of it is on the new outline as it was.
     fn long(&self, of: &Stretches) -> f64 {
         self.is_same.get_or_init(|| self.same(of)).long

@@ -15,6 +15,34 @@ use std::sync::Arc;
 mod copies;
 use copies::Copied;
 
+/// The outlines that were made again in an edit, which its changes do not say. Whoever makes sets again hands it to
+/// [`Document::remaking`] with the changes, or tabs and starts go without a word.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
+pub struct Remade {
+    /// Those that were replaced, as they lay then: moved by the edit that was followed but not made again yet.
+    pub(crate) from: Vec<LoopData>,
+    /// Those their sets do not have any more.
+    pub(crate) gone: Vec<Gone>,
+}
+
+/// An outline that a set does not have any more, and what was on it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Gone {
+    pub id: ObjectId,
+    pub tabs: usize,
+    pub start: bool,
+}
+
+impl Remade {
+    /// What was made again after it in the same edit, added to it.
+    pub(crate) fn then(mut self, later: Self) -> Self {
+        self.from.extend(later.from);
+        self.gone.extend(later.gone);
+        self
+    }
+}
+
 /// What the commands say of the step being written, which its changes do not.
 #[derive(Clone, Debug, Default)]
 pub(super) struct Copies {
@@ -61,6 +89,9 @@ pub(super) struct Told {
     moved: Vec<(String, usize)>,
     /// How many tabs went with the part they were on.
     gone: usize,
+    /// How many went with a shape that its maker does not make any more, and whether a start did.
+    taken: usize,
+    taken_start: bool,
     /// How many came where another one was.
     merged: usize,
     /// The start moved, or went.
@@ -98,14 +129,16 @@ impl Told {
         if self.merged > 0 {
             out.push(i18n::tr("Tabs that came to the same place became one.").to_string());
         }
-        if self.gone > 0 {
+        let gone = self.gone + self.taken;
+        if gone > 0 {
             out.push(i18n::tr_n(
-                self.gone as u64,
+                gone as u64,
                 "{n} holding tab went with the part of the outline it was on.",
                 "{n} holding tabs went with the part of the outline they were on.",
             ));
         }
-        out.extend(self.start.map(|moved| match moved {
+        let start = self.start.map(|moved| moved && !self.taken_start);
+        out.extend(start.or(self.taken_start.then_some(false)).map(|moved| match moved {
             true => i18n::tr("The chosen start moved: the part of the outline it was on is gone.").to_string(),
             false => i18n::tr("The start is automatic again: the part of the outline it was chosen on is gone.").to_string(),
         }));
@@ -118,34 +151,55 @@ impl Told {
 
 impl Document {
     /// A step that writes back what was edited in another document (an opened group), which said there what became of tabs and starts.
+    /// What goes with shapes elsewhere, that follow the group's stock, was not.
     pub(crate) fn told_there<T>(&mut self, step: impl FnOnce(&mut Self) -> T) -> T {
-        let told = self.told.clone();
+        let before = std::mem::take(&mut self.told);
         let out = step(self);
-        self.told = told;
+        let here = std::mem::replace(&mut self.told, before);
+        self.told.taken += here.taken;
+        self.told.taken_start |= here.taken_start;
         out
     }
 
-    /// `step`, which writes a plan that takes `copies` away.
+    /// `step`, which writes a plan that takes `copies` away, more than those a step around it does.
     pub(crate) fn taking_copies<T>(
         &mut self,
         copies: impl Iterator<Item = (ObjectId, ObjectId)>,
         step: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        self.copies.taken = copies.collect();
+        let around = self.copies.clone();
+        self.copies.taken.extend(copies);
         let out = step(self);
-        self.copies.taken.clear();
+        self.copies = around;
         out
     }
 
-    /// `step`, which writes an edit together with the sets that were made again after it, `from` these shapes.
-    pub(crate) fn remaking<T>(
-        &mut self,
-        from: Vec<LoopData>,
-        step: impl FnOnce(&mut Self) -> T,
-    ) -> T {
-        self.copies.from = from;
-        let out = step(self);
-        self.copies.from.clear();
+    /// `step`, which writes an edit together with the sets that were made again after it.
+    pub(crate) fn remaking<T>(&mut self, remade: Remade, step: impl FnOnce(&mut Self) -> T) -> T {
+        let Remade { from, gone } = remade;
+        // (a copy that came in the same step and was made again there is not in the changes at all)
+        let d = self.data();
+        let mut new = Told::default();
+        if !gone.is_empty() {
+            let parts = d.parts.iter().flat_map(|p| &p.loops);
+            let was: HashSet<ObjectId> = d.loops.iter().chain(parts).map(|l| l.id).collect();
+            for g in gone.iter().filter(|g| !was.contains(&g.id)) {
+                new.taken += g.tabs;
+                new.taken_start |= g.start;
+            }
+        }
+        let ver = self.edit_ver();
+        let gone = gone.into_iter().map(|g| (g.id, ObjectId::NONE));
+        let out = self.taking_copies(gone, |doc| {
+            doc.copies.from.extend(from);
+            step(doc)
+        });
+        if self.edit_ver() != ver {
+            match self.gesture {
+                Some(_) => self.places.besides.add(&new),
+                None => self.told.add(&new),
+            }
+        }
         out
     }
 }
@@ -169,16 +223,20 @@ struct First {
 }
 
 /// The shapes with places that the frames of the open gesture changed. Each frame is counted from the first, not from the one before:
-/// a drag there and back leaves every tab where it was. With them comes what [`mend`] had to say.
+/// a drag there and back leaves every tab where it was.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Gesture(HashMap<ObjectId, First>, Told);
+pub(super) struct Gesture {
+    first: HashMap<ObjectId, First>,
+    /// What its frames said besides: what went with the shapes they took away, and what [`mend`] did.
+    besides: Told,
+}
 
 impl Gesture {
     /// What shape `old` was when the gesture began comes along when a frame moves it to `now`: where this frame and later ones leave a
     /// place is looked for from there. What a frame changes otherwise before it makes the shape again (`half`) is where the gesture begins
     /// for it from then on.
     fn along(&mut self, old: &LoopData, now: &LoopData, half: bool) {
-        let Some(first) = self.0.get_mut(&old.id) else {
+        let Some(first) = self.first.get_mut(&old.id) else {
             return;
         };
         let (a, b) = (old.nodes(), now.nodes());
@@ -193,14 +251,14 @@ impl Gesture {
         } else if half {
             // what earlier frames said of it goes too: no command does this after such a frame, as those that make sets again in one only
             // shift them
-            self.0.remove(&old.id);
+            self.first.remove(&old.id);
         }
     }
 
     pub(super) fn told(&self) -> Told {
-        let mut all = self.1.clone();
+        let mut all = self.besides.clone();
         // in the order of the ids, as a step says it
-        let ids: BTreeMap<ObjectId, &First> = self.0.iter().map(|(id, f)| (*id, f)).collect();
+        let ids: BTreeMap<ObjectId, &First> = self.first.iter().map(|(id, f)| (*id, f)).collect();
         ids.values().for_each(|f| all.add(&f.told));
         all
     }
@@ -215,6 +273,8 @@ impl Told {
             }
         }
         self.gone += other.gone;
+        self.taken += other.taken;
+        self.taken_start |= other.taken_start;
         self.merged += other.merged;
         self.duplicate |= other.duplicate;
         self.start = match (self.start, other.start) {
@@ -244,6 +304,9 @@ pub(super) fn keep(
 ) -> Told {
     let mut told = Told::default();
     let copied = copies::tell(d, changes, &copies.taken, &mut told);
+    if let Some(g) = &mut gesture {
+        g.besides.add(&told);
+    }
     let mut held: HashSet<ObjectId> = (d.loops.iter().filter(|l| l.start.is_some()))
         .map(|l| l.id)
         .collect();
@@ -283,7 +346,7 @@ pub(super) fn keep(
     debug_assert!(mended == Told::default(), "not on their shapes: {mended:?}");
     match gesture {
         Some(g) => {
-            g.1.add(&mended);
+            g.besides.add(&mended);
             g.told()
         }
         None => {
@@ -418,13 +481,14 @@ pub(crate) fn refresh(d: &mut ProjectData, memo: &mut Memo) {
 
 /// The places of a shape after an edit made `new` of `old`; `now`, those the edit left it with, are the places it had.
 fn follow(old: &LoopData, new: &LoopData, was: &Places) -> (Places, Told) {
-    places::following(old, new, |now| followed(new, was, now))
+    places::following(old, new, |now| followed([old, new], was, now))
 }
 
-fn followed(new: &LoopData, was: &Places, to: &dyn Fn(Place) -> Now) -> (Places, Told) {
+fn followed([old, new]: [&LoopData; 2], was: &Places, to: &dyn Fn(Place) -> Now) -> (Places, Told) {
+    let opened = old.closed() && !new.closed();
     let mut told = Told::default();
     let start = was.start.and_then(|s| match to(s) {
-        _ if !new.closed() => {
+        _ if opened => {
             told.start = Some(false);
             None
         }
@@ -489,12 +553,12 @@ fn after(
             && (batch.start == now.start || batch.start == f.places.start)
             && now.tabs.keys().chain(batch.tabs.keys()).all(tabs)
     };
-    let open = gesture.as_ref().and_then(|g| g.0.get(&old.id));
+    let open = gesture.as_ref().and_then(|g| g.first.get(&old.id));
     if let Some(first) = open.filter(goes_on).cloned() {
         let (got, told) = follow(&first.old, new, &first.places);
         if let Some(g) = gesture {
             let gave = got.clone();
-            g.0.insert(
+            g.first.insert(
                 old.id,
                 First {
                     gave,
@@ -506,8 +570,20 @@ fn after(
         return Some(got);
     }
     if places::same_edges(old, new) {
-        if let Some(g) = gesture {
-            g.0.remove(&old.id);
+        // (the next frame counts from here too, though there was nothing to follow)
+        match gesture {
+            Some(g) if now == batch => {
+                let first = First {
+                    old: Arc::new(old.clone()),
+                    places: now.clone(),
+                    gave: now.clone(),
+                    told: Told::default(),
+                };
+                g.first.insert(old.id, first);
+                g.along(old, new, false);
+            }
+            Some(g) => drop(g.first.remove(&old.id)),
+            None => {}
         }
         return None;
     }
@@ -515,7 +591,7 @@ fn after(
     left.start.take_if(|s| batch.start != Some(*s));
     left.tabs.retain(|op, v| batch.tabs.get(op) == Some(v));
     let (got, said) = places::following(old, new, |to| {
-        let (mut got, mut said) = followed(new, &left, to);
+        let (mut got, mut said) = followed([old, new], &left, to);
         if now.start.is_some() && batch.start.is_none() {
             said.start = Some(false);
         }
@@ -552,7 +628,7 @@ fn after(
                 gave: got.clone(),
                 told: said,
             };
-            g.0.insert(old.id, first);
+            g.first.insert(old.id, first);
         }
         _ => told.add(&said),
     }

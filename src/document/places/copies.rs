@@ -1,6 +1,6 @@
 //! What became of the tabs and starts of the shapes a tool takes away for another one: those it joined to another and those drawn twice.
-//! The tool says which one each went for ([`crate::tools::Removed`]), and what that one does not have now is told. What goes with a
-//! shape that is only deleted is not.
+//! The tool says which one each went for ([`crate::tools::Removed`]), and what that one does not have now is told. So is what goes with
+//! an outline that its maker does not make any more: a plate, a letter. What goes with a shape that is only deleted is not.
 use super::{Told, ON_MM};
 use crate::document::edit::{Change, ListEdit};
 use crate::ids::{ObjectId, OperationId};
@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 type P = [f64; 2];
 
-/// The shapes that go, each with the one that stays.
+/// The shapes that go, each with the one that stays: none for one its maker does not make any more.
 pub(in crate::document) type Copies = BTreeMap<ObjectId, ObjectId>;
 
 /// A shape in a project: the group that holds it (none for the drawing), its outline and its tabs.
@@ -139,7 +139,19 @@ pub(super) fn tell(
     // the tabs each shape that stays had, and those that came
     let mut had: HashMap<ObjectId, Vec<(OperationId, P)>> = HashMap::new();
     for (id, to) in copies {
-        let (Some(was), None, Some(stays)) = (before.get(id), after.get(id), after.get(to)) else {
+        let (Some(was), None) = (before.get(id), after.get(id)) else {
+            continue;
+        };
+        if to.is_none() {
+            out.gone.insert(*id);
+            told.taken_start |= was.l.start.is_some();
+            told.taken += was.tabs.len();
+            for (op, _) in &was.tabs {
+                *out.fewer.entry((was.part, *op)).or_default() += 1;
+            }
+            continue;
+        }
+        let Some(stays) = after.get(to) else {
             continue;
         };
         out.gone.insert(*id);

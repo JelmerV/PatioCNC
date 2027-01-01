@@ -169,7 +169,7 @@ fn start_to(
         return;
     };
     if let Some((i, place)) = successor(loops, at, went, old, became, start, &|_| true) {
-        if loops[i].closed() {
+        if loops[i].closed() || !old.closed() {
             loops[i].start = Some(place);
         }
     }

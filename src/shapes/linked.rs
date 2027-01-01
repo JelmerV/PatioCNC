@@ -881,7 +881,7 @@ fn refresh_pass(
         if !occupied.contains(id) {
             continue;
         }
-        let left = corners::left(d, was);
+        let left = corners::left(d, was, memo.before.get(&(held_by, *id)));
         let def = left.as_ref().unwrap_or(was);
         if let Some(f) = &left {
             let none = matches!(f, Feature::Fillet { corners: Some(c), .. } if c.is_empty());

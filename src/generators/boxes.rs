@@ -182,15 +182,12 @@ impl DynGenerator for Boxes {
             };
             let mut ids = Vec::new();
             let mut used = vec![false; set.len()];
-            let placed = loc.place(new);
-            if let Some(bb) = crate::shapes::bbox_many(placed.iter()) {
+            let placed = loc.place(new, &set, [rec.t, t]);
+            if let Some(bb) = crate::shapes::bbox_many(placed.iter().map(|p| &p.0)) {
                 stand.push((crate::shapes::bbox_many(set.iter().copied()), bb));
             }
-            for (k, mut l) in placed.into_iter().enumerate() {
-                let was = old_up[pr.panel]
-                    .get(k)
-                    .and(loc.placed_index(k))
-                    .and_then(|i| set.get(i).map(|s| (i, *s)));
+            for (mut l, of) in placed {
+                let was = of.map(|i| (i, set[i]));
                 match was {
                     // made again: the outline is new, the shape and all that was set on it (its name, lock, start,
                     // operations, array) stay

@@ -52,7 +52,7 @@ const FONT: &[u8] = include_bytes!("../../assets/fonts/Inter-SemiBold.ttf");
 const CELL: f64 = 90.0;
 
 /// The corners of an uneven outline round `c`, no two edges alike.
-fn corners(r: &mut Rng, c: P, n: usize) -> Vec<P> {
+pub fn corners(r: &mut Rng, c: P, n: usize) -> Vec<P> {
     let turn = r.unit();
     let corner = |k: usize| {
         let a = (k as f64 + turn) / n as f64 * std::f64::consts::TAU;
@@ -147,6 +147,18 @@ fn over_itself(r: &mut Rng, c: P, x: P) -> [LoopData; 2] {
             l.lift_native().expect("a curve");
         }
         l
+    })
+}
+
+/// Long, narrow plates with round corners, polylines and now and then a curve: another width leaves most of their outline where it was.
+fn long(r: &mut Rng) -> [LoopData; 2] {
+    [([400.0, 60.0], 8.0), ([300.0, 18.0], 5.0)].map(|([w, h], most)| {
+        let a = [r.from(10.0, 30.0), 1000.0 + 2.0 * h + r.from(0.0, 9.0)];
+        let (b, radius) = ([a[0] + w, a[1] + h], r.from(2.0, most));
+        match r.chance(4) {
+            true => (Drawing::Rect { a, b, radius }).shape().expect("a plate"),
+            false => shapes::new_rect(a, b, radius, None),
+        }
     })
 }
 
@@ -309,11 +321,11 @@ pub fn assign(doc: &mut Document, ids: &[ObjectId], op: OperationId) {
 
 /// A drawing with two operations that hold tabs.
 pub fn drawing(r: &mut Rng, seed: u64) -> Document {
-    drawing_with(r, seed, [120.0, 80.0, 60.0])
+    drawing_with(r, seed, None)
 }
 
-/// [`drawing`] with a box of this size, when it has one.
-pub fn drawing_with(r: &mut Rng, seed: u64, [w, depth, h]: [f64; 3]) -> Document {
+/// [`drawing`] with a box of the size `of`, when it has one.
+pub fn drawing_with(r: &mut Rng, seed: u64, of: Option<[f64; 3]>) -> Document {
     let mut d = shapes::blank_project().data;
     (d.stock.w, d.stock.h) = (1500.0, 1500.0);
     let mut doc = document(d);
@@ -371,11 +383,31 @@ pub fn drawing_with(r: &mut Rng, seed: u64, [w, depth, h]: [f64; 3]) -> Document
         assign(&mut doc, &made, ops[0]);
         all.extend(made);
     }
+    if seed % 4 == 1 {
+        let made = commands::add_shapes(&mut doc, None, long(r).into());
+        let made = made.expect("shapes").value;
+        assign(&mut doc, &made, ops[0]);
+        all.extend(made);
+    }
     if seed.is_multiple_of(4) {
+        // (the first is the box of the form)
+        let sizes = [
+            [120.0, 80.0, 50.0],
+            [120.0, 80.0, 80.0],
+            [200.0, 120.0, 80.0],
+            [160.0, 100.0, 70.0],
+        ];
+        let [w, d, h] = of.unwrap_or(sizes[r.below(4)]);
+        let finger = r.of(&[10.0, 10.0, 8.0, 15.0, 20.0]).expect("a width");
+        let t = r.of(&[12.0, 5.0, 9.0]).expect("a thickness");
+        scripted::run(&mut doc, None, |d| d.stock.t = t).expect("a stock");
+        let between = if h < 6.0 * t { 0 } else { r.below(3) as i64 };
         let set = [
             (boxes::WIDTH, FieldValue::Length(w)),
-            (boxes::DEPTH, FieldValue::Length(depth)),
+            (boxes::DEPTH, FieldValue::Length(d)),
             (boxes::HEIGHT, FieldValue::Length(h)),
+            (boxes::FINGER, FieldValue::Length(finger)),
+            (boxes::DIV_W, FieldValue::Count(between)),
         ];
         let v = values(&boxes::BOX, &set);
         doc.sel_mut().clear();

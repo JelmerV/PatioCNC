@@ -1,4 +1,5 @@
 //! Glyph outlines: a text set in a font (kerning, lines, the arc flows, the shadow), and a font's name as a small picture.
+use super::letters::{self, Letter};
 use super::{bend, Align, Flow, TextStyle};
 use crate::i18n::tr;
 use crate::ids::OperationId;
@@ -167,14 +168,19 @@ pub fn pair_kerning(face: &Face, left: ttf_parser::GlyphId, right: ttf_parser::G
 /// draw a glyph from overlapping parts; with the even-odd rule used for holes the overlap would show up
 /// as a hole. Outer outlines and holes run in opposite directions in a font, so filling by the non-zero
 /// rule gives the true shape. The result is ordered left to right.
-pub(super) fn merge_overlaps(contours: Vec<crate::clip::Path>) -> Vec<crate::clip::Path> {
-    if contours.is_empty() {
-        return contours;
+/// Each contour comes with the number of its letter, and each outline of the result with which one it is.
+pub(super) fn merge_overlaps(
+    glyphs: Vec<(u32, crate::clip::Path)>,
+) -> Vec<(crate::clip::Path, Option<Letter>)> {
+    if glyphs.is_empty() {
+        return Vec::new();
     }
+    let contours: Vec<crate::clip::Path> = glyphs.iter().map(|g| g.1.clone()).collect();
     let mut out = crate::clip::boolean(crate::clip::BoolKind::Union, &contours, &[]);
     out.retain(|p| p.len() >= 3);
     out.sort_by_key(|p| p.iter().map(|q| q[0]).min().unwrap_or(0));
-    out
+    let letters = letters::of_outlines(&out, &glyphs);
+    out.into_iter().zip(letters).collect()
 }
 
 /// Outlines of `text` set in the font, with the first line's baseline starting at `origin` (mm, y up) and
@@ -224,7 +230,8 @@ pub fn text_loops(
             _ => 0.0,
         }
     };
-    let mk = |c: &[[i64; 2]]| LoopData {
+    let mk = |c: &[[i64; 2]], letter: Option<Letter>| LoopData {
+        letter,
         c: 1,
         ops: op.into_iter().collect(),
         rc: None,
@@ -237,27 +244,27 @@ pub fn text_loops(
         pts: Points::new(c.iter().flat_map(|p| [p[0], p[1]]).collect()),
         ..Default::default()
     };
-    let glyph = |ch: char, x: f64, y: f64, contours: &mut Vec<crate::clip::Path>| {
-        if let Some(g) = face.glyph_index(ch) {
-            let mut b = Builder {
-                scale,
-                ox: x,
-                oy: y,
-                cur: vec![],
-                contours: vec![],
-            };
-            if face.outline_glyph(g, &mut b).is_some() {
-                b.finish();
+    let lines = letters::lines(text);
+    let glyph =
+        |(ch, k): (char, u32), x: f64, y: f64, contours: &mut Vec<(u32, crate::clip::Path)>| {
+            if let Some(g) = face.glyph_index(ch) {
+                let mut b = Builder {
+                    scale,
+                    ox: x,
+                    oy: y,
+                    cur: vec![],
+                    contours: vec![],
+                };
+                if face.outline_glyph(g, &mut b).is_some() {
+                    b.finish();
+                }
+                for c in b.contours {
+                    let path = c.iter();
+                    let path = path.map(|p| [(p[0] * S).round() as i64, (p[1] * S).round() as i64]);
+                    contours.push((k, path.collect()));
+                }
             }
-            for c in b.contours {
-                contours.push(
-                    c.iter()
-                        .map(|p| [(p[0] * S).round() as i64, (p[1] * S).round() as i64])
-                        .collect(),
-                );
-            }
-        }
-    };
+        };
     let mut out: Vec<LoopData> = Vec::new();
     if style.flow == Flow::Vertical {
         // one column per line of text, the letters centred on the column and stacked downwards
@@ -268,27 +275,27 @@ pub fn text_loops(
             .map(|c| advance(c) - style.spacing_mm)
             .fold(0.0_f64, f64::max)
             + style.size_mm * 0.4;
-        for (ci, line) in text.lines().enumerate() {
-            let mut contours: Vec<crate::clip::Path> = Vec::new();
+        for (ci, line) in lines.iter().enumerate() {
+            let mut contours = Vec::new();
             let cx = origin[0] + ci as f64 * col_w;
-            for (k, ch) in line.chars().enumerate() {
+            for (k, &(ch, letter)) in line.iter().enumerate() {
                 if ch == ' ' {
                     continue;
                 }
                 glyph(
-                    ch,
+                    (ch, letter),
                     cx - (advance(ch) - style.spacing_mm) / 2.0,
                     origin[1] - k as f64 * step,
                     &mut contours,
                 );
             }
-            out.extend(merge_overlaps(contours).iter().map(|c| mk(c)));
+            out.extend(merge_overlaps(contours).iter().map(|(c, l)| mk(c, *l)));
         }
     } else {
-        for (li, line) in text.lines().enumerate() {
-            let mut contours: Vec<crate::clip::Path> = Vec::new();
+        for (li, line) in lines.iter().enumerate() {
+            let mut contours = Vec::new();
             // where each letter starts along the baseline, with the font's pair adjustments
-            let chars: Vec<char> = line.chars().collect();
+            let chars: Vec<char> = line.iter().map(|c| c.0).collect();
             let mut xs: Vec<f64> = Vec::with_capacity(chars.len());
             let mut run = 0.0;
             for (i, &ch) in chars.iter().enumerate() {
@@ -311,7 +318,7 @@ pub fn text_loops(
                     Align::Right => width,
                 };
             let y = origin[1] - li as f64 * line_h;
-            for (i, &ch) in chars.iter().enumerate() {
+            for (i, &ch) in line.iter().enumerate() {
                 glyph(ch, x0 + xs[i], y, &mut contours);
             }
             let merged = merge_overlaps(contours);
@@ -325,10 +332,10 @@ pub fn text_loops(
                 out.extend(
                     merged
                         .iter()
-                        .map(|c| mk(&bend(c, origin, r, deg.to_radians(), inside, true))),
+                        .map(|(c, l)| mk(&bend(c, origin, r, deg.to_radians(), inside, true), *l)),
                 );
             } else {
-                out.extend(merged.iter().map(|c| mk(c)));
+                out.extend(merged.iter().map(|(c, l)| mk(c, *l)));
             }
         }
     }
@@ -348,6 +355,7 @@ pub fn with_shadow(out: Vec<LoopData>, shadow: [f64; 2]) -> Vec<LoopData> {
     let mut sh: Vec<LoopData> = out
         .iter()
         .map(|l| LoopData {
+            letter: l.letter.map(|x| Letter { shadow: true, ..x }),
             pts: Points::new(
                 l.pts
                     .chunks(2)

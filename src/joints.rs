@@ -433,7 +433,7 @@ pub enum Refit {
 
 /// Cuts the fingers of `group` (all the shapes that share one `FingerSpec`) again for a material `depth` mm thick. The shapes are only
 /// touched when they are still what the first cut made, wherever the set stands: moved, turned by any angle or mirrored as a whole
-/// (`frame`). Each shape keeps its group, layer and operations.
+/// (`frame`). Each shape keeps its group, layer and operations, and the numbers of the points it still has (`sides`).
 pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
     let Some(spec) = group.first().and_then(|l| l.fj.clone()) else {
         return Refit::Stale;
@@ -445,33 +445,48 @@ pub fn refit(group: &[&LoopData], depth: f64) -> Refit {
     let base = frame::base_of(bb, &spec);
     let op = group[0].first_operation();
     // upright and as cut: the shapes are compared point by point, and the new ones take their places in order
+    let near = |(a, b): (&i64, &i64)| (a - b).abs() as f64 <= frame::FINE;
+    let as_cut = |o: &LoopData, g: &LoopData| {
+        g.pts.len() == o.pts.len() && g.pts.iter().zip(&o.pts).all(near)
+    };
     let upright = make_fingers(base, &spec, op).is_some_and(|(old, _)| {
-        old.len() == group.len()
-            && old.iter().all(|o| {
-                group.iter().any(|g| {
-                    g.pts.len() == o.pts.len()
-                        && g.pts
-                            .iter()
-                            .zip(&o.pts)
-                            .all(|(a, b)| (a - b).abs() as f64 <= frame::FINE)
-                })
-            })
+        old.len() == group.len() && old.iter().zip(group).all(|(o, g)| as_cut(o, g))
     });
     if !upright {
         return frame::refit_placed(group, &spec, depth).unwrap_or(Refit::Stale);
     }
-    let new_spec = FingerSpec { depth, ..spec };
+    let new_spec = FingerSpec {
+        depth,
+        ..spec.clone()
+    };
     match make_fingers(base, &new_spec, op) {
         Some((mut ls, _)) => {
             for (l, g) in ls.iter_mut().zip(group.iter()) {
                 l.grp = g.grp;
                 l.lay = g.lay;
                 l.ops = g.ops.clone();
+                number_plate(l, g, base, [spec.depth, depth]);
             }
             Refit::Done(ls)
         }
         None => Refit::Unfit,
     }
+}
+
+/// Gives the closed outline `new`, made in the place of `old` with both upright, the numbers of the nodes it still has. Both are cut from
+/// the rectangle `bx`, with fingers as deep as `deep` says (mm; nothing for a plain rectangle).
+pub(crate) fn number_plate(new: &mut LoopData, old: &LoopData, bx: [f64; 4], deep: [f64; 2]) {
+    let of = |l: &LoopData| -> Vec<[f64; 2]> {
+        let nodes = l.nodes();
+        nodes.iter().map(|p| p.map(|v| v as f64)).collect()
+    };
+    let (was, now) = (of(old), of(new));
+    let plates = deep.map(|deep| sides::Plate {
+        rect: bx.map(|v| v * S),
+        deep: deep * S,
+    });
+    let (pairs, turned) = sides::kept(&was, &now, plates);
+    new.renumber((old.numbers()).made_again(was.len(), now.len(), pairs, turned));
 }
 
 /// The six plates of a box.
@@ -913,6 +928,7 @@ pub fn layout(panels: &[Panel], gap: f64, max_w: f64) -> Vec<[f64; 2]> {
 }
 
 pub(crate) mod frame;
+pub(crate) mod sides;
 
 #[cfg(test)]
 mod tests;

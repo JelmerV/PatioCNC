@@ -5,7 +5,7 @@ use super::whole::each_moved;
 use super::Stage;
 use patiocnc_core::commands::{self, groups, sheets};
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::{Generated, LoopData, ProjectData, ShapeGroup, Sheet};
+use patiocnc_core::model::{Generated, LoopData, ProjectData, Sheet};
 use patiocnc_core::selection::{all_shown, Selection};
 use patiocnc_core::settings::FieldValue;
 use patiocnc_core::sheets::{all, holding, or_first, PlugPlace};
@@ -16,10 +16,10 @@ use std::collections::BTreeMap;
 pub const EDGE: f64 = 285.0;
 
 /// Divides the drawing over two or three sheets that lie side by side, some shapes on the first and some on another. With a box and
-/// other sets in it the sheets are higher, as those lie above the rest, and the second is thinner.
+/// other sets in it the sheets are higher, as those lie above the rest, and the second has another thickness.
 pub fn divide(d: &mut ProjectData, seed: u64) {
     let boxed = seed.is_multiple_of(4);
-    (d.stock.w, d.stock.h) = (EDGE, if boxed { 1150.0 } else { 430.0 });
+    (d.stock.w, d.stock.h) = (EDGE, if boxed { 1600.0 } else { 430.0 });
     let sheet = |x, y, w| {
         let mut stock = d.stock.clone();
         stock.w = w;
@@ -33,7 +33,8 @@ pub fn divide(d: &mut ProjectData, seed: u64) {
     };
     let mut more = vec![sheet(290.0, 0.0, 330.0)];
     if boxed {
-        more[0].stock.t -= 5.0;
+        // (thin enough for the smallest box)
+        more[0].stock.t += if d.stock.t > 6.0 { -5.0 } else { 4.0 };
     }
     if seed % 4 == 3 {
         more.push(sheet(660.0, 0.0, 330.0));
@@ -70,23 +71,6 @@ pub fn made_otherwise(before: &ProjectData, after: &ProjectData) -> Selection {
     (b.iter().filter(|(id, t)| !same(id, **t)))
         .map(|x| *x.0)
         .collect()
-}
-
-/// Those of them that are plates of a box.
-pub fn boxes_made_otherwise(before: &ProjectData, after: &ProjectData) -> Selection {
-    let parts = after.parts.iter().map(|p| (&p.loops, &p.groups));
-    let plates: Selection = (parts.chain([(&after.loops, &after.groups)]))
-        .flat_map(|(loops, groups)| {
-            let is = |g: &&ShapeGroup| matches!(g.generated, Some(Generated::Box(_)));
-            let boxes: Vec<i64> = groups.iter().filter(is).map(|g| g.id).collect();
-            (loops.iter())
-                .filter(move |l| l.grp.is_some_and(|g| boxes.contains(&g)))
-                .map(|l| l.id)
-        })
-        .collect();
-    let mut again = made_otherwise(before, after);
-    again.retain(|id| plates.contains(id));
-    again
 }
 
 impl Stage {
@@ -216,6 +200,8 @@ pub fn set_over(s: &mut Stage) -> Option<Did> {
             for d in [0.4, 0.6].map(|k| by.map(|v| v * k)) {
                 commands::drag_selection(&mut s.doc, &sel, d[0], d[1]).ok()?;
             }
+            // (it is made for that sheet at the end)
+            s.doc.end_continuous();
         }
         _ => {
             commands::translate_selection(&mut s.doc, &sel, by[0], by[1]).ok()?;

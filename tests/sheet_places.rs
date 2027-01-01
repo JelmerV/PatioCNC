@@ -2,7 +2,7 @@
 //! they do when the set is moved over sheets of one thickness and its sheet then gets the other, and the same is said.
 use crate::sheet_tools::{blank, board, doc, fingers_right, made_for, rect, slotted, work};
 use patiocnc_core::commands::panel::{self, Intent};
-use patiocnc_core::commands::{self, groups, modify, sheets as cmd};
+use patiocnc_core::commands::{self, groups, linked, modify, project, sheets as cmd};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{self, ObjectId};
@@ -11,7 +11,8 @@ use patiocnc_core::opkind::OpKind;
 use patiocnc_core::parts;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldValue;
-use patiocnc_core::shapes::{self, places};
+use patiocnc_core::shapes::linked::Feature;
+use patiocnc_core::shapes::{self, places, LinkedOffset, OffsetSide};
 use patiocnc_core::tools::nest::on_sheets;
 use patiocnc_core::tools::{align, boxes, fingers, fit_joints, nest};
 
@@ -27,6 +28,8 @@ const THICK: [f64; 4] = [10.0, 16.0, 18.0, 20.0];
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Set {
     Box,
+    /// A box with a divider, whose slots in two plates are shapes of their own.
+    Divided,
     Fingers,
     Fitted,
 }
@@ -51,22 +54,29 @@ fn all(d: &ProjectData) -> Selection {
 /// The set on the first sheet (the plates of a box in a column over its right edge, just so that they lie on it), cut by an operation
 /// with manual tabs all round each shape, which begins at a chosen place. `k` says where these are.
 fn held(set: Set, k: usize) -> ProjectData {
-    let mut d = blank(board(EDGE, 600.0, 6.0));
+    // (slots that a thin board has and a thick one not)
+    let (high, t) = match set {
+        Set::Divided => (1500.0, 4.0),
+        _ => (600.0, 6.0),
+    };
+    let mut d = blank(board(EDGE, high, t));
     match set {
-        Set::Box => {}
+        Set::Box | Set::Divided => {}
         Set::Fingers => d.loops.push(rect(420.0, 100.0, 90.0, 70.0)),
         Set::Fitted => d.loops.extend(slotted().into_iter().map(|mut l| {
             shapes::translate(&mut l, 250.0, 100.0);
             l
         })),
     }
-    for (x, y) in [(EDGE, 0.0), (0.0, 600.0)] {
+    for (x, y, [w, h]) in [(EDGE, 0.0, [900.0, high]), (0.0, high, [EDGE, 700.0])] {
+        let (id, clamps) = (ObjectId::NONE, None);
+        let stock = board(w, h, t);
         d.sheets.push(Sheet {
-            id: ObjectId::NONE,
+            id,
             x,
             y,
-            stock: board(900.0 - y / 3.0, 600.0 + y / 6.0, 6.0),
-            clamps: None,
+            stock,
+            clamps,
         });
     }
     ids::normalize(&mut d);
@@ -77,6 +87,22 @@ fn held(set: Set, k: usize) -> ProjectData {
     let small = [(boxes::WIDTH, w), (boxes::DEPTH, depth), (boxes::HEIGHT, h)];
     match set {
         Set::Box => work(&mut doc, &boxes::BOX, &small, sel, on),
+        Set::Divided => {
+            let one = (boxes::DIV_W, FieldValue::Count(1));
+            let tall = [
+                (boxes::HEIGHT, 100.0),
+                (boxes::WIDTH, 120.0),
+                (boxes::DEPTH, 80.0),
+            ];
+            let tall = tall.map(|(k, v)| (k, FieldValue::Length(v)));
+            work(
+                &mut doc,
+                &boxes::BOX,
+                &[&tall[..], &[one]].concat(),
+                sel,
+                on,
+            )
+        }
         Set::Fingers => work(&mut doc, &fingers::FINGERS, &fingers_right(), sel, on),
         Set::Fitted => work(&mut doc, &fit_joints::FIT_JOINTS, &[], sel, on),
     };
@@ -101,7 +127,7 @@ fn held(set: Set, k: usize) -> ProjectData {
     }
     let p = &mut d.ops.last_mut().unwrap().p;
     (p.tabs, p.tab_pts) = (true, Some(tabs));
-    for (x, y) in [(1300.0, 20.0), (600.0, 1150.0)] {
+    for (x, y) in [(1300.0, 20.0), (600.0, high + 550.0)] {
         d.loops.push(LoopData {
             name: PARTNER.into(),
             ..rect(x, y, 100.0, 40.0)
@@ -148,7 +174,22 @@ fn seen(d: &ProjectData) -> Seen {
 }
 
 fn same(a: &ProjectData, b: &ProjectData, what: &str) {
-    let (a, b) = (seen(a), seen(b));
+    alike(seen(a), seen(b), what);
+}
+
+/// The same, though an outline can begin at another of its points.
+fn same_again(a: &ProjectData, b: &ProjectData, what: &str) {
+    let [a, b] = [a, b].map(|d| {
+        let mut all = seen(d);
+        for x in all.iter_mut().filter(|x| x.1 == "outline") {
+            x.2.sort_by(|p, q| p[0].total_cmp(&q[0]).then(p[1].total_cmp(&q[1])));
+        }
+        all
+    });
+    alike(a, b, what);
+}
+
+fn alike(a: Seen, b: Seen, what: &str) {
     assert_eq!(a.len(), b.len(), "{what}");
     for (x, y) in a.iter().zip(&b) {
         assert_eq!((x.0, x.1, x.2.len()), (y.0, y.1, y.2.len()), "{what}");
@@ -405,6 +446,322 @@ fn a_sheet_that_moves_as_it_gets_another_thickness_keeps_the_places_on_it() {
     }
 }
 
+/// How many tabs there are on the shapes that `now` has not any more, and on how many of them a start was chosen.
+fn gone(was: &ProjectData, now: &ProjectData) -> (usize, usize) {
+    let there: Vec<ObjectId> = seen(now).iter().map(|x| x.0).collect();
+    let of = |kind: &str| -> usize {
+        let own = seen(was);
+        let own = own.iter().filter(|x| x.1 == kind && !there.contains(&x.0));
+        own.map(|x| x.2.len()).sum()
+    };
+    (of("tabs"), of("start"))
+}
+
+/// A box with a divider, held by tabs, on the first of two sheets: the one under it has slots that it does not have at 12 mm.
+fn divided(under: [f64; 2]) -> Document {
+    let mut d = doc(held(Set::Divided, 1));
+    let (stock, on) = (d.data().stock.clone(), second(&d));
+    project::set_stock(
+        &mut d,
+        Stock {
+            t: under[0],
+            ..stock
+        },
+        false,
+    )
+    .unwrap();
+    let stock = d.data().sheets[0].stock.clone();
+    cmd::set_stock(
+        &mut d,
+        on,
+        Stock {
+            t: under[1],
+            ..stock
+        },
+    )
+    .unwrap();
+    assert_eq!(d.take_follow_note(), None);
+    d
+}
+
+fn in_a_group(d: &mut Document) -> Selection {
+    let sel = all(d.data());
+    groups::group(d, &sel).unwrap().value.selection
+}
+
+/// Its name, the project before it, and the step.
+type Take = (&'static str, fn() -> Document, fn(&mut Document));
+
+/// Everything that makes a box again for a thickness at which two of its slots go.
+const TAKES: &[Take] = &[
+    ("moved", || divided([4.0, 12.0]), |d| over(d)),
+    (
+        "dragged",
+        || divided([4.0, 12.0]),
+        |d| {
+            let sel = all(d.data());
+            for dx in [0.4 * EDGE, 0.6 * EDGE] {
+                commands::drag_selection(d, &sel, dx, 0.0).unwrap();
+            }
+            d.end_continuous();
+        },
+    ),
+    (
+        "Move to sheet",
+        || divided([4.0, 12.0]),
+        |d| {
+            let (on, sel) = (second(d), all(d.data()));
+            cmd::move_to_sheet(d, &sel, on).unwrap();
+        },
+    ),
+    (
+        "Align",
+        || divided([4.0, 12.0]),
+        |d| {
+            let sel = all(d.data());
+            aligned(d, &sel, align::LEFT);
+        },
+    ),
+    (
+        "Nest",
+        || divided([4.0, 12.0]),
+        |d| {
+            let sel = all(d.data());
+            nested(d, &sel, true);
+        },
+    ),
+    (
+        "mirrored",
+        || divided([4.0, 12.0]),
+        |d| {
+            let sel = all(d.data());
+            mirrored(d, &sel, true);
+        },
+    ),
+    (
+        "turned by the handle",
+        || divided([4.0, 12.0]),
+        |d| {
+            let sel = all(d.data());
+            let from = modify::TurnStart::of(d.data(), &sel);
+            for deg in [70.0, 180.0] {
+                modify::rotate_drag(d, &sel, &from, [EDGE, 250.0], deg).unwrap();
+            }
+            d.end_continuous();
+        },
+    ),
+    (
+        "the first sheet",
+        || divided([4.0, 4.0]),
+        |d| {
+            let stock = d.data().stock.clone();
+            project::set_stock(d, Stock { t: 12.0, ..stock }, false).unwrap();
+        },
+    ),
+    (
+        "the first sheet, typed",
+        || divided([4.0, 4.0]),
+        |d| {
+            for t in [9.0, 12.0] {
+                let stock = d.data().stock.clone();
+                panel::apply(d, &Intent::Stock(Stock { t, ..stock })).unwrap();
+            }
+            d.end_continuous();
+        },
+    ),
+    ("another sheet", on_the_second, |d| {
+        let (on, stock) = (second(d), d.data().sheets[0].stock.clone());
+        cmd::set_stock(d, on, Stock { t: 12.0, ..stock }).unwrap();
+    }),
+    ("another sheet, typed", on_the_second, |d| {
+        for t in [9.0, 12.0] {
+            let (on, stock) = (second(d), d.data().sheets[0].stock.clone());
+            panel::apply(d, &Intent::Sheet(on, Stock { t, ..stock })).unwrap();
+        }
+        d.end_continuous();
+    }),
+    ("a larger sheet", on_the_second, |d| {
+        let (on, stock) = (second(d), d.data().sheets[0].stock.clone());
+        let larger = Stock {
+            t: 12.0,
+            w: stock.w + 200.0,
+            ..stock
+        };
+        cmd::set_stock(d, on, larger).unwrap();
+    }),
+    ("the sheet of an opened group", on_the_second, |d| {
+        let other = commands::add_shapes(
+            d,
+            None,
+            [10.0, 50.0].map(|x| rect(x, 10.0, 30.0, 30.0)).into(),
+        );
+        let group = groups::group(d, &other.unwrap().value.into_iter().collect()).unwrap();
+        let id = *group.value.selection.iter().next().unwrap();
+        let mut sub = patiocnc_core::parts::edit_session(d.data(), id).unwrap();
+        sub.sheets[0].stock.t = 12.0;
+        commands::parts::commit_session(d, id, "Other", &sub).unwrap();
+    }),
+    (
+        "a group moved",
+        || divided([4.0, 12.0]),
+        |d| {
+            let group = in_a_group(d);
+            by(d, &group, EDGE);
+        },
+    ),
+    (
+        "the group on the other sheet deleted",
+        || divided([4.0, 12.0]),
+        |d| {
+            let group = in_a_group(d);
+            groups::duplicate_linked(d, &group, [EDGE, 0.0]).unwrap();
+            let slots = d.data().parts[0].loops.len();
+            assert_eq!(slots, 20, "on both it stays as it was");
+            d.take_follow_note();
+            commands::delete_selection(d, &group).unwrap();
+        },
+    ),
+];
+
+fn over(d: &mut Document) {
+    let sel = all(d.data());
+    by(d, &sel, EDGE);
+}
+
+fn on_the_second() -> Document {
+    let mut d = divided([4.0, 4.0]);
+    over(&mut d);
+    d
+}
+
+/// What goes with a set that is made again is said, once, whichever command made it.
+#[test]
+fn tabs_on_slots_that_go_with_another_sheet_are_told() {
+    for (name, start, f) in TAKES {
+        let mut d = start();
+        let was = d.data().clone();
+        f(&mut d);
+        let (tabs, starts) = gone(&was, d.data());
+        let note = d.take_follow_note();
+        assert!(tabs > 0 && starts > 0, "{name}: nothing went ({note:?})");
+        let note = note.unwrap_or_else(|| panic!("{name}: {tabs} tabs went without a word"));
+        let said = format!("{tabs} holding tabs went");
+        assert!(note.contains(&said), "{name}: {note}");
+        assert!(note.contains("start is automatic again"), "{name}: {note}");
+        assert_eq!(note.matches("holding tab").count(), 1, "{name}: {note}");
+    }
+}
+
+/// The copy is new in the step that makes it for the other sheet, so the project never had its slots.
+#[test]
+fn tabs_on_the_slots_of_a_copy_are_told_as_well() {
+    let mut d = divided([4.0, 12.0]);
+    let group = in_a_group(&mut d);
+    groups::duplicate_independent(&mut d, &group, [EDGE, 0.0]).unwrap();
+    let shapes: Vec<usize> = d.data().parts.iter().map(|p| p.loops.len()).collect();
+    let tabs: Vec<usize> = d.data().parts.iter().map(|p| p.tabs.len()).collect();
+    assert_eq!(shapes.len(), 2);
+    assert!(shapes[1] < shapes[0], "{shapes:?}");
+    let note = d.take_follow_note().expect("a message");
+    let said = format!("{} holding tabs went", tabs[0] - tabs[1]);
+    assert!(note.contains(&said), "{note}");
+}
+
+/// A drag to another sheet makes the set again when it ends there. Back in the same drag nothing was made again; in the next one the set is made
+/// as it was, with its places.
+#[test]
+fn a_drag_to_another_sheet_and_back_leaves_every_place() {
+    for (set, t) in SETS.into_iter().flat_map(|s| THICK.map(|t| (s, t))) {
+        let what = format!("{set:?}, {t} mm");
+        let mut d = doc(held(set, 2));
+        thicker(&mut d, t);
+        d.take_follow_note();
+        let (was, sel) = (d.data().clone(), all(d.data()));
+        let drag = |d: &mut Document, by: &[f64]| {
+            for dx in by {
+                commands::drag_selection(d, &sel, *dx, 0.0).unwrap();
+            }
+            d.end_continuous();
+        };
+        drag(&mut d, &[200.0, 230.0, -130.0, -300.0]);
+        assert_eq!(d.data(), &was, "{what}");
+        drag(&mut d, &[200.0, 230.0]);
+        let (cuts, fitted, plates) = made_for(d.data());
+        assert_eq!([cuts, fitted, plates].concat(), [t], "{what}");
+        drag(&mut d, &[-230.0, -200.0]);
+        same_again(&was, d.data(), &what);
+        assert_eq!(d.take_follow_note(), None, "{what}");
+    }
+}
+
+/// A resize on the second sheet keeps the places where the same one in a project with one sheet does, and gives them back when it goes back.
+#[test]
+fn a_resize_on_another_sheet_keeps_the_places_as_on_the_first() {
+    let plates =
+        [0.0, 12.0].map(|radius| shapes::new_rect([100.0, 100.0], [300.0, 180.0], radius, None));
+    for (k, plate) in plates.into_iter().enumerate() {
+        let on = |dx: f64| {
+            let mut d = blank(board(EDGE, 600.0, 6.0));
+            if dx > 0.0 {
+                let stock = board(900.0, 600.0, 10.0);
+                let (id, clamps) = (ObjectId::NONE, None);
+                d.sheets.push(Sheet {
+                    id,
+                    x: EDGE,
+                    y: 0.0,
+                    stock,
+                    clamps,
+                });
+            }
+            let mut l = plate.clone();
+            shapes::translate(&mut l, dx, 0.0);
+            l.start = places::round(&l, 0.61);
+            d.loops.push(l);
+            ids::normalize(&mut d);
+            let mut doc = doc(d);
+            let sel = all(doc.data());
+            commands::add_operation(&mut doc, &sel, OpKind::Outside).unwrap();
+            let mut d = doc.data().clone();
+            let l = &d.loops[0];
+            let tab = |i| TabPt {
+                s: l.id,
+                place: places::round(l, (f64::from(i) + 0.3) / 9.0).unwrap(),
+            };
+            let tabs = (0..9).map(tab).collect();
+            let p = &mut d.ops[0].p;
+            (p.tabs, p.tab_pts) = (true, Some(tabs));
+            self::doc(d)
+        };
+        let resized = |dx: f64| {
+            let mut d = on(dx);
+            let (was, sel) = (d.data().clone(), all(d.data()));
+            let orig: Vec<(ObjectId, LoopData)> =
+                was.loops.iter().map(|l| (l.id, l.clone())).collect();
+            let old = [100.0 + dx, 100.0, 300.0 + dx, 180.0];
+            let to = |w: f64| [old[0], old[1], old[0] + w, old[3] + 15.0];
+            for w in [230.0, 120.0, 260.0] {
+                modify::resize_drag(&mut d, &sel, &orig, old, to(w)).unwrap();
+            }
+            d.end_continuous();
+            let large = d.data().clone();
+            assert_eq!(d.take_follow_note(), None, "{k}");
+            let orig: Vec<(ObjectId, LoopData)> =
+                large.loops.iter().map(|l| (l.id, l.clone())).collect();
+            modify::resize_drag(&mut d, &sel, &orig, to(260.0), old).unwrap();
+            d.end_continuous();
+            // (a corner radius follows the smaller of the two scales, both ways: it does not come back)
+            if k == 0 {
+                same(&was, d.data(), "back");
+            }
+            [large, d.data().clone()]
+        };
+        for (mut one, two) in resized(0.0).into_iter().zip(resized(EDGE)) {
+            shapes::translate(&mut one.loops[0], EDGE, 0.0);
+            same(&one, &two, &format!("{k}"));
+        }
+    }
+}
+
 /// The sheet that is left when the others go is the one that everything is cut from.
 #[test]
 fn a_set_that_comes_to_the_last_sheet_keeps_its_places() {
@@ -474,5 +831,68 @@ fn a_set_that_is_mirrored_or_moved_in_an_opened_group_keeps_its_places() {
             same(&want.1, &one.1, &what);
             assert_eq!(one.2, want.2, "{what}");
         }
+    }
+}
+
+/// What a linked feature on a plate brings after the plate is written itself: nothing is told twice.
+#[test]
+fn tabs_on_slots_that_go_are_told_once_beside_a_linked_feature() {
+    let steps: [Move; 3] = [
+        |d, s| by(d, s, EDGE),
+        |d, s| mirrored(d, s, true),
+        |d, s| {
+            for dx in [0.4 * EDGE, 0.6 * EDGE] {
+                commands::drag_selection(d, s, dx, 0.0).unwrap();
+            }
+            d.end_continuous();
+        },
+    ];
+    let thick = |d: &mut Document| {
+        let (on, stock) = (second(d), d.data().sheets[0].stock.clone());
+        cmd::set_stock(d, on, Stock { t: 12.0, ..stock }).unwrap();
+        d.take_follow_note()
+    };
+    for (grouped, (n, f)) in [false, true]
+        .into_iter()
+        .flat_map(|g| steps.iter().enumerate().map(move |s| (g, s)))
+    {
+        let what = format!("{n}, in a group {grouped}");
+        let mut start = divided([4.0, 4.0]);
+        let plates = start.data().loops.iter();
+        let plates = plates.filter(|l| l.name != PARTNER && shapes::points(l).len() > 8);
+        let plates: Vec<ObjectId> = plates.map(|l| l.id).collect();
+        for source in &plates {
+            let offset = LinkedOffset {
+                source: *source,
+                distance_mm: 3.0,
+                side: OffsetSide::Outside,
+            };
+            let made = linked::put(&mut start, None, Feature::Offset { offset }, None).unwrap();
+            made.value.unwrap();
+        }
+        let sel = match grouped {
+            true => in_a_group(&mut start),
+            false => all(start.data()),
+        };
+        let inside: usize = start.data().parts.iter().map(|p| p.loops.len()).sum();
+        assert_eq!(
+            if grouped { 20 + plates.len() } else { 0 },
+            inside,
+            "{what}"
+        );
+        let of = || doc(start.data().clone());
+        let (mut want, mut one) = (of(), of());
+        f(&mut want, &sel);
+        assert_eq!(want.take_follow_note(), None, "{what}");
+        let said = thick(&mut want).expect("a message");
+        assert_eq!(thick(&mut one), None, "{what}");
+        let (tabs, _) = gone(one.data(), want.data());
+        assert!(
+            said.contains(&format!("{tabs} holding tabs went")),
+            "{what}: {said}"
+        );
+        f(&mut one, &sel);
+        assert_eq!(one.take_follow_note(), Some(said), "{what}");
+        same_again(want.data(), one.data(), &what);
     }
 }

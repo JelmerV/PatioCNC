@@ -10,9 +10,10 @@
 use crate::backdrop::Backdrop;
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
+use crate::document::Remade;
 use crate::i18n::tr_f;
 use crate::ids::{LayerId, ObjectId, OperationId};
-use crate::model::{Clamp, Layer, LoopData, Operation, ProjectData, Relief, Stock};
+use crate::model::{Clamp, Layer, Operation, ProjectData, Relief, Stock};
 use crate::multiop;
 use crate::op_presets::Preset;
 use crate::opkind::OpKind;
@@ -155,12 +156,12 @@ impl Intent {
         self.making(d).0
     }
 
-    /// [`Intent::apply_to`], with the shapes that were made again as they lay before that (`Document::remaking`).
-    fn making(&self, d: &mut ProjectData) -> (Option<Note>, Vec<LoopData>) {
+    /// [`Intent::apply_to`], with what was made again, for `Document::remaking`.
+    fn making(&self, d: &mut ProjectData) -> (Option<Note>, Remade) {
         match self {
             Intent::Stock(s) => Self::reboard(d, ObjectId::NONE, s),
             Intent::Sheet(id, s) => Self::reboard(d, *id, s),
-            _ => (self.carry_out(d), vec![]),
+            _ => (self.carry_out(d), Remade::default()),
         }
     }
 
@@ -289,11 +290,11 @@ impl Intent {
         None
     }
 
-    fn reboard(d: &mut ProjectData, id: ObjectId, stock: &Stock) -> (Option<Note>, Vec<LoopData>) {
+    fn reboard(d: &mut ProjectData, id: ObjectId, stock: &Stock) -> (Option<Note>, Remade) {
         let several = !d.sheets.is_empty();
-        let (done, from) = match super::sheets::restock(d, id, stock.clone()) {
-            Ok((done, from)) => (Ok(done), from),
-            Err(e) => (Err(e), vec![]),
+        let (done, remade) = match super::sheets::restock(d, id, stock.clone()) {
+            Ok((done, remade)) => (Ok(done), remade),
+            Err(e) => (Err(e), Remade::default()),
         };
         let note = match done {
             // what is made for its thickness could not follow, so it stays as it was
@@ -304,7 +305,7 @@ impl Intent {
             Ok(done) => done.note.map(Note::Fingers),
             Err(e) => Some(Note::Sheet(e.to_string())),
         };
-        (note, from)
+        (note, remade)
     }
 
     /// The typed batch that makes the intent on `d`, with its note, for the intents that have one: those that set a value

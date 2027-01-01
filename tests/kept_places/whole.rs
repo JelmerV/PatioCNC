@@ -3,7 +3,8 @@
 use super::boards;
 use super::drawing::{self, assign, mark};
 use super::judge::{Did, To};
-use super::seen::{self, Seen, P};
+use super::made;
+use super::seen::{self, Line, Seen, P};
 use super::Stage;
 use patiocnc_core::commands::arrays::{self, Step};
 use patiocnc_core::commands::{
@@ -22,6 +23,7 @@ use patiocnc_core::sheets::all;
 use patiocnc_core::tools::align;
 use patiocnc_core::tools::nest::{self, on_sheets};
 use patiocnc_core::{load_project, multiop, parts, save_project};
+use std::rc::Rc;
 
 /// Whether `s` goes along when `sel` is moved: it is selected, is in a group that is, or follows only shapes that are.
 fn goes(sel: &Selection, s: &Seen) -> bool {
@@ -119,10 +121,39 @@ pub fn translate(s: &mut Stage) -> Option<Did> {
 
 pub fn mirror(s: &mut Stage) -> Option<Did> {
     let sel = s.some();
-    let c = s.centre(&sel)?;
+    mirror_these(s, &sel)
+}
+
+pub fn mirror_these(s: &mut Stage, sel: &Selection) -> Option<Did> {
+    let c = s.centre(sel)?;
     let left_right = s.r.chance(2);
-    modify::mirror(&mut s.doc, &sel, left_right).ok()?;
-    Some(moved(&sel, mirrored(c, left_right)))
+    modify::mirror(&mut s.doc, sel, left_right).ok()?;
+    Some(on_its_sheet(s, moved(sel, mirrored(c, left_right))))
+}
+
+/// The same where a set came to lie on another sheet by it, and was made again for that one.
+fn on_its_sheet(s: &Stage, did: Did) -> Did {
+    let other = boards::made_otherwise(s.before(), s.doc.data());
+    let Some((of, cut)) = cut_again(s, |id| other.contains(&id), false).again else {
+        return did;
+    };
+    let to = Rc::new(did.to);
+    let there = to.clone();
+    // (the sides are those of the plate where it lies now)
+    let how = move |old: &Seen, new: &Line| {
+        let mut old = old.clone();
+        old.line = old.line.moved(|p| there(&old, p));
+        cut(&old, new)
+    };
+    let to = move |s: &Seen, p| to(s, p);
+    let did = Did {
+        to: Box::new(to),
+        ..Did::edit()
+    };
+    match of.is_empty() {
+        true => did,
+        false => did.again(of, how).fewer(),
+    }
 }
 
 pub fn rotate(s: &mut Stage) -> Option<Did> {
@@ -144,7 +175,7 @@ pub fn rotate(s: &mut Stage) -> Option<Did> {
         }
     }
     doc.end_continuous();
-    Some(moved(&sel, turned(c, deg)))
+    Some(on_its_sheet(s, moved(&sel, turned(c, deg))))
 }
 
 pub fn resize(s: &mut Stage) -> Option<Did> {
@@ -224,7 +255,10 @@ pub fn each_moved(s: &Stage, of: impl Fn(&Seen) -> bool) -> Option<Did> {
     let again = boards::made_otherwise(s.before(), s.doc.data());
     let mut to: Vec<(Key, To)> = vec![];
     for b in seen::seen(s.before()).into_iter().filter(|b| of(b)) {
-        let a = after.iter().find(|a| key(a) == key(&b))?;
+        // (a slot for a divider can go with the other thickness)
+        let Some(a) = after.iter().find(|a| key(a) == key(&b)) else {
+            continue;
+        };
         if again.contains(&b.shape) {
             let (from, at) = (b.line.middle(), a.line.middle());
             let by = [at[0] - from[0], at[1] - from[1]];
@@ -239,7 +273,7 @@ pub fn each_moved(s: &Stage, of: impl Fn(&Seen) -> bool) -> Option<Did> {
             let own = to.iter().find(|t| t.0 == key(s));
             own.map_or(p, |t| t.1(s, p))
         }),
-        ..Did::edit()
+        ..cut_again(s, |id| again.contains(&id), false).fewer()
     })
 }
 
@@ -486,6 +520,8 @@ pub fn operations(s: &mut Stage) -> Option<Did> {
     let ids: Vec<ObjectId> = sel.iter().copied().collect();
     let mut stock = s.doc.data().stock.clone();
     stock.w -= 1.0;
+    // (the deepest fingers that fit the smallest plates)
+    stock.t = s.r.from(3.0, 10.0);
     let sheet = all(s.doc.data()).last().map(|x| (x.id, x.stock.clone()))?;
     let sheet = (
         sheet.0,
@@ -512,7 +548,61 @@ pub fn operations(s: &mut Stage) -> Option<Did> {
     };
     panel::apply(&mut s.doc, &intent).ok()?;
     s.doc.end_continuous();
-    Some(Did::edit())
+    let did = cut_again(s, |_| true, false);
+    Some(if matches!(intent, Intent::Stock(_)) {
+        // (a slot for a divider can go with it)
+        did.named("project::set_stock").fewer()
+    } else {
+        did
+    })
+}
+
+/// The stock in another thickness: typed, or dragged through others and back to what it was. A slot for a divider can go with it.
+pub fn thickness(s: &mut Stage) -> Option<Did> {
+    let was = s.doc.data().stock.clone();
+    let of = |t: f64| Stock { t, ..was.clone() };
+    let some = |s: &mut Stage| s.r.of(&[3.0, 4.0, 5.0, 6.0, 9.0, 12.0]);
+    if s.r.chance(2) {
+        let t = some(s)?;
+        project::set_stock(&mut s.doc, of(t), false).ok()?;
+        return Some(cut_again(s, |_| true, false).fewer());
+    }
+    let mut at = was.t;
+    let to = [some(s)?, some(s)?, was.t];
+    for to in to {
+        while at != to {
+            at += (to - at).clamp(-0.7, 0.7);
+            project::set_stock(&mut s.doc, of(at), true).ok()?;
+        }
+    }
+    s.doc.end_continuous();
+    Some(cut_again(s, |_| true, true).fewer())
+}
+
+/// Another thickness made the boxes and finger joints among the shapes `of` again.
+fn cut_again(s: &Stage, of: impl Fn(ObjectId) -> bool, dragged: bool) -> Did {
+    let d = s.doc.data();
+    let boxes = |g: &[ShapeGroup]| -> Vec<i64> {
+        let made = g.iter().filter(|g| g.generated.is_some());
+        made.map(|g| g.id).collect()
+    };
+    // (one that could not be cut again has no fingers now)
+    let had = |id| {
+        s.before()
+            .loops
+            .iter()
+            .any(|l| l.id == id && l.fj.is_some())
+    };
+    let drawing = std::iter::once((&d.loops, &d.groups));
+    let plates = drawing.chain(d.parts.iter().map(|p| (&p.loops, &p.groups)));
+    let plates = plates.flat_map(|(loops, groups)| {
+        let made = boxes(groups);
+        let in_box = move |l: &LoopData| l.grp.is_some_and(|g| made.contains(&g));
+        let is = move |l: &&LoopData| l.fj.is_some() || had(l.id) || in_box(l);
+        loops.iter().filter(is).map(|l| l.id)
+    });
+    let plates = plates.filter(|id| of(*id));
+    Did::edit().again(plates.collect(), made::plates(s.before(), d, dragged))
 }
 
 pub fn more_operations(s: &mut Stage) -> Option<Did> {

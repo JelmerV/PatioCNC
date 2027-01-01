@@ -4,6 +4,7 @@
 //!
 //! A new command in `src/commands`, tool or kind of panel intent fails `every_edit_is_listed` until it is in the lists here.
 //! `KEPT_PLACES_SEEDS` sets how many series are run and `KEPT_PLACES_FROM` the first; `KEPT_PLACES_SHOW` prints the first faults.
+//! With a part of a name in `KEPT_PLACES_OFTEN` every other edit is one with that name.
 use judge::{Did, What, Wrong};
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::document::Document;
@@ -17,6 +18,7 @@ mod boards;
 mod drawing;
 mod follow;
 mod judge;
+mod made;
 mod outlines;
 mod overlaps;
 mod seen;
@@ -125,14 +127,23 @@ const COMMANDS: &[(&str, Does)] = &[
             outlines::delete_points,
         ]),
     ),
-    ("drawing::replace_shape", Runs(&[outlines::simplify])),
-    ("fit_joints::afresh_fit_set", Other(FITTED)),
+    (
+        "drawing::replace_shape",
+        Runs(&[outlines::simplify, outlines::replaced]),
+    ),
+    (
+        "fit_joints::afresh_fit_set",
+        Runs(&[outlines::joints_fitted]),
+    ),
     ("fit_joints::carried_overrides", Other("reads")),
     ("fit_joints::carried_overrides_at", Other("reads")),
-    ("fit_joints::edit_fit_set", Other(FITTED)),
-    ("fit_joints::fit_afresh", Other(FITTED)),
-    ("fit_joints::fit_selection", Other(FITTED)),
-    ("fit_joints::refit_set", Other(FITTED)),
+    ("fit_joints::edit_fit_set", Runs(&[outlines::joints_fitted])),
+    ("fit_joints::fit_afresh", Runs(&[outlines::joints_fitted])),
+    (
+        "fit_joints::fit_selection",
+        Runs(&[outlines::joints_fitted]),
+    ),
+    ("fit_joints::refit_set", Runs(&[outlines::joints_fitted])),
     ("fit_joints::selected_fit_set", Other("reads")),
     ("fit_joints::selected_fit_values", Other("reads")),
     ("fit_joints::selected_fit_values_at", Other("reads")),
@@ -146,10 +157,6 @@ const COMMANDS: &[(&str, Does)] = &[
     ),
     ("generate::drag_feature_start", Runs(&[whole::start])),
     ("generate::drag_start", Runs(&[whole::start])),
-    (
-        "generate::finger_joints",
-        Other("only tests call it: the tool is in the list of tools"),
-    ),
     (
         "generate::place_text",
         Runs(&[outlines::text_edited, outlines::text_added]),
@@ -272,7 +279,10 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::set_machine", Other("the machine")),
     ("project::set_machine_keeping_post", Other("the machine")),
     ("project::set_notes", Other("the notes")),
-    ("project::set_stock", Runs(&[whole::operations])),
+    (
+        "project::set_stock",
+        Runs(&[whole::thickness, whole::operations]),
+    ),
     ("regen::build_relief", Other("the 3D model")),
     (
         "regen::commit_plan",
@@ -320,9 +330,6 @@ const COMMANDS: &[(&str, Does)] = &[
     ("trim::trim", Runs(&[outlines::trimmed])),
 ];
 
-/// A fitted joint needs a design with joints in it: `fit_joints::sets` looks at its tabs.
-const FITTED: &str = "a design with joints: fit_joints::sets";
-
 /// Every tool of the registry.
 const TOOLS: &[(&str, Does)] = &[
     ("combine", Runs(&[outlines::combined])),
@@ -336,7 +343,7 @@ const TOOLS: &[(&str, Does)] = &[
     ("to_curve", Runs(&[outlines::tool_to_curve])),
     ("nest", Runs(&[whole::nested, boards::nested_over])),
     ("fingers", Runs(&[outlines::fingers])),
-    ("fit_joints", Other(FITTED)),
+    ("fit_joints", Runs(&[outlines::joints_fitted])),
     ("box", Runs(&[outlines::box_edited])),
 ];
 
@@ -355,20 +362,10 @@ const KNOWN: &[(&str, &str)] = &[
     ("Tile made again", "AC3c"),
     ("Plug made again", "AC3c"),
     ("combine", "AC3d"),
-    ("curves::set_primitive_value (corners)", GENERATED),
-    ("fingers", GENERATED),
-    ("generate::place_text", GENERATED),
     ("offset (without the originals)", "AC3c"),
-    ("regen::edit_box", GENERATED),
     ("tool corners (dogbone)", "AC3b"),
     ("trim::trim", "AC3a"),
-    (OTHER_SHEET, GENERATED),
 ];
-/// A box on a sheet of another thickness, whatever brought it there; finger joints and fitted sets have to be right. That a move in the same step changes nothing
-/// about its places is tested by itself (`tests/sheet_places.rs`).
-const OTHER_SHEET: &str = "a box made for another sheet";
-/// What makes its outlines from settings: the second part.
-const GENERATED: &str = "AC2b, second part";
 
 /// An edit on that list that ran this often without a fault does not belong there. Only the series that CI runs count: they are the
 /// same every time, and in others a fault can be left out by chance.
@@ -492,12 +489,19 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         before,
         sets: None,
     };
+    let often = std::env::var("KEPT_PLACES_OFTEN").ok();
+    let often: Vec<_> = (edits.iter())
+        .filter(|e| often.as_ref().is_some_and(|o| e.0.contains(o)))
+        .collect();
     // a drawing with a box and other sets over two sheets
     let sets = seed % 8 == 4;
     for n in 0..steps {
-        let (name, edit) = match sets && n % 5 == 2 {
-            true => ("a set brought to another sheet", boards::set_over as Edit),
-            false => edits[s.r.below(edits.len())],
+        let (name, edit) = match s.r.of(&often).filter(|_| n % 2 == 1) {
+            Some(e) => *e,
+            None if sets && n % 5 == 2 => {
+                ("a set brought to another sheet", boards::set_over as Edit)
+            }
+            None => edits[s.r.below(edits.len())],
         };
         s.said = false;
         s.settled();
@@ -514,14 +518,8 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         let (a, b) = (seen::seen(&s.before), seen::seen(s.doc.data()));
         let of = |s: &seen::Seen| s.tabs.len() + s.corners.len() + usize::from(s.start.is_some());
         tally.places += a.iter().map(of).sum::<usize>();
-        // the plates of a box made for another sheet apart: the rest has to be right
-        let again = boards::boxes_made_otherwise(&s.before, s.doc.data());
-        let split = |v: Vec<seen::Seen>| v.into_iter().partition(|x| again.contains(&x.shape));
-        let (a_set, a): (Vec<_>, Vec<_>) = split(a);
-        let (b_set, b): (Vec<_>, Vec<_>) = split(b);
         let mut faults = judge::judge(&a, &b, &did, &ops);
         faults.sort_by_key(|f| f.wrong == Wrong::Silent);
-        let of_sets = judge::judge(&a_set, &b_set, &did, &ops);
         // a place that was set shows as one that was lost, moved or came
         for _ in 0..did.set {
             let own = |f: &judge::Fault| f.made.is_none();
@@ -532,13 +530,11 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         let on_nothing = seen::on_nothing(s.doc.data());
         assert!(on_nothing.is_empty(), "{seed}.{n} {name}: {on_nothing:?}");
         let mut whose = BTreeSet::new();
-        let all = faults.iter().map(|f| (f, false));
-        for (f, set) in all.chain(of_sets.iter().map(|f| (f, true))) {
+        for f in &faults {
             // an offset in the place of what it is made from takes a set linked to that with it
             let taken = f.wrong == Wrong::Lost && name == "offset (without the originals)";
             let made = f.made.filter(|_| !taken);
             let by = match made {
-                _ if set => OTHER_SHEET.to_string(),
                 Some(m) => format!("{m:?} made again"),
                 None => name.to_string(),
             };

@@ -279,7 +279,7 @@ mod tests {
         assert!(app.export_blocked().unwrap().contains("Linked Offset"));
     }
 
-    /// The Linked Fillet window is open while its source is mirrored: OK rounds the corner that was picked, not the one that has its
+    /// The Linked Fillet tool is open while its source is mirrored: Apply rounds the corner that was picked, not the one that has its
     /// number now.
     #[test]
     fn a_fillet_window_keeps_up_with_its_source() {
@@ -296,13 +296,10 @@ mod tests {
         };
         assert_eq!(app.apply_linked_feature(None, feature), None);
         app.edit_linked_feature();
-        let show = |app: &mut App| {
-            app.follow_tile_fill();
-        };
-        show(&mut app);
+        app.follow_tile_fill();
         app.doc.set_selection([source].into());
         app.mirror_selection(true);
-        show(&mut app);
+        app.follow_tile_fill();
         let (editing, feature) = (app.tools.tile_fill.editing, app.tools.tile_fill.feature());
         assert_eq!(app.apply_linked_feature(editing, feature), None);
         let d = app.doc.data();

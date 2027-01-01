@@ -3,7 +3,7 @@ use crate::plug_sheets::{cut_rect, doc, now, opened};
 use patiocnc_core::commands;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{GridArray, ProjectData};
+use patiocnc_core::model::{GridArray, Place, ProjectData, TabPt};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::sheets::{self, plug_stock, PlugPlace};
@@ -158,5 +158,94 @@ fn a_sheet_made_in_the_part_editor_keeps_off_an_array_that_grew() {
             .filter_map(shapes::bbox)
             .fold(0.0, |far: f64, b| far.max(b[2]));
         assert!(right < x0, "{right} {x0} {x1} {centres} {wrap}");
+    }
+}
+
+/// Tabs and a chosen start on the linked group that grows: they keep their place on it, in the group and on its copies outside, and
+/// the new sheet for the plug and Done say nothing of them.
+#[test]
+fn tabs_stay_on_a_linked_group_that_grew_beside_a_new_sheet() {
+    use commands::{groups, modify, parts as pc};
+    use patiocnc_core::shapes::places;
+    for array in [false, true] {
+        let (mut d, _, [pocket, plug]) = opened();
+        let mut out = d.ops[0].clone();
+        (out.id, out.p.kind) = (OperationId::from_wire(50).unwrap(), OpKind::Outside);
+        let cut = out.id;
+        d.ops.push(out);
+        d.oid = 50;
+        let shape = cut_rect(&mut d, cut, 20.0, 110.0);
+        let l = d.loops.last_mut().unwrap();
+        l.start = places::round(l, 0.6);
+        let on = [0.1, 0.35, 0.85].map(|at| TabPt {
+            s: shape,
+            place: places::round(l, at).unwrap(),
+        });
+        let p = &mut d.ops.last_mut().unwrap().p;
+        (p.tabs, p.tab_pts) = (true, Some(on.into()));
+        let q = parts::make_part(&mut d, &[shape].into(), "Q").unwrap();
+        let held = d.instances.iter().map(|i| i.id).collect();
+        let mut m = doc(d);
+        groups::duplicate_linked(&mut m, &[q].into(), [320.0, 0.0]).unwrap();
+        let last = |d: &ProjectData| d.instances.iter().map(|i| i.id).max().unwrap();
+        let copy = last(m.data());
+        groups::group(&mut m, &held).unwrap();
+        let outer = last(m.data());
+        if array {
+            let mut d = m.data().clone();
+            let grid = GridArray {
+                id: 0,
+                cols: 3,
+                rows: 1,
+                sx: 20.0,
+                sy: 0.0,
+                ..Default::default()
+            };
+            arrays::create_for(&mut d, &[copy].into(), grid);
+            m = doc(d);
+        }
+
+        // ten times as wide, and turned
+        let mut p = m.session(parts::edit_session(m.data(), outer).unwrap());
+        let mut s = p.session(parts::edit_session(p.data(), q).unwrap());
+        let all: Selection = s.data().loops.iter().map(|l| l.id).collect();
+        let b = shapes::bbox(&s.data().loops[0]).unwrap();
+        groups::resize_unlinked(&mut s, &all, b, [b[0], b[1], b[0] + 100.0, b[3]]).unwrap();
+        modify::mirror(&mut s, &all, true).unwrap();
+        pc::commit_session(&mut p, q, "Q", s.data()).unwrap();
+        let own = PlugPlace::New(plug_stock(&p.data().stock));
+        commands::project::put_plug_on_sheet(&mut p, pocket, plug, &own).unwrap();
+        let (sheets, want) = (p.data().sheets.clone(), now(p.data()));
+        pc::commit_session(&mut m, outer, "", p.data()).unwrap();
+        assert_eq!((&m.data().sheets, now(m.data())), (&sheets, want));
+        for doc in [&mut s, &mut p, &mut m] {
+            assert_eq!(doc.take_follow_note(), None, "{array}");
+        }
+
+        let d = m.data();
+        let def = d.parts.iter().find(|p| p.name == "Q").unwrap();
+        let l = &def.loops[0];
+        let [x0, y0, x1, y1] = shapes::bbox(l).unwrap();
+        // where they were on the small one, mirrored
+        let share = |p: &Place| {
+            let q = places::point_at(l, p).expect("on the outline").0;
+            [(x1 - q[0]) / (x1 - x0), (q[1] - y0) / (y1 - y0)]
+        };
+        let start = share(&l.start.expect("a start"));
+        let tabs: Vec<_> = def.tabs.iter().map(|t| share(&t.place)).collect();
+        let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 1e-3;
+        assert!(near(start, [0.6, 1.0]), "{start:?}");
+        assert!(tabs.len() == 3, "{tabs:?}");
+        for want in [[0.4, 0.0], [1.0, 0.4], [0.0, 0.6]] {
+            assert!(tabs.iter().any(|t| near(*t, want)), "{want:?} {tabs:?}");
+        }
+        // and the copies keep off the new sheet
+        let x = d.sheets[0].x;
+        let cut: Vec<_> = (expand::for_cutting(d).data.loops.iter())
+            .filter(|l| l.ops.contains(&cut))
+            .filter_map(shapes::bbox)
+            .collect();
+        assert_eq!(cut.len(), if array { 4 } else { 2 });
+        assert!(cut.iter().all(|b| b[2] < x), "{x} {cut:?}");
     }
 }

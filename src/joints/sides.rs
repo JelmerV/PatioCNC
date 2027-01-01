@@ -61,8 +61,8 @@ impl Plate {
 
 /// Which point of a plate goes on as which of the new one at each corner: of those at the corner the two that are most alike there. Of
 /// two that are as much alike the corner itself, or else the one that lies deepest in the plate, not the end of its first finger (one
-/// out of the plate on one side and into it on the other is the last to be that). None when the corners do not follow each other: a
-/// piece of a plate.
+/// out of the plate on one side and into it on the other is the last to be that): the same two, whichever of them came first. None when
+/// the corners do not follow each other: a piece of a plate.
 fn same_corners(a: &[P], b: &[P], plates: [Plate; 2]) -> Option<([usize; 4], [usize; 4])> {
     let (was, now) = (plates[0].corners(a), plates[1].corners(b));
     let (mut from, mut to) = ([0; 4], [0; 4]);
@@ -70,7 +70,10 @@ fn same_corners(a: &[P], b: &[P], plates: [Plate; 2]) -> Option<([usize; 4], [us
         let pairs = (was[k].iter()).flat_map(|x| now[k].iter().map(move |y| (x, y)));
         let (x, y) = pairs.min_by_key(|((_, p), (_, q))| {
             let off = (p[0] - q[0]).abs().max((p[1] - q[1]).abs());
-            (off, q[0] * q[1] < 0, *q != [0, 0], -(q[0] + q[1]))
+            let both = [*p, *q];
+            let end = both.iter().filter(|v| v[0] * v[1] < 0).count();
+            let beside = both.iter().filter(|v| **v != [0, 0]).count();
+            (off, end, beside, -both.as_flattened().iter().sum::<i8>())
         })?;
         (from[k], to[k]) = (x.0, y.0);
     }

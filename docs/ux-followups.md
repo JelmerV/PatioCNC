@@ -64,4 +64,4 @@
 - **One English text for two things**: "Fit" (a wave that fits the path; how tight a joint is), "None" (no tool; no pattern) and "Square" (a
   wave; a tile). Italian needs two words for each, so each needs a text of its own.
 - **Not checked yet**, for the maintainer to decide: an operation's second tool whose cutting length is not set (its depth is compared
-  with the length only when that is set), and a loose part cut out by open lines alone.
+  with the length only when that is set).

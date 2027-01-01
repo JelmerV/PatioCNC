@@ -222,3 +222,162 @@ fn a_big_sheet_is_looked_at_as_closely() {
     (d.ops[0].p.depth, d.ops[0].p.tab_h) = (8.0, Some(2.05));
     assert_eq!(loose(&d), 1);
 }
+
+type Line = [[f64; 2]; 2];
+
+/// Four lines round a part, each a line of its own; the two at the left stop `gap` mm short of each other.
+fn around([l, b, r, t]: Rect, gap: f64) -> Vec<Line> {
+    vec![
+        [[l, b], [r, b]],
+        [[r, b], [r, t]],
+        [[r, t], [l, t]],
+        [[l, t], [l, b + gap]],
+    ]
+}
+
+/// The findings about what comes loose: the operation, how many parts, and the words.
+fn told(d: &ProjectData) -> Vec<(Option<usize>, usize, String)> {
+    let out = generate(d, Units::Metric).unwrap();
+    let mut found = checks::run(d, &out);
+    found.retain(|f| matches!(f.kind, Kind::CutLoose | Kind::TabCut | Kind::TabsLeftOut));
+    (found.into_iter())
+        .map(|f| (f.op, f.count, f.msg))
+        .collect()
+}
+
+/// A board with lines, each in the operation that is given with it.
+fn lined(ops: usize, lines: &[(usize, Line)]) -> ProjectData {
+    let mut d = board(&vec![(OpKind::Online, &[][..]); ops]);
+    for (k, line) in lines {
+        let id = OperationId::from_wire(*k as i64 + 1);
+        (d.loops).push(shapes::new_poly(line, false, id).unwrap());
+    }
+    normalize(&mut d);
+    d
+}
+
+const PART: Rect = [30.0, 30.0, 90.0, 80.0];
+
+/// A part cut out by separate lines comes loose as one inside a closed outline does. Its tabs cannot hold it: open lines get none.
+#[test]
+fn a_part_cut_out_by_separate_lines_is_loose() {
+    let all_in = |k: [usize; 4], gap: f64| -> Vec<(usize, Line)> {
+        k.into_iter().zip(around(PART, gap)).collect()
+    };
+    for (ops, k) in [(1, [0; 4]), (2, [0, 0, 1, 1]), (4, [0, 1, 2, 3])] {
+        for with_tabs in [true, false] {
+            let mut d = lined(ops, &all_in(k, 0.0));
+            (d.ops.iter_mut()).for_each(|o| o.p.tabs = with_tabs);
+            let got = told(&d);
+            assert_eq!(got.len(), 1, "{ops} operations, {with_tabs}: {got:?}");
+            assert_eq!(got[0].1, 1);
+            assert!(got[0].2.contains("Open lines get no holding tabs"));
+        }
+    }
+    // a skin under any of the lines holds it, one too thin to hold anything does not
+    for (depth, n) in [(5.5, 0), (5.95, 1)] {
+        let mut d = lined(1, &all_in([0; 4], 0.0));
+        d.ops[0].p.depth = depth;
+        assert_eq!(told(&d).len(), n, "{depth} mm deep");
+    }
+    let mut d = lined(2, &all_in([0, 0, 0, 1], 0.0));
+    d.ops[1].p.depth = 5.0;
+    assert_eq!(told(&d), []);
+    // an air cut frees nothing
+    d.ops[1].p.depth = 6.0;
+    assert_eq!(told(&d).len(), 1);
+    d.ops[1].p.air = true;
+    assert_eq!(told(&d), []);
+}
+
+/// The 6 mm cutter closes a gap up to its own width; what stays standing in a wider one holds the part.
+#[test]
+fn lines_that_do_not_quite_close_free_a_part_when_the_cuts_meet() {
+    for (gap, n) in [(0.01, 1), (1.0, 1), (5.0, 1), (8.5, 0), (20.0, 0)] {
+        let lines: Vec<_> = around(PART, gap).into_iter().map(|l| (0, l)).collect();
+        assert_eq!(told(&lined(1, &lines)).len(), n, "gap {gap}");
+        // one line all the way round, that ends before its start
+        let [l, b, r, t] = PART;
+        let mut d = lined(1, &[]);
+        let pts = [[l, b], [r, b], [r, t], [l, t], [l, b + gap]];
+        (d.loops).push(shapes::new_poly(&pts, false, OperationId::from_wire(1)).unwrap());
+        normalize(&mut d);
+        assert_eq!(told(&d).len(), n, "one line, gap {gap}");
+    }
+}
+
+/// Lines and closed outlines together: each piece is told once, by what frees it.
+#[test]
+fn lines_beside_closed_outlines_free_only_what_they_cut_out() {
+    // the open side is the edge of the first part, whose own tabs hold it
+    let [l, b, r, t] = [58.0, 30.0, 100.0, 80.0];
+    let three = [[[l, b], [r, b]], [[r, b], [r, t]], [[r, t], [l, t]]];
+    let outline = [[20.0, 20.0, 55.0, 90.0]];
+    for same in [true, false] {
+        let mut d = board(&[(OpKind::Online, &outline), (OpKind::Online, &[])]);
+        for line in &three {
+            let id = OperationId::from_wire(if same { 1 } else { 2 });
+            (d.loops).push(shapes::new_poly(line, false, id).unwrap());
+        }
+        normalize(&mut d);
+        tabs(&mut d, 0, &[(0, [20.0, 55.0])]);
+        let got = told(&d);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].2.contains("Open lines get no holding tabs"));
+        // without tabs the outline's own part is told too, in its own words
+        d.ops[0].p.tab_pts = None;
+        d.ops[0].p.tabs = false;
+        let got = told(&d);
+        assert_eq!(got.len(), 2, "{got:?}");
+        let of_lines = (got.iter()).filter(|f| f.2.contains("Open lines get no holding tabs"));
+        assert_eq!(of_lines.count(), 1, "{got:?}");
+    }
+    // the lines are to blame, also when the outline is cut after them
+    let mut d = board(&[(OpKind::Online, &[]), (OpKind::Outside, &outline)]);
+    for line in &three {
+        (d.loops).push(shapes::new_poly(line, false, OperationId::from_wire(1)).unwrap());
+    }
+    normalize(&mut d);
+    tabs(&mut d, 1, &[(0, [20.0, 55.0])]);
+    let got = told(&d);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, Some(0), "{got:?}");
+    assert!(got[0].2.contains("Open lines get no holding tabs"));
+    // a line beside the parts, or across one that its tabs hold on both sides, frees nothing
+    for line in [
+        [[20.0, 100.0], [120.0, 100.0]],
+        [[20.0, 55.0], [55.0, 55.0]],
+    ] {
+        let mut d = board(&[(OpKind::Online, &outline), (OpKind::Online, &[])]);
+        (d.loops).push(shapes::new_poly(&line, false, OperationId::from_wire(2)).unwrap());
+        normalize(&mut d);
+        tabs(&mut d, 0, &[(0, [37.0, 20.0]), (0, [37.0, 90.0])]);
+        assert_eq!(told(&d), [], "{line:?}");
+    }
+    // the scrap between parts stays nobody's part, also with a line in it that frees nothing
+    let row = [[8.0, 20.0, 60.0, 90.0], [90.0, 20.0, 142.0, 90.0]];
+    let mut d = board(&[(OpKind::Outside, &row), (OpKind::Online, &[])]);
+    (d.loops).push(
+        shapes::new_poly(
+            &[[75.0, 40.0], [75.0, 70.0]],
+            false,
+            OperationId::from_wire(2),
+        )
+        .unwrap(),
+    );
+    normalize(&mut d);
+    assert_eq!(told(&d), []);
+}
+
+/// Lines right across the board leave strips that reach its edge, and loose pieces in between.
+#[test]
+fn a_grid_of_lines_frees_the_pieces_in_the_middle() {
+    let across = |y: f64| (0, [[-5.0, y], [155.0, y]]);
+    let up = |x: f64| (0, [[x, -5.0], [x, 125.0]]);
+    let mut lines = vec![across(40.0), across(80.0)];
+    assert_eq!(told(&lined(1, &lines)), []);
+    lines.extend([up(30.0), up(70.0), up(110.0)]);
+    let got = told(&lined(1, &lines));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].1, 2);
+}

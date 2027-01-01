@@ -3560,6 +3560,7 @@
   "{op} cuts {n} pieces inside its lines loose, one near {x}, {y} mm, with no holding tabs: they can tip into the tool or be thrown.": "",
   "{op} cuts {n} pieces loose inside its shapes, one near {x}, {y} mm, with no holding tabs: they can tip into the tool or be thrown.": "",
   "{op} leaves nothing to hold {n} parts, one near {x}, {y} mm: they can tip into the tool or be thrown. Cut a little less deep to leave a thin skin.": "",
+  "{op} leaves nothing to hold {n} parts, one near {x}, {y} mm: they can tip into the tool or be thrown. Open lines get no holding tabs: cut a little less deep to leave a thin skin, or join the lines into closed outlines.": "",
   "{op} leaves nothing to hold {n} parts, one near {x}, {y} mm: they can tip into the tool or be thrown. Their holding tabs are missing, cut away, on waste or too low. Move them, make them higher, or cut a little less deep.": "",
   "{op} leaves out {n} shapes: they are narrower than the {w} mm the {tool} cuts. Use a smaller tool, or remove them.": "",
   "{op} loses all {n} of its shapes and will have nothing to cut": "",

@@ -324,7 +324,15 @@ fn a_tab_stays_on_its_side_of_a_plate_with_other_fingers() {
 /// Every frame of a drag counts from where it began, also when the fingers only changed in the middle of it.
 #[test]
 fn a_drag_of_the_thickness_there_and_back_leaves_every_tab_where_it_was() {
-    for [w, finger, t] in [[120.0, 12.0, 6.0], [300.0, 15.0, 9.0], [250.0, 18.0, 12.0]] {
+    for [w, finger, t, by] in [
+        [120.0, 12.0, 6.0, 3.0],
+        [300.0, 15.0, 9.0, 3.0],
+        [250.0, 18.0, 12.0, 3.0],
+        // through thicknesses at which other fingers fit
+        [120.0, 10.0, 12.0, 9.0],
+        [100.0, 10.0, 9.0, 6.0],
+        [160.0, 8.0, 12.0, 8.0],
+    ] {
         let (mut doc, _) = doc_with(&[
             (tool::WIDTH, FieldValue::Length(w)),
             (tool::FINGER, FieldValue::Length(finger)),
@@ -332,8 +340,8 @@ fn a_drag_of_the_thickness_there_and_back_leaves_every_tab_where_it_was() {
         assert_eq!(thickness(&mut doc, t), None);
         hold_tabs(&mut doc);
         let was = places_of(doc.data());
-        let down = (1..=30).map(|k| t - 0.1 * k as f64);
-        let up = (1..=60).map(|k| t - 3.0 + 0.1 * k as f64);
+        let down = (1..=30).map(|k| t - by / 30.0 * k as f64);
+        let up = (1..=60).map(|k| t - by + by / 30.0 * k as f64);
         for to in down.chain(up).chain([t]) {
             let to = crate::model::Stock {
                 t: to,

@@ -443,7 +443,7 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
 #[test]
 fn every_tool_says_what_became_of_the_shapes_it_changes() {
     // the tools of contract 6 that still replace a shape by new ones
-    let mut remade = BTreeSet::new();
+    let (mut joined, mut remade) = (BTreeSet::new(), BTreeSet::new());
     let mut into = 0;
     for seed in 1..=12u64 {
         let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -499,6 +499,9 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
                                 assert!(to.is_some_and(|to| holds(to, l)), "{id:?}: {:?}", l.id);
                                 into += 1;
                             }
+                            Removed::Joined => {
+                                joined.insert(id.0);
+                            }
                             Removed::Remade => {
                                 remade.insert(id.0);
                             }
@@ -511,7 +514,8 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
         }
     }
     assert!(into > 0);
-    let known = ["combine", "corners", "offset"];
+    assert_eq!(joined.into_iter().collect::<Vec<_>>(), ["corners"]);
+    let known = ["combine", "offset"];
     assert_eq!(remade.into_iter().collect::<Vec<_>>(), known);
 }
 

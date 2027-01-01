@@ -17,6 +17,7 @@ mod alike;
 mod boards;
 mod drawing;
 mod follow;
+mod joined;
 mod judge;
 mod made;
 mod outlines;
@@ -363,7 +364,6 @@ const KNOWN: &[(&str, &str)] = &[
     ("Plug made again", "AC3c"),
     ("combine", "AC3d"),
     ("offset (without the originals)", "AC3c"),
-    ("tool corners (dogbone)", "AC3b"),
     ("trim::trim", "AC3a"),
 ];
 

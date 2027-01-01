@@ -1,6 +1,7 @@
 //! Where each place has to be after an edit, worked out from the outlines alone: contract 7, "What is kept", of
 //! `docs/plans/all-curves.md`. Nothing here asks the project how it stores a place.
 use super::follow::{Follow, Now};
+use super::joined::joined;
 use super::seen::{far, Line, Maker, Seen, P};
 use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::selection::Selection;
@@ -48,6 +49,8 @@ pub struct Did {
     pub gone: Selection,
     /// It took those away for another shape, which has their tabs and start now.
     pub taken_over: bool,
+    /// The shapes `gone` ran into each other, and the new ones are what came of them ([`joined`]).
+    pub joined: bool,
     /// The new shapes are pieces of this one, which may be one of them.
     pub pieces: Option<ObjectId>,
     /// The outlines were opened and closed again: a tab waited, and the start is automatic again.
@@ -77,6 +80,7 @@ impl Did {
             to: Box::new(|_, p| p),
             gone: Selection::new(),
             taken_over: false,
+            joined: false,
             pieces: None,
             opened: false,
             remade: false,
@@ -114,6 +118,12 @@ impl Did {
     pub fn taken_over(self, gone: Selection) -> Self {
         Self {
             taken_over: true,
+            ..self.gone(gone)
+        }
+    }
+    pub fn joined(self, gone: Selection) -> Self {
+        Self {
+            joined: true,
             ..self.gone(gone)
         }
     }
@@ -629,6 +639,10 @@ pub fn judge(
         if again.is_some() && over() {
             want.tolerate(f64::INFINITY);
         }
+        if did.joined && did.said && !b.line.pts.iter().any(|p| after[k].line.on(*p).1 < SAME) {
+            // the reliefs of a tiny shape took all of it
+            want.tolerate(f64::INFINITY);
+        }
         if did.opened && b.start.is_some() && !same_start(b, &after[k]) {
             (want.start, say) = (None, Some(What::Start));
         }
@@ -711,6 +725,18 @@ pub fn judge(
                 text: name(b),
             });
         }
+    }
+    if did.joined {
+        let gone: Vec<_> = (before.iter())
+            .filter(|b| did.gone.contains(&b.shape) && b.nth == 0)
+            .collect();
+        let new = after
+            .iter()
+            .enumerate()
+            .filter(|(k, a)| !used[*k] && a.nth == 0);
+        let new: Vec<_> = new.map(|(_, a)| a).collect();
+        bad.extend(joined(&gone, &new, did.said));
+        return bad;
     }
     for (_, a) in after.iter().enumerate().filter(|(k, _)| !used[*k]) {
         if did.how == How::Copies {

@@ -104,7 +104,7 @@ fn to_curve(
 }
 
 /// Makes plain paths of the primitives in `sel`: the outline stays, the values it was drawn with go. A drawn legacy rectangle, ellipse
-/// or circle becomes the curve it stands for, and a legacy fillet or finger joint that could still be changed becomes part of the
+/// or circle becomes the curve it stands for, and a fillet or finger joint that could still be changed becomes part of the
 /// outline. A shape made from settings (`why::made_from_settings`) stays as it is. Returns how many shapes were changed.
 pub fn convert_to_paths(
     doc: &mut Document,

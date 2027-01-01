@@ -106,12 +106,12 @@ const ADDED: &[(&str, Add)] = &[
         for (k, id) in p.iter().enumerate() {
             let l = d.data().loops.iter().find(|l| l.id == *id).unwrap();
             let fits = |i: &usize| {
-                let one = [*i].into();
+                let one = l.numbers_of_nodes(&[*i].into());
                 let made = shapes::round_corners_at(l, CornerKind::Fillet, 1.0, Some(&one));
                 made.is_some_and(|(_, done, held)| (done, held) == (1, 0))
             };
             let all = (k % 3..l.pts.count()).step_by(3).filter(fits);
-            let some = all.map(|i| l.pts.numbers().at(i)).collect();
+            let some = l.numbers_of_nodes(&all.collect());
             let picked = Feature::Fillet {
                 source: *id,
                 radius_mm: 1.0,

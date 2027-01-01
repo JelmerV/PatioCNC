@@ -25,6 +25,7 @@ which is not changed. PutiaCNC projects still open.
 - **Drawn shapes stay adjustable.** Type the corner radius of a rectangle, the sides of a polygon or the points of a star in the inspector,
   also after you moved, turned or resized it.
 - **Drawn circles, ellipses and rounded corners are true curves**, so they can be cut with G2 and G3.
+- **Fillets and dogbones are true arcs**, and the shape stays a curve. A dogbone keeps the tabs, start and operations of its shape.
 - **Convert to curve** (*Modify → Curve*) turns imported and older outlines into curves, and can find the arcs in them.
 - **Edit points does more.** Drag a line or curve to bend it, make a node *Corner*, *Smooth* or *Symmetric*, and type the length and angle of
   a handle. It works on shapes of straight lines too.

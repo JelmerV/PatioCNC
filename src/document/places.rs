@@ -804,6 +804,16 @@ fn loose(
     }
 }
 
+/// Whether the chosen start of one of the shapes `gone` was on a part of it that none of the shapes `made` with a start has. (Where two
+/// starts are on one shape now, one of them is its start.)
+fn start_went<'a>(gone: &[&LoopData], made: impl Iterator<Item = &'a LoopData> + Clone) -> bool {
+    let went = |p: [f64; 2]| {
+        let mut with = made.clone().filter(|l| l.start.is_some());
+        !with.any(|l| crate::shapes::dist_to_loop(l, p) <= crate::shapes::keep::REACH_MM)
+    };
+    (gone.iter().filter_map(|l| places::start_point(l))).any(went)
+}
+
 /// Says which tabs and starts are gone after a batch that took outlines apart or made one of several, by the tabs it gave itself. A shape that was only deleted
 /// takes them with it without a word, and one that went into a group has them there.
 fn lost(
@@ -834,7 +844,7 @@ fn lost(
     if made.is_empty() {
         return;
     }
-    if gone.iter().any(|l| l.start.is_some()) && !made.values().any(|l| l.start.is_some()) {
+    if start_went(&gone, made.values().copied()) {
         told.start = Some(false);
     }
     let point = |t: &TabPt| {
@@ -909,7 +919,7 @@ fn in_part(
     if gone.is_empty() || instead.is_empty() {
         return;
     }
-    if gone.iter().any(|l| l.start.is_some()) && !instead.iter().any(|l| l.start.is_some()) {
+    if start_went(&gone, instead.iter().copied()) {
         told.start = Some(false);
     }
     let points = |loops: &[LoopData], tabs: &mut dyn Iterator<Item = &PartTabPt>| {

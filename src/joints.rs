@@ -24,6 +24,44 @@ const MAX_ANGLE: f64 = 140.0;
 /// Corners sharper than this are spikes, not corners.
 const MIN_ANGLE: f64 = 5.0;
 
+/// Whether two walls at `psi` degrees make a corner that needs a relief.
+fn is_corner(psi: f64) -> bool {
+    (MIN_ANGLE..=MAX_ANGLE).contains(&psi)
+}
+
+/// How much wider than the cutter (mm) a relief is: at exactly the cutter's width an offset by the cutter radius collapses to nothing and
+/// the toolpath never enters the relief.
+const HAIR_MM: f64 = 0.03;
+
+/// The straight line the centre of a cutter of radius `r` runs along to cut the relief of the corner `p`. `walls`: the directions of its
+/// two walls from there, and how long they are; `u`: the bisector between them, and `psi` their angle (degrees).
+#[expect(clippy::too_many_arguments, reason = "one formula for two callers")]
+fn relief_at(
+    p: [f64; 2],
+    [ua, ub]: [[f64; 2]; 2],
+    [da, db]: [f64; 2],
+    u: [f64; 2],
+    psi: f64,
+    r: f64,
+    style: Relief,
+    undercut: f64,
+) -> ([f64; 2], [f64; 2]) {
+    // the cutter's centre runs along the bisector as far as r/sin(angle/2) from the corner; going on to a distance r reaches it
+    let far = r / (psi.to_radians() / 2.0).sin();
+    // an undercut leaves the cutter that much short of the corner; it never goes past where the plain toolpath already stops
+    // (with a small bit left over, so the relief is still a notch the toolpath enters)
+    let short = undercut.min((far - r) * 0.8);
+    let cf = [p[0] + u[0] * far, p[1] + u[1] * far];
+    if style == Relief::TBone && (70.0..=110.0).contains(&psi) {
+        // the cutter backs out along the shorter wall, so the relief goes into the longer one: its centre ends a radius from the corner
+        let e = if da >= db { ub } else { ua };
+        let reach = (r - undercut).max(r * 0.2);
+        return (cf, [cf[0] - e[0] * reach, cf[1] - e[1] * reach]);
+    }
+    let c0 = [p[0] + u[0] * (r + short), p[1] + u[1] * (r + short)];
+    (c0, cf)
+}
+
 /// The polygon of two discs of radius `r` at `a` and `b` and everything between them (a slot with round ends).
 fn capsule(a: [f64; 2], b: [f64; 2], r: f64) -> Path {
     let steps = ((std::f64::consts::PI / (1.0 - 0.01 / r.max(0.02)).clamp(-1.0, 1.0).acos()).ceil()
@@ -154,7 +192,7 @@ pub fn reliefs_with_undercut(
                 .clamp(-1.0, 1.0)
                 .acos()
                 .to_degrees();
-            if !(MIN_ANGLE..=MAX_ANGLE).contains(&psi) {
+            if !is_corner(psi) {
                 continue;
             }
             // a turn towards the region's side is a corner of the region itself (an inside corner for a cutter working inside it)
@@ -170,30 +208,8 @@ pub fn reliefs_with_undercut(
                 continue;
             }
             let u = [bis[0] / bl, bis[1] / bl];
-            // the cutter's centre runs along the bisector as far as r/sin(angle/2) from the corner; going on to a distance r reaches it
-            let far = r / (psi.to_radians() / 2.0).sin();
-            // an undercut leaves the cutter that much short of the corner; it never goes past where the plain toolpath already stops
-            // (with a small bit left over, so the relief is still a notch the toolpath enters)
-            let short = undercut.min((far - r) * 0.8);
-            // a hair wider than the cutter (0.03 mm): at exactly the cutter's width an offset by the cutter radius collapses to nothing and the toolpath never enters the relief
-            let c0 = [p[0] + u[0] * (r + short), p[1] + u[1] * (r + short)];
-            if style == Relief::TBone && (70.0..=110.0).contains(&psi) {
-                // the cutter backs out along the shorter wall, so the relief goes into the longer one: its centre ends a radius from the corner
-                let e = if da >= db { ub } else { ua };
-                let cf = [p[0] + u[0] * far, p[1] + u[1] * far];
-                let reach = (r - undercut).max(r * 0.2);
-                caps.push(capsule(
-                    cf,
-                    [cf[0] - e[0] * reach, cf[1] - e[1] * reach],
-                    r + 0.03,
-                ));
-            } else {
-                caps.push(capsule(
-                    c0,
-                    [p[0] + u[0] * far, p[1] + u[1] * far],
-                    r + 0.03,
-                ));
-            }
+            let (from, to) = relief_at(p, [ua, ub], [da, db], u, psi, r, style, undercut);
+            caps.push(capsule(from, to, r + HAIR_MM));
         }
     }
     if caps.is_empty() {
@@ -927,6 +943,7 @@ pub fn layout(panels: &[Panel], gap: f64, max_w: f64) -> Vec<[f64; 2]> {
     out
 }
 
+pub(crate) mod exact;
 pub(crate) mod frame;
 pub(crate) mod sides;
 

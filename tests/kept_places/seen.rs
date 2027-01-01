@@ -204,6 +204,8 @@ pub struct Seen {
     pub native: bool,
     /// The centre of a drawn shape, and where its own axes leave its box.
     pub frame: Option<[P; 3]>,
+    /// The operations it is linked to.
+    pub ops: Vec<OperationId>,
     /// Only those of a closed outline: on an open one they wait.
     pub tabs: Vec<(OperationId, P)>,
     pub start: Option<P>,
@@ -339,6 +341,7 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
             native: l.is_native(),
             frame: lifted.as_ref().and_then(frame),
             line,
+            ops: l.ops.clone(),
             tabs,
             start: shapes::places::start_point(l),
             // (not on the copies of an array)

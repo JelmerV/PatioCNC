@@ -34,6 +34,7 @@ mod numbers;
 mod ops;
 pub mod pen;
 pub mod primitive;
+mod slots;
 mod snap;
 #[cfg(test)]
 mod tests;
@@ -51,6 +52,7 @@ pub use nodes::{
 pub use numbers::{Numbers, MAX_NUMBER};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
+pub use slots::Slot;
 pub use snap::{SnapKind, SnapPoint};
 
 /// A point or vector in millimetres.

@@ -41,6 +41,7 @@ mod corner_relief;
 mod corner_slow;
 mod curve_baseline;
 mod curve_cleanup;
+mod curve_corners;
 mod curve_end_to_end;
 mod curve_tools;
 mod curve_vcarve;

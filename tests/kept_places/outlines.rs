@@ -268,7 +268,7 @@ pub fn replaced(s: &mut Stage) -> Option<Did> {
     let n = if l.pts.len() == 18 { 10 } else { 9 };
     let v = drawing::corners(&mut s.r, [b[2] + 90.0, b[3] + 90.0], n);
     l.drop_native();
-    (l.rc, l.cr, l.el, l.fj, l.fillet) = (None, None, None, None, None);
+    (l.rc, l.cr, l.el, l.fj) = (None, None, None, None);
     l.pts = shapes::new_poly(&v, true, None)?.pts;
     points::replace_shape(&mut s.doc, l).ok()?;
     Some(Did::edit().again([id].into(), made::round).moves())
@@ -303,7 +303,10 @@ pub fn chamfer(s: &mut Stage) -> Option<Did> {
 
 pub fn dogbone(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::DOGBONE)?;
-    Some(Did::edit().named("tool corners (dogbone)"))
+    // how many there are is not about tabs and starts
+    s.said = false;
+    let gone = s.gone();
+    Some(Did::edit().joined(gone).named("tool corners (dogbone)"))
 }
 
 /// Fillet of the points picked in Edit points.

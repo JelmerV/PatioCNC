@@ -118,10 +118,10 @@ impl Piece {
 
 /// A place on a contour where it is cut.
 #[derive(Clone, Copy, Debug)]
-struct Cut {
-    seg: usize,
-    t: f64,
-    p: Pt,
+pub(super) struct Cut {
+    pub seg: usize,
+    pub t: f64,
+    pub p: Pt,
 }
 
 /// One side of a corner, as far as the cut may use it.
@@ -139,12 +139,13 @@ struct Touch {
     p: Pt,
 }
 
-/// A corner that is cut: where on both sides, and what joins the two.
-struct Done {
-    node: usize,
-    cuts: [Cut; 2],
-    join: Seg,
-    limited: bool,
+/// A corner that is cut, or any other stretch that something else comes in the place of: where at both ends, and what joins the two.
+pub(super) struct Done {
+    /// Its number among those that are cut.
+    pub node: usize,
+    pub cuts: [Cut; 2],
+    pub join: Vec<Seg>,
+    pub limited: bool,
 }
 
 fn dot(a: Pt, b: Pt) -> f64 {
@@ -556,7 +557,7 @@ impl Corner {
         (least >= LEAST_MM && arc.validate().is_ok()).then_some(Done {
             node: self.node,
             cuts: circle.cuts,
-            join,
+            join: vec![join],
             limited,
         })
     }
@@ -569,7 +570,7 @@ impl Corner {
         (t >= LEAST_MM && dist(cuts[0].p, to) >= LEAST_MM / 10.0).then_some(Done {
             node: self.node,
             cuts,
-            join: Seg::Line { to },
+            join: vec![Seg::Line { to }],
             limited: t < size - 1e-9,
         })
     }
@@ -753,7 +754,7 @@ impl Contour {
     }
 
     /// The first cut of a corner; one at a node is where the next segment begins, so that the node stays.
-    fn before(&self, c: Cut) -> Cut {
+    pub(super) fn before(&self, c: Cut) -> Cut {
         let p = self.segs[c.seg].to();
         if c.t < 1.0 - 1e-6 || dist(p, c.p) >= MIN_LEN_MM {
             return c;
@@ -763,7 +764,7 @@ impl Contour {
     }
 
     /// The second cut of a corner; one at a node is where the segment before it ends.
-    fn after(&self, c: Cut) -> Cut {
+    pub(super) fn after(&self, c: Cut) -> Cut {
         let p = self.seg_from(c.seg);
         if c.t > 1e-6 || dist(p, c.p) >= MIN_LEN_MM {
             return c;
@@ -773,10 +774,18 @@ impl Contour {
     }
 
     /// The contour with `done`, in the order of its nodes, in the place of those corners.
-    fn cut_at(&self, done: &[Done]) -> Option<Cornered> {
+    pub(super) fn cut_at(&self, done: &[Done]) -> Option<Cornered> {
         let first = done.first()?;
         let segs = self.segs.len();
-        let new = |of: &Done, k: usize| (of.cuts[k].p, Origin::new(of.node, k));
+        let new = |of: &Done, k: usize| {
+            let n = of.join.len() + 1;
+            let end = of.cuts[usize::from(k > 0)].p;
+            let p = k.checked_sub(1).filter(|_| k + 1 < n);
+            (
+                p.map_or(end, |k| of.join[k].to()),
+                Origin::new(of.node, k, n),
+            )
+        };
         let mut links: Vec<Link> = vec![];
         if !self.closed {
             let begin = Cut {
@@ -795,15 +804,18 @@ impl Contour {
         let mut took = None;
         for (k, one) in done.iter().enumerate() {
             let [a, b] = one.cuts;
-            if self.closed && (b.seg < a.seg || segs == 1) {
-                took = Some(Origin::new(one.node, 0));
+            if self.closed && (b.seg, b.t) < (a.seg, a.t) {
+                took = Some(new(one, 0).1);
             }
-            links.push(Link {
-                from: new(one, 0),
-                seg: one.join,
-                kept: true,
-                joins: true,
-            });
+            for (k, seg) in one.join.iter().enumerate() {
+                let from = new(one, k);
+                links.push(Link {
+                    from,
+                    seg: *seg,
+                    kept: one.join.len() == 1 || extent(from.0, seg) >= MIN_LEN_MM,
+                    joins: true,
+                });
+            }
             let to = match done.get(k + 1) {
                 Some(next) => next.cuts[0],
                 None if self.closed => first.cuts[0],
@@ -813,7 +825,7 @@ impl Contour {
                     p: self.end(),
                 },
             };
-            self.keep(b, new(one, 1), to, &mut links);
+            self.keep(b, new(one, one.join.len()), to, &mut links);
         }
         let end = (!self.closed).then(|| (self.end(), Origin::own(segs)));
         let nodes = merged(links, end);
@@ -851,13 +863,15 @@ impl Contour {
             let now = node(k, contour.segs.len());
             for o in &n.all {
                 let corner = done.iter().find(|d| o.n > 0 && d.node == o.node);
+                if o.k > 0 && o.k + 1 < o.n {
+                    continue;
+                }
                 let was = corner.map_or(node(o.node, segs), |d| {
-                    let Cut { seg, t, .. } = d.cuts[o.k];
+                    let Cut { seg, t, .. } = d.cuts[usize::from(o.k > 0)];
                     Along { seg, t }
                 });
                 knots.push([was, now]);
-                if corner.is_some() && o.k == 0 {
-                    // a corner whose join has no length is not there
+                if o.n == 2 && o.k == 0 {
                     knots.push([node(o.node, segs), Along { t: 0.5, ..now }]);
                 }
             }
@@ -875,7 +889,11 @@ impl Contour {
     /// What is left of the outline from `a`, which is the node `from`, on to `b`.
     fn keep(&self, a: Cut, from: (Pt, Origin), b: Cut, out: &mut Vec<Link>) {
         let segs = self.segs.len();
-        let more = (b.seg + segs - a.seg) % segs;
+        let more = match (b.seg + segs - a.seg) % segs {
+            // nearly all the way round, back to the segment it begins on
+            0 if self.closed && a.t - b.t > 1e-6 => segs,
+            more => more,
+        };
         for k in 0..=more {
             let s = (a.seg + k) % segs;
             let (start, seg) = (self.seg_from(s), self.segs[s]);
@@ -912,8 +930,8 @@ impl Origin {
         Origin { node, k: 0, n: 0 }
     }
 
-    fn new(node: usize, k: usize) -> Self {
-        Origin { node, k, n: 2 }
+    fn new(node: usize, k: usize, n: usize) -> Self {
+        Origin { node, k, n }
     }
 }
 

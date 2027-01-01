@@ -3,7 +3,7 @@
 //! add a point, click another shape to edit that one; Delete removes the selected points, the arrows move them, a tool's key
 //! leaves for that tool, and Esc drops the point selection, then ends the session. On a curve shape, and on a polyline that can become
 //! one, the session edits its nodes and handles instead (`curve_nodes`): the points here are those of a polyline that must stay one,
-//! because its fillet or finger joint can still be changed.
+//! because its finger joint can still be changed.
 use super::curve_nodes;
 use super::{CanvasEvent, CanvasKey, Hooks, Session, ToolFrame};
 use crate::app::{App, Mode, NodeDrag};

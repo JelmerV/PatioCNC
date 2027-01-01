@@ -39,6 +39,7 @@ pub mod corners;
 pub mod fingers;
 pub mod fit_joints;
 pub mod improve;
+mod joined;
 pub mod nest;
 pub mod offset;
 pub mod to_curve;
@@ -445,6 +446,8 @@ pub enum Removed {
     Into(ObjectId),
     /// It was the same outline as this shape, which may not be changed: the tabs go there if it is linked to their operation.
     CopyOf(ObjectId),
+    /// Its outline went into the shapes the plan adds that were made from it: what lies on them goes there, and the rest was cut away.
+    Joined,
     /// New shapes were made of it, which do not take them over: they are lost.
     Remade,
     /// Nothing is left of it.
@@ -654,10 +657,11 @@ impl ToolPlan {
             let to = match gone[&l.id] {
                 Removed::Into(id) => Became::Into(id),
                 Removed::CopyOf(id) => Became::CopyOf(id),
-                Removed::Remade | Removed::Gone => Became::Gone,
+                Removed::Joined | Removed::Remade | Removed::Gone => Became::Gone,
             };
             became.say(l.clone(), to);
         }
+        let joined = joined::Joined::of(d, &gone);
         became.carry(d);
         if !moves.is_empty() {
             let changes = crate::commands::translate_each_changes(d, &moves);
@@ -674,6 +678,7 @@ impl ToolPlan {
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
+        joined.carry(d, start, &from);
         let mut cut_op = None;
         if let Some(depth) = cut {
             let new: Selection = d.loops[start..].iter().map(|l| l.id).collect();

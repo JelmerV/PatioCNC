@@ -15,7 +15,7 @@ type Went = HashMap<ObjectId, Vec<(Place, Now)>>;
 
 /// How far (mm) a place may be from the piece that has it; farther from all pieces, its part was cut away. A piece of a curve
 /// that became a polyline lies within 0.01 mm of it.
-const REACH_MM: f64 = 0.1;
+pub(crate) const REACH_MM: f64 = 0.1;
 /// Two tabs this near each other (mm) are at one place.
 const ON_MM: f64 = 0.01;
 
@@ -140,14 +140,22 @@ impl Succession {
             let ids = match became {
                 Became::Itself => std::slice::from_ref(&old.id),
                 Became::Pieces(ids) | Became::Moved(ids, _) => ids,
-                // the shape that stays has its own, or takes this one (a joined path was open and has none)
-                Became::Into(id) if at.get(id).is_some_and(|i| loops[*i].start.is_none()) => &[],
                 Became::Into(_) | Became::CopyOf(_) | Became::Gone => continue,
             };
             for i in ids.iter().filter_map(|id| at.get(id)) {
                 loops[*i].start = None;
             }
-            start_to(loops, at, went, old, became);
+        }
+        for (old, became) in &self.0 {
+            let free = match became {
+                Became::Itself => false,
+                // one that came of several shapes has the start of the first
+                Became::Pieces(_) | Became::Moved(..) => true,
+                // the shape that stays has its own, or takes this one (a joined path was open and has none)
+                Became::Into(id) if at.get(id).is_some_and(|i| loops[*i].start.is_none()) => true,
+                Became::Into(_) | Became::CopyOf(_) | Became::Gone => continue,
+            };
+            start_to(loops, at, went, old, became, free);
         }
     }
 }
@@ -157,19 +165,20 @@ fn places(loops: &[LoopData]) -> HashMap<ObjectId, usize> {
     ids.map(|(i, l)| (l.id, i)).collect()
 }
 
-/// Gives the chosen start of `old` to what it became.
+/// Gives the chosen start of `old` to what it became. `free`: only when that has none.
 fn start_to(
     loops: &mut [LoopData],
     at: &HashMap<ObjectId, usize>,
     went: &Went,
     old: &LoopData,
     became: &Became,
+    free: bool,
 ) {
     let Some(start) = old.start else {
         return;
     };
     if let Some((i, place)) = successor(loops, at, went, old, became, start, &|_| true) {
-        if loops[i].closed() || !old.closed() {
+        if (loops[i].closed() || !old.closed()) && !(free && loops[i].start.is_some()) {
             loops[i].start = Some(place);
         }
     }

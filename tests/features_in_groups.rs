@@ -793,7 +793,10 @@ fn a_loose_outline_is_numbered_as_its_feature_makes_it() {
             .iter_mut()
             .filter(|l| l.grp.is_some() && results.contains(&l.grp))
         {
-            l.pts.start_at(1);
+            // (a fillet is a curve, which is the same one wherever it begins)
+            if !l.is_native() {
+                l.pts.start_at(1);
+            }
         }
         let back = load_project_with_report(&save_project(&file).unwrap())
             .unwrap()

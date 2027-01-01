@@ -379,7 +379,7 @@ fn a_curve_in_a_group_stays_a_curve_or_is_named() {
     let now = part(doc.data(), g).loops.iter().filter(|l| l.is_native());
     assert_eq!(now.count(), 1);
     assert_eq!(doc.take_follow_note(), None);
-    // a curve with a corner becomes a polyline, which is said as for a loose one
+    // one that becomes a polyline is named as a loose one is
     let leaf = patiocnc_core::curve::Contour::new([5.0, 5.0])
         .cubic([5.0, 15.0], [12.0, 12.0], [15.0, 5.0])
         .line([10.0, 2.0])
@@ -395,6 +395,8 @@ fn a_curve_in_a_group_stays_a_curve_or_is_named() {
     doc.take_follow_note();
     select(&mut doc, &[n(2)]);
     apply(&mut doc, &chamfer(0.5));
+    assert_eq!(doc.take_follow_note(), None, "a chamfer keeps it");
+    apply(&mut doc, &grow(0.5, false, false));
     let note = doc.take_follow_note().unwrap();
     assert!(note.contains("Leaf"), "{note}");
 }

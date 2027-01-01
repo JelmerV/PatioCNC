@@ -250,7 +250,7 @@ pub fn add_surfacing(
         let mut takes = None;
         if fill_area {
             if let Some(m) = d.machine.clone() {
-                // other sheets make room
+                // other sheets make room with what lies on them; as no thickness changes, no set is made again (no `Document::remaking`)
                 let e = crate::sheets::layout::set_size(d, spec.sheet, m.x, m.y)
                     .map_err(|e| e.to_string())?;
                 takes = crate::sheets::taken_in(e.started.len());

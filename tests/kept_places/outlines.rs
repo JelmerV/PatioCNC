@@ -62,6 +62,9 @@ impl Stage {
 
     /// One to three things on the drawing, whole texts and features.
     pub fn some(&mut self) -> Selection {
+        if let Some(sel) = self.sets.clone() {
+            return sel;
+        }
         let d = self.doc.data();
         let all: Vec<ObjectId> = (d.loops.iter().map(|l| l.id))
             .chain(d.instances.iter().map(|i| i.id))

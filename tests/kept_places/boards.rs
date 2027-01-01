@@ -43,7 +43,7 @@ pub fn divide(d: &mut ProjectData, seed: u64) {
 }
 
 /// How thick the sheet is that each shape of a generated set was made for.
-fn made_for(d: &ProjectData) -> BTreeMap<ObjectId, f64> {
+pub fn made_for(d: &ProjectData) -> BTreeMap<ObjectId, f64> {
     let mut out = BTreeMap::new();
     let parts = d.parts.iter().map(|p| (&p.loops, &p.groups));
     for (loops, groups) in parts.chain([(&d.loops, &d.groups)]) {

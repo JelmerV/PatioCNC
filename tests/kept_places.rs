@@ -13,6 +13,7 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::tools::REGISTRY;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod alike;
 mod boards;
 mod drawing;
 mod follow;
@@ -30,6 +31,8 @@ pub struct Stage {
     /// The edit said something.
     pub said: bool,
     before: ProjectData,
+    /// What the edits that take some things take, when it is not for them to choose.
+    sets: Option<Selection>,
 }
 
 impl Stage {
@@ -481,6 +484,7 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         r,
         said: false,
         before,
+        sets: None,
     };
     let often = std::env::var("KEPT_PLACES_OFTEN").ok();
     let often: Vec<_> = (edits.iter())

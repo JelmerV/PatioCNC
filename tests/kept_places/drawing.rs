@@ -19,6 +19,7 @@ use patiocnc_core::tools::fingers::FINGERS;
 use patiocnc_core::tools::fit_joints::FIT_JOINTS;
 use patiocnc_core::tools::{boxes, ShapeTool, ToolContext};
 
+#[derive(Clone)]
 pub struct Rng(u64);
 
 impl Rng {
@@ -320,6 +321,11 @@ pub fn assign(doc: &mut Document, ids: &[ObjectId], op: OperationId) {
 
 /// A drawing with two operations that hold tabs.
 pub fn drawing(r: &mut Rng, seed: u64) -> Document {
+    drawing_with(r, seed, None)
+}
+
+/// [`drawing`] with a box of the size `of`, when it has one.
+pub fn drawing_with(r: &mut Rng, seed: u64, of: Option<[f64; 3]>) -> Document {
     let mut d = shapes::blank_project().data;
     (d.stock.w, d.stock.h) = (1500.0, 1500.0);
     let mut doc = document(d);
@@ -391,7 +397,7 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
             [200.0, 120.0, 80.0],
             [160.0, 100.0, 70.0],
         ];
-        let [w, d, h] = sizes[r.below(4)];
+        let [w, d, h] = of.unwrap_or(sizes[r.below(4)]);
         let finger = r.of(&[10.0, 10.0, 8.0, 15.0, 20.0]).expect("a width");
         let t = r.of(&[12.0, 5.0, 9.0]).expect("a thickness");
         scripted::run(&mut doc, None, |d| d.stock.t = t).expect("a stock");

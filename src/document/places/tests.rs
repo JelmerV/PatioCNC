@@ -214,7 +214,7 @@ fn deleting_a_shape_says_nothing_of_its_tabs() {
 }
 
 #[test]
-#[should_panic(expected = "is not on")]
+#[should_panic(expected = "not on their shapes")]
 fn an_edit_that_puts_a_tab_on_an_edge_that_is_not_there_is_a_fault() {
     let mut d = square(&[[40.0, 10.0]], None);
     let _ = run(&mut d, None, |d| {
@@ -264,4 +264,121 @@ fn an_outline_drawn_anew_has_no_edge_of_the_old_one() {
     let note = d.take_follow_note().expect("a note");
     assert!(note.contains("2 holding tabs of \"Plate\" moved"), "{note}");
     assert!(note.contains("start moved"), "{note}");
+}
+
+/// What the app then does: it never puts one elsewhere without a word.
+#[test]
+fn a_tab_and_a_start_on_an_edge_that_is_not_there_are_put_back_with_a_message() {
+    let d = square(&[[40.0, 10.0], [10.0, 0.0]], Some([30.0, 0.0]));
+    let off = Place::new(9, 0.5);
+    let (mut l, mut o) = (d.data().loops[0].clone(), d.data().ops[0].clone());
+    l.start = Some(off);
+    o.p.tab_pts.as_mut().expect("tabs")[0].place = off;
+    let replaced = |l: LoopData| Change::Shape(ListEdit::Replace { id: l.id, value: l });
+    let op = ListEdit::Replace { id: o.id, value: o };
+    let mut changes = vec![replaced(l), Change::Operation(Box::new(op))];
+    let told = mend(d.data(), &mut changes);
+    assert_eq!(told.moved, [("Plate".to_string(), 1)]);
+    assert_eq!(told.start, Some(true));
+    assert!(told.note().is_some());
+    let mut after = d.data().clone();
+    crate::document::edit::apply(&mut after, changes).expect("an edit");
+    assert!(all_there(&after));
+}
+
+/// A frame that mirrors a shape and makes it again with other nodes: the tab and the start go along with the mirror first.
+#[test]
+fn a_shape_that_is_mirrored_and_made_again_in_one_frame_or_step_keeps_its_places() {
+    for (gesture, earlier) in [(false, false), (true, false), (true, true)] {
+        let mut d = square(&[[40.0, 10.0]], Some([30.0, 0.0]));
+        if earlier {
+            // made with other nodes before, in the same gesture
+            let to = [
+                [0.0, 0.0],
+                [40.0, 0.0],
+                [40.0, 40.0],
+                [20.0, 40.0],
+                [0.0, 40.0],
+            ];
+            run_continuous(&mut d, None, |d| set(d, &to, &ALL[..3])).expect("a frame");
+        }
+        let was = d.data().loops[0].clone();
+        let (mut half, mut ops) = (vec![was.clone()], d.data().ops.clone());
+        let sel = [was.id].into();
+        shapes::mirror_selection_about(&mut half, &mut ops, &sel, true, [100.0, 0.0]);
+        let half = half.remove(0);
+        // it goes round as the mirrored one does, and keeps the number of one corner
+        let mut new = half.clone();
+        let to = [
+            [200.0, 0.0],
+            [200.0, 40.0],
+            [180.0, 42.0],
+            [160.0, 40.0],
+            [160.0, 0.0],
+        ];
+        let xy = to.iter().flatten().map(|v| (v * 1000.0) as i64).collect();
+        new.pts.edited(xy, [(half.pts.count() - 1, 0)]);
+        let op = ops.remove(0);
+        let changes = vec![
+            Change::Shape(ListEdit::Replace {
+                id: was.id,
+                value: new,
+            }),
+            Change::Operation(Box::new(ListEdit::Replace {
+                id: op.id,
+                value: op,
+            })),
+        ];
+        let from = vec![half];
+        let remade = Remade { from, gone: vec![] };
+        d.remaking(remade, |d| match gesture {
+            true => d.apply_continuous(None, changes),
+            false => d.apply(None, changes),
+        })
+        .expect("an edit");
+        d.end_continuous();
+        let what = format!("{gesture} {earlier}");
+        assert!(near(&tabs(&d), &[[160.0, 10.0]]), "{what}: {:?}", tabs(&d));
+        let start = start(&d).expect("a start");
+        assert!(near(&[start], &[[170.0, 0.0]]), "{what}: {start:?}");
+    }
+}
+
+/// Frames that move a shape and then one that draws it anew, with a corner cut off: no node is the same one, so where it lies says which
+/// edges go on. That is where the frames before left it.
+#[test]
+fn a_shape_that_is_drawn_anew_after_it_moved_in_a_gesture_keeps_its_places() {
+    for moves in [
+        &[][..],
+        &[200.0],
+        &[200.0, 30.0],
+        &[200.0, 30.0, -230.0],
+        &[7.0, 0.0],
+    ] {
+        let mut d = square(&[[40.0, 10.0], [25.0, 40.0]], Some([0.0, 12.0]));
+        for dx in moves {
+            run_continuous(&mut d, None, |d| {
+                shapes::translate(&mut d.loops[0], *dx, 0.0)
+            })
+            .expect("a frame");
+        }
+        let x: f64 = moves.iter().sum();
+        let to = [
+            [0.0, 0.0],
+            [32.0, 0.0],
+            [40.0, 8.0],
+            [40.0, 40.0],
+            [0.0, 40.0],
+        ];
+        let to = to.map(|p| [p[0] + x, p[1]]);
+        run_continuous(&mut d, None, |d| {
+            d.loops[0].pts = shapes::new_poly(&to, true, None).expect("a shape").pts;
+        })
+        .expect("a frame");
+        d.end_continuous();
+        let want = [[40.0 + x, 10.0], [25.0 + x, 40.0]];
+        assert!(near(&tabs(&d), &want), "{moves:?}: {:?}", tabs(&d));
+        let start = start(&d).expect("a start");
+        assert!(near(&[start], &[[x, 12.0]]), "{moves:?}: {start:?}");
+    }
 }

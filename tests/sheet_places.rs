@@ -8,6 +8,7 @@ use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{self, ObjectId};
 use patiocnc_core::model::{LoopData, Place, ProjectData, Sheet, Stock, TabPt};
 use patiocnc_core::opkind::OpKind;
+use patiocnc_core::parts;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldValue;
 use patiocnc_core::shapes::{self, places};
@@ -16,7 +17,7 @@ use patiocnc_core::tools::{align, boxes, fingers, fit_joints, nest};
 
 type P = [f64; 2];
 
-/// Two sheets of 6 mm, 700 mm wide and side by side.
+/// Sheets of 6 mm, 700 mm wide, one beside the first and one above it.
 const EDGE: f64 = 700.0;
 /// What the sets are made for after it.
 const THICK: [f64; 4] = [10.0, 16.0, 18.0, 20.0];
@@ -31,8 +32,20 @@ enum Set {
 }
 const SETS: [Set; 3] = [Set::Box, Set::Fingers, Set::Fitted];
 
+/// The sizes of the boxes, by the `k` of [`held`].
+const BOXES: [[f64; 3]; 4] = [
+    [90.0, 80.0, 90.0],
+    [120.0, 90.0, 80.0],
+    [83.0, 110.0, 81.0],
+    [131.0, 86.0, 95.0],
+];
+/// The name of the shapes that lie on the other sheets from the start: a set that is mirrored together with one goes there.
+const PARTNER: &str = "partner";
+
+/// The set, loose or in its group.
 fn all(d: &ProjectData) -> Selection {
-    d.loops.iter().map(|l| l.id).collect()
+    let loose = d.loops.iter().filter(|l| l.name != PARTNER).map(|l| l.id);
+    loose.chain(d.instances.iter().map(|i| i.id)).collect()
 }
 
 /// The set on the first sheet (the plates of a box in a column over its right edge, just so that they lie on it), cut by an operation
@@ -52,24 +65,23 @@ fn held(set: Set, k: usize) -> ProjectData {
             l
         })),
     }
-    d.sheets.push(Sheet {
-        id: ObjectId::NONE,
-        x: EDGE,
-        y: 0.0,
-        stock: board(900.0, high, t),
-        clamps: None,
-    });
+    for (x, y, [w, h]) in [(EDGE, 0.0, [900.0, high]), (0.0, high, [EDGE, 700.0])] {
+        let (id, clamps) = (ObjectId::NONE, None);
+        let stock = board(w, h, t);
+        d.sheets.push(Sheet {
+            id,
+            x,
+            y,
+            stock,
+            clamps,
+        });
+    }
     ids::normalize(&mut d);
     let sel = all(&d);
     let mut doc = doc(d);
     let on = ObjectId::NONE;
-    let size = |key| {
-        (
-            key,
-            FieldValue::Length(if key == boxes::DEPTH { 80.0 } else { 90.0 }),
-        )
-    };
-    let small = [boxes::WIDTH, boxes::DEPTH, boxes::HEIGHT].map(size);
+    let [w, depth, h] = BOXES[k].map(FieldValue::Length);
+    let small = [(boxes::WIDTH, w), (boxes::DEPTH, depth), (boxes::HEIGHT, h)];
     match set {
         Set::Box => work(&mut doc, &boxes::BOX, &small, sel, on),
         Set::Divided => {
@@ -98,7 +110,7 @@ fn held(set: Set, k: usize) -> ProjectData {
     for l in &mut d.loops {
         if set == Set::Box {
             let b = shapes::bbox(l).unwrap();
-            shapes::translate(l, EDGE - 49.0 - b[0], y - b[1]);
+            shapes::translate(l, EDGE - 4.0 - (b[0] + b[2]) / 2.0, y - b[1]);
             y += b[3] - b[1] + 10.0;
         }
         let on = |share: f64| places::round(l, share).unwrap();
@@ -112,6 +124,13 @@ fn held(set: Set, k: usize) -> ProjectData {
     }
     let p = &mut d.ops.last_mut().unwrap().p;
     (p.tabs, p.tab_pts) = (true, Some(tabs));
+    for (x, y) in [(1300.0, 20.0), (600.0, high + 550.0)] {
+        d.loops.push(LoopData {
+            name: PARTNER.into(),
+            ..rect(x, y, 100.0, 40.0)
+        });
+    }
+    ids::normalize(&mut d);
     d
 }
 
@@ -178,14 +197,22 @@ fn alike(a: Seen, b: Seen, what: &str) {
     }
 }
 
+/// What the sets are made for.
+fn thicknesses(d: &ProjectData) -> Vec<f64> {
+    let (cuts, fitted, plates) = made_for(d);
+    [cuts, fitted, plates].concat()
+}
+
 fn second(doc: &Document) -> ObjectId {
     doc.data().sheets[0].id
 }
 
-/// The second sheet gets this thickness; what that says.
+/// The sheets that the set is brought to get this thickness; what that says.
 fn thicker(doc: &mut Document, t: f64) -> Option<String> {
-    let (on, stock) = (second(doc), doc.data().sheets[0].stock.clone());
-    cmd::set_stock(doc, on, Stock { t, ..stock }).unwrap();
+    let others = doc.data().sheets.clone();
+    for s in others {
+        cmd::set_stock(doc, s.id, Stock { t, ..s.stock }).unwrap();
+    }
     doc.take_follow_note()
 }
 
@@ -214,6 +241,35 @@ fn aligned(doc: &mut Document, sel: &Selection, how: &'static str) {
     work(doc, &align::ALIGN, &set, sel.clone(), on);
 }
 
+/// The set and the partner on the sheet beside it, or above it.
+fn with_partner(d: &ProjectData, sel: &Selection, beside: bool) -> Selection {
+    let partners = d.loops.iter().filter(|l| l.name == PARTNER);
+    let one = partners.map(|l| l.id).nth(usize::from(!beside));
+    sel.iter().copied().chain(one).collect()
+}
+
+/// Mirrors both, which then change places.
+fn mirrored(doc: &mut Document, sel: &Selection, left_right: bool) {
+    let both = with_partner(doc.data(), sel, left_right);
+    modify::mirror(doc, &both, left_right).unwrap();
+}
+
+/// Types another X for the set in the selection bar, in two frames.
+fn typed(doc: &mut Document, sel: &Selection) {
+    for dx in [200.0, 230.0] {
+        let b = shapes::bbox_many(doc.data().loops.iter().filter(|l| sel.contains(&l.id))).unwrap();
+        let edit = modify::BarEdit {
+            fit: Some((b, [b[0] + dx, b[1], b[2] + dx, b[3]])),
+            ..Default::default()
+        };
+        modify::selection_bar_frame(doc, sel, edit).unwrap();
+    }
+    doc.end_continuous();
+}
+
+/// Of loose shapes: a group goes by its own fields.
+const TYPED: &str = "X in the selection bar";
+
 /// The steps that bring the set of [`held`] onto the second sheet; the short ones only the box, which lies at the edge.
 const MOVES: &[(&str, bool, Move)] = &[
     ("10 mm", true, |d, s| by(d, s, 10.0)),
@@ -232,6 +288,30 @@ const MOVES: &[(&str, bool, Move)] = &[
     ("Rotate", false, |d, s| {
         modify::rotate(d, s, [EDGE, 250.0], 180.0).unwrap();
     }),
+    ("Rotate a quarter", false, |d, s| {
+        modify::rotate(d, s, [EDGE + 5.0, 5.0], -90.0).unwrap();
+    }),
+    ("Fit to stock", true, |d, s| {
+        let both = with_partner(d.data(), s, true);
+        groups::fit_to_stock(d, &both).unwrap();
+    }),
+    (TYPED, false, typed),
+    ("Mirror left to right", false, |d, s| mirrored(d, s, true)),
+    ("Mirror top to bottom", false, |d, s| mirrored(d, s, false)),
+    ("a turn by the field", false, |d, s| {
+        modify::rotate_frame(d, s, [EDGE, 250.0], 180.0).unwrap();
+        d.end_continuous();
+    }),
+    ("a turn by the handle", false, |d, s| {
+        let from = modify::TurnStart::of(d.data(), s);
+        for deg in [70.0, 180.0] {
+            modify::rotate_drag(d, s, &from, [EDGE, 250.0], deg).unwrap();
+        }
+        d.end_continuous();
+    }),
+    ("each on its own", false, |d, s| {
+        commands::translate_each(d, None, &[(s.clone(), 430.0, 0.0)]).unwrap();
+    }),
     ("a drag", false, |d, s| {
         for dx in [200.0, 230.0] {
             commands::drag_selection(d, s, dx, 0.0).unwrap();
@@ -239,6 +319,12 @@ const MOVES: &[(&str, bool, Move)] = &[
         d.end_continuous();
     }),
 ];
+
+fn cases() -> impl Iterator<Item = (Set, usize, f64)> {
+    let sizes = || (0..4).flat_map(|k| THICK.map(|t| (k, t)));
+    SETS.into_iter()
+        .flat_map(move |set| sizes().map(move |(k, t)| (set, k, t)))
+}
 
 #[test]
 fn a_set_that_a_step_moves_to_another_thickness_keeps_its_places() {
@@ -249,25 +335,42 @@ fn a_set_that_a_step_moves_to_another_thickness_keeps_its_places() {
                 continue;
             }
             for (k, t) in (0..4).flat_map(|k| THICK.map(|t| (k, t))) {
-                let what = format!("{set:?}, {name}, to {t} mm, {k}");
-                let start = held(set, k);
-                let sel = all(&start);
-                let (mut want, mut one) = (doc(start.clone()), doc(start));
-                f(&mut want, &sel);
-                assert_eq!(want.take_follow_note(), None, "{what}");
-                let said = thicker(&mut want, t);
-                thicker(&mut one, t);
-                let before = one.data().clone();
-                f(&mut one, &sel);
-                let (cuts, fitted, plates) = made_for(one.data());
-                assert_eq!([cuts, fitted, plates].concat(), [t], "{what}");
-                same(want.data(), one.data(), &what);
-                assert_eq!(one.take_follow_note(), said, "{what}");
-                one.undo(Scope::All).unwrap();
-                assert_eq!(one.data(), &before, "{what}");
+                brought(set, name, *f, k, t, false);
+                if set != Set::Fingers && !*short && *name != TYPED {
+                    brought(set, name, *f, k, t, true);
+                }
             }
         }
     }
+}
+
+fn brought(set: Set, name: &str, f: Move, k: usize, t: f64, grouped: bool) {
+    let what = format!("{set:?}, {name}, to {t} mm, {k}, in a group {grouped}");
+    let mut start = doc(held(set, k));
+    if grouped {
+        let sel = all(start.data());
+        groups::group(&mut start, &sel).unwrap();
+        // as it is seen from behind
+        let sel = all(start.data());
+        modify::mirror(&mut start, &sel, k.is_multiple_of(2)).unwrap();
+    }
+    let sel = all(start.data());
+    let of = || doc(start.data().clone());
+    let (mut want, mut one) = (of(), of());
+    f(&mut want, &sel);
+    assert_eq!(want.take_follow_note(), None, "{what}");
+    let said = thicker(&mut want, t);
+    thicker(&mut one, t);
+    let before = one.data().clone();
+    f(&mut one, &sel);
+    if !grouped {
+        assert_eq!(thicknesses(one.data()), [t], "{what}");
+    }
+    assert_ne!(one.data().parts == before.parts, grouped, "{what}");
+    same(want.data(), one.data(), &what);
+    assert_eq!(one.take_follow_note(), said, "{what}");
+    one.undo(Scope::All).unwrap();
+    assert_eq!(one.data(), &before, "{what}");
 }
 
 /// The copy is new in the step that makes it for the other thickness.
@@ -422,6 +525,26 @@ const TAKES: &[Take] = &[
         |d| {
             let sel = all(d.data());
             nested(d, &sel, true);
+        },
+    ),
+    (
+        "mirrored",
+        || divided([4.0, 12.0]),
+        |d| {
+            let sel = all(d.data());
+            mirrored(d, &sel, true);
+        },
+    ),
+    (
+        "turned by the handle",
+        || divided([4.0, 12.0]),
+        |d| {
+            let sel = all(d.data());
+            let from = modify::TurnStart::of(d.data(), &sel);
+            for deg in [70.0, 180.0] {
+                modify::rotate_drag(d, &sel, &from, [EDGE, 250.0], deg).unwrap();
+            }
+            d.end_continuous();
         },
     ),
     (
@@ -632,6 +755,78 @@ fn a_resize_on_another_sheet_keeps_the_places_as_on_the_first() {
         for (mut one, two) in resized(0.0).into_iter().zip(resized(EDGE)) {
             shapes::translate(&mut one.loops[0], EDGE, 0.0);
             same(&one, &two, &format!("{k}"));
+        }
+    }
+}
+
+/// The sheet that is left when the others go is the one that everything is cut from.
+#[test]
+fn a_set_that_comes_to_the_last_sheet_keeps_its_places() {
+    for (set, k, t) in cases() {
+        let what = format!("{set:?}, {k}, to {t} mm");
+        let mut start = doc(held(set, k));
+        let above = start.data().sheets[1].id;
+        cmd::remove(&mut start, above).unwrap();
+        let of = || doc(start.data().clone());
+        let (mut want, mut one) = (of(), of());
+        cmd::remove(&mut want, ObjectId::NONE).unwrap();
+        assert_eq!(want.take_follow_note(), None, "{what}");
+        let stock = want.data().stock.clone();
+        cmd::set_stock(&mut want, ObjectId::NONE, Stock { t, ..stock }).unwrap();
+        thicker(&mut one, t);
+        let before = one.data().clone();
+        cmd::remove(&mut one, ObjectId::NONE).unwrap();
+        assert_eq!(thicknesses(one.data()), [t], "{what}");
+        same(want.data(), one.data(), &what);
+        assert_eq!(one.take_follow_note(), want.take_follow_note(), "{what}");
+        one.undo(Scope::All).unwrap();
+        assert_eq!(one.data(), &before, "{what}");
+    }
+}
+
+/// In an opened group, which has a shape on the other sheet too, and when it is written back.
+#[test]
+fn a_set_that_is_mirrored_or_moved_in_an_opened_group_keeps_its_places() {
+    let moves: [Move; 3] = [
+        |d, s| mirrored(d, s, true),
+        |d, s| by(d, s, 430.0),
+        |d, s| {
+            modify::rotate(d, s, [EDGE, 250.0], 180.0).unwrap();
+        },
+    ];
+    for (set, k, t) in cases() {
+        for (m, f) in moves.iter().enumerate() {
+            let what = format!("{set:?}, {k}, to {t} mm, {m}");
+            let mut start = doc(held(set, k));
+            let sel = with_partner(start.data(), &all(start.data()), true);
+            groups::group(&mut start, &sel).unwrap();
+            let id = start.data().instances[0].id;
+            let run = |first: bool| {
+                let mut doc = doc(start.data().clone());
+                if first {
+                    thicker(&mut doc, t);
+                }
+                let before = doc.data().clone();
+                let mut session = doc.session(parts::edit_session(doc.data(), id).unwrap());
+                let sel = all(session.data());
+                f(&mut session, &sel);
+                let mut said = session.take_follow_note();
+                if !first {
+                    assert_eq!(said, None, "{what}");
+                    said = thicker(&mut session, t);
+                }
+                let sub = session.data().clone();
+                commands::parts::commit_session(&mut doc, id, "", &sub).unwrap();
+                let after = doc.data().clone();
+                doc.undo(Scope::All).unwrap();
+                assert_eq!(doc.data(), &before, "{what}");
+                (sub, after, said)
+            };
+            let (want, one) = (run(false), run(true));
+            assert_eq!(thicknesses(&one.0), [t], "{what}");
+            same(&want.0, &one.0, &what);
+            same(&want.1, &one.1, &what);
+            assert_eq!(one.2, want.2, "{what}");
         }
     }
 }

@@ -834,9 +834,7 @@ fn lost(
     if made.is_empty() {
         return;
     }
-    if gone.iter().any(|l| l.start.is_some()) && !made.values().any(|l| l.start.is_some()) {
-        told.start = Some(false);
-    }
+    start_gone(&gone, made.values().copied(), told);
     let point = |t: &TabPt| {
         let l = made.get(&t.s).copied();
         let l = l.or_else(|| d.loops.iter().find(|l| l.id == t.s))?;
@@ -855,6 +853,18 @@ fn lost(
             let now: Vec<[f64; 2]> = now.iter().filter_map(point).collect();
             count_lost(told, &away, &now, fewer);
         }
+    }
+}
+
+/// Says that a start is automatic again when one went with the shapes `gone`, and none of those that were `made` or changed in the same
+/// edit has one.
+fn start_gone<'a>(
+    gone: &[&LoopData],
+    mut made: impl Iterator<Item = &'a LoopData>,
+    told: &mut Told,
+) {
+    if gone.iter().any(|l| l.start.is_some()) && !made.any(|l| l.start.is_some()) {
+        told.start = Some(false);
     }
 }
 
@@ -915,14 +925,12 @@ fn lost_in_part(old: &PartDef, new: &PartDef, copied: &Copied, told: &mut Told) 
             _ => {}
         }
     }
-    let made = |l: &&LoopData| of(&old.loops, l.id).is_none();
-    let instead: Vec<&LoopData> = new.loops.iter().filter(made).collect();
-    if changed.is_empty() && (gone.is_empty() || instead.is_empty()) {
+    let made = |l: &&LoopData| of(&old.loops, l.id).is_none_or(|k| old.loops[k] != **l);
+    let made: Vec<&LoopData> = new.loops.iter().filter(made).collect();
+    if made.is_empty() {
         return;
     }
-    if gone.iter().any(|l| l.start.is_some()) && !instead.iter().any(|l| l.start.is_some()) {
-        told.start = Some(false);
-    }
+    start_gone(&gone, made.into_iter(), told);
     let points = |loops: &[LoopData], tabs: &mut dyn Iterator<Item = &PartTabPt>| {
         let at = |t: &PartTabPt| {
             let l = loops.iter().find(|l| l.id == t.s)?;

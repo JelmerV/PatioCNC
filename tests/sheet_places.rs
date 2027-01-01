@@ -15,6 +15,8 @@ use patiocnc_core::shapes::{self, places};
 use patiocnc_core::tools::nest::on_sheets;
 use patiocnc_core::tools::{align, boxes, fingers, fit_joints, nest};
 
+mod combined;
+
 type P = [f64; 2];
 
 /// Sheets of 6 mm, 700 mm wide, one beside the first and one above it.

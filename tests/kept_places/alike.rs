@@ -1,12 +1,12 @@
 //! Every edit once more, with boxes, finger joints and fitted sets that it can bring to a sheet of another thickness: there they are made
 //! again in the same step. The places are then where they are when the edit is made over sheets that are equally thick and the sheet gets
 //! its thickness after that, and the same is said.
-use super::drawing::{document, drawing_with, Rng};
+use super::drawing::{document, drawing_with, follow, Rng};
 use super::{boards, edits, from_env, Edit, Stage};
 use patiocnc_core::commands::{groups, sheets};
 use patiocnc_core::document::Document;
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::{LoopData, Place, ProjectData, Sheet, Stock};
+use patiocnc_core::model::{LoopData, Place, ProjectData, ShapeGroup, Sheet, Stock};
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::{self, places};
 use patiocnc_core::sheets::all;
@@ -72,6 +72,20 @@ fn said(s: &mut Stage) -> Vec<String> {
         .collect()
 }
 
+/// Puts linked outlines on some plates of the sets that lie loose. These hold no places: turned and made again in one step, an
+/// outline that is drawn from a plate can put its own elsewhere than two steps do (`KNOWN`).
+fn followed(s: &mut Stage) {
+    let d = s.doc.data();
+    let sets = boards::made_for(d);
+    let loose = d.loops.iter().map(|l| l.id);
+    let plates: Vec<ObjectId> = loose.filter(|id| sets.contains_key(id)).collect();
+    for kind in 0..3 {
+        if let Some(id) = s.r.of(&plates).filter(|_| !s.r.chance(3)) {
+            follow(&mut s.doc, &mut s.r, id, kind);
+        }
+    }
+}
+
 /// The sets of the drawing, loose or in a group, mostly with something beside them: what is mirrored alone stays where it is.
 fn taken(s: &mut Stage) -> Selection {
     let d = s.doc.data();
@@ -81,7 +95,18 @@ fn taken(s: &mut Stage) -> Selection {
         .collect();
     let mut sel = loose.clone();
     if !loose.is_empty() && s.r.chance(2) {
-        if let Ok(made) = groups::group(&mut s.doc, &loose) {
+        // with what is drawn from them
+        let of = |g: &&ShapeGroup| {
+            let linked = g.linked.as_ref();
+            linked.is_some_and(|f| f.sources().any(|id| loose.contains(&id)))
+        };
+        let drawn: Vec<i64> = d.groups.iter().filter(of).map(|g| g.id).collect();
+        let drawn = d
+            .loops
+            .iter()
+            .filter(|l| l.grp.is_some_and(|g| drawn.contains(&g)));
+        let all: Selection = loose.iter().copied().chain(drawn.map(|l| l.id)).collect();
+        if let Ok(made) = groups::group(&mut s.doc, &all) {
             sel = made.value.selection;
         }
     }
@@ -142,6 +167,7 @@ fn start(seed: u64) -> Option<Start> {
     let size = [r.of(&sizes)?, r.of(&sizes)?, r.of(&sizes)? - 30.0];
     let doc = over_three_sheets(&drawing_with(&mut r, 8 * seed + 4, size));
     let mut s = stage(doc.data(), r, None);
+    followed(&mut s);
     let sets = taken(&mut s);
     let t = s.r.of(&[3.0, 5.0, 9.0, 16.0, 20.0])?;
     let even = s.doc.data().clone();

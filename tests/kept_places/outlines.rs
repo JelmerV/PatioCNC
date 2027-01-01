@@ -332,7 +332,7 @@ pub fn fillet_points(s: &mut Stage) -> Option<Did> {
     let plan = t.plan(&ctx, &values(t, &set)).ok()?;
     s.said |= !plan.notes.is_empty();
     tools::commit_at(&mut s.doc, &plan, Some(at)).ok()?;
-    Some(Did::edit())
+    Some(Did::edit().recut())
 }
 
 pub fn offsets(s: &mut Stage) -> Option<Did> {

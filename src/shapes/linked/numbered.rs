@@ -2,11 +2,11 @@
 //! its sources, so here is worked out which of its points are the ones it had. Its tabs, its start and the corners picked on it then
 //! stay where they are.
 use super::Feature;
-use crate::curve::Numbers;
+use crate::curve::{Numbers, Seg};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
-use crate::shapes::{fillet::cut, to_i, CornerKind};
+use crate::shapes::{fillet::cut, to_i, twice_area, CornerKind};
 use std::collections::{BTreeSet, HashMap};
 
 /// A linked feature as the last edit found it.
@@ -117,6 +117,33 @@ fn shifted(a: &[[i64; 2]], b: &[[i64; 2]]) -> Option<usize> {
     firsts.next().filter(|_| firsts.next().is_none())
 }
 
+/// The one node of `b` that the first of `a` is, when both have straight and bowed sides in the same order, and whether `b` runs the
+/// other way: for a fillet that could not be made for a while and was stretched meanwhile. None when two would do.
+fn alike(a: &LoopData, b: &LoopData) -> Option<(usize, bool)> {
+    let bowed = |l: &LoopData| -> Option<Vec<bool>> {
+        let segs = &l.native()?.contour().segs;
+        Some(
+            segs.iter()
+                .map(|s| !matches!(s, Seg::Line { .. }))
+                .collect(),
+        )
+    };
+    let (x, y) = (bowed(a)?, bowed(b)?);
+    let n = x.len();
+    if n != y.len() || n == 0 {
+        return None;
+    }
+    let back = (twice_area(a) > 0.0) != (twice_area(b) > 0.0);
+    // the side that leaves a node arrives there when it runs back
+    let side = |shift: usize, i: usize| match back {
+        true => (shift + 2 * n - i - 1) % n,
+        false => (shift + i) % n,
+    };
+    let mut firsts = (0..n).filter(|&k| (0..n).all(|i| x[i] == y[side(k, i)]));
+    let first = firsts.next()?;
+    firsts.next().is_none().then_some((first, back))
+}
+
 /// Gives `now`, which is made in the place of the result `was`, the numbers of the points it still has. `before`: the
 /// feature as the edit found it; `after`: the source and settings a fillet is made from now.
 pub(super) fn again(
@@ -180,7 +207,8 @@ pub(super) fn again(
     let numbers = (listing(&a, &b).map(all))
         .or_else(as_it_was)
         .or_else(by_name)
-        .or_else(|| shifted(&a, &b).map(|k| all((k, false))));
+        .or_else(|| shifted(&a, &b).map(|k| all((k, false))))
+        .or_else(|| alike(was, now).map(all));
     match numbers {
         Some(numbers) => now.renumber(numbers),
         None => now.number_as(was),

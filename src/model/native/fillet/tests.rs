@@ -121,7 +121,8 @@ fn a_record_that_does_not_make_its_outline_is_refused() {
 #[test]
 fn a_fillet_goes_along_with_every_move() {
     let was = rounded();
-    let moves: [(&str, fn(&mut LoopData), f64); 5] = [
+    type Move = (&'static str, fn(&mut LoopData), f64);
+    let moves: [Move; 5] = [
         ("moved", |l| shapes::translate(l, 1234.567, -89.01), 3.0),
         ("turned", |l| shapes::rotate_about(l, 7.0, 3.0, 33.3), 3.0),
         ("mirrored", |l| shapes::mirror_x(l, 11.0), 3.0),

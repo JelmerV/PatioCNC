@@ -486,7 +486,7 @@ fn fillet_rounds_the_corner_picked_on_a_drawn_rectangle() {
         assert!(p.contains(&corner), "{corner:?} stays");
     }
     // its radius can still be changed, and its nodes and segments are those of a curve
-    assert_eq!(shapes::fillet_radius(&r.one()), Some(8.0));
+    assert_eq!(shapes::fillet_radius(r.one()), Some(8.0));
     let (_, c) = r.app.edited_curve().expect("a curve");
     assert_eq!(c.node_count(), 5);
     r.drag_with(at(20.0, 30.0), at(10.0, 20.0), NONE);
@@ -495,7 +495,7 @@ fn fillet_rounds_the_corner_picked_on_a_drawn_rectangle() {
     assert!(first
         .into_iter()
         .any(|p| (p[0] - 10.0).hypot(p[1] - 20.0) < 0.01));
-    assert_eq!(shapes::fillet_radius(&r.one()), None, "another outline");
+    assert_eq!(shapes::fillet_radius(r.one()), None, "another outline");
 }
 
 /// A typed length far out of range adds nothing and says which one it is and what is allowed.

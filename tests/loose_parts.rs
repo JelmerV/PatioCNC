@@ -381,3 +381,83 @@ fn a_grid_of_lines_frees_the_pieces_in_the_middle() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got[0].1, 2);
 }
+
+/// Two operations: the closed outlines, with tabs by hand, and the open lines in the one that `of_lines` names (from 1).
+fn beside(
+    kind: OpKind,
+    outlines: &[Rect],
+    at: &[(usize, [f64; 2])],
+    lines: &[Line],
+    of_lines: i64,
+) -> ProjectData {
+    let mut d = board(&[(kind, outlines), (OpKind::Online, &[])]);
+    for line in lines {
+        (d.loops).push(shapes::new_poly(line, false, OperationId::from_wire(of_lines)).unwrap());
+    }
+    normalize(&mut d);
+    tabs(&mut d, 0, at);
+    d
+}
+
+/// A line that cuts the only tab of a part away is told as that, once.
+#[test]
+fn a_tab_that_a_line_cuts_away_is_told_once() {
+    let part = [[20.0, 20.0, 55.0, 90.0]];
+    for (kind, x) in [(OpKind::Outside, 17.0), (OpKind::Online, 20.0)] {
+        let line = [[[x, 40.0], [x, 70.0]]];
+        let d = beside(kind, &part, &[(0, [20.0, 55.0])], &line, 2);
+        let got = told(&d);
+        assert_eq!(got.len(), 1, "{kind:?}: {got:?}");
+        assert_eq!(got[0].0, Some(0));
+        assert!(
+            got[0].2.contains("is cut through by Operation 2"),
+            "{got:?}"
+        );
+    }
+}
+
+/// An operation with open lines only is never told to move its tabs, whatever tabs stand beside the piece; an outline cut in two is, as
+/// a tab on the other half holds that.
+#[test]
+fn the_advice_fits_what_is_cut() {
+    let outline = [[20.0, 20.0, 55.0, 90.0]];
+    let four = [
+        [[58.0, 30.0], [100.0, 30.0]],
+        [[100.0, 30.0], [100.0, 80.0]],
+        [[100.0, 80.0], [58.0, 80.0]],
+        [[55.0, 30.0], [55.0, 80.0]],
+    ];
+    let at = [(0, [55.0, 55.0]), (0, [20.0, 55.0])];
+    let got = told(&beside(OpKind::Online, &outline, &at, &four, 2));
+    let of_lines: Vec<_> = got.iter().filter(|f| f.0 == Some(1)).collect();
+    assert_eq!(of_lines.len(), 1, "{got:?}");
+    assert!(of_lines[0].2.contains("Open lines get no holding tabs"));
+
+    let across = [[[14.0, 55.0], [61.0, 55.0]]];
+    let got = told(&beside(
+        OpKind::Outside,
+        &outline,
+        &[(0, [37.0, 20.0])],
+        &across,
+        2,
+    ));
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].0, Some(0), "{got:?}");
+    assert!(got[0].2.contains("Its holding tabs are missing"), "{got:?}");
+}
+
+/// Long lines along the edges of a row of panels free what stands between them, however the lines are drawn and in which operation.
+#[test]
+fn lines_along_the_edges_of_outlines_free_what_is_between() {
+    let panels = [[20.0, 30.0, 60.0, 80.0], [80.0, 30.0, 140.0, 80.0]];
+    let at = [(0, [20.0, 55.0]), (1, [140.0, 55.0])];
+    for (from, to) in [(20.0, 140.0), (60.0, 80.0), (30.0, 130.0), (-5.0, 155.0)] {
+        for of_lines in [1, 2] {
+            let lines = [30.0, 80.0].map(|y| [[from, y], [to, y]]);
+            let got = told(&beside(OpKind::Online, &panels, &at, &lines, of_lines));
+            assert_eq!(got.len(), 1, "{from} to {to}, {of_lines}: {got:?}");
+            assert_eq!((got[0].0, got[0].1), (Some(of_lines as usize - 1), 1));
+            assert!(got[0].2.contains("Open lines get no holding tabs"));
+        }
+    }
+}

@@ -80,11 +80,12 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     }
     // the pieces that open lines free: without the cuts along those they hold on to the edge. No outline says what such a piece is, and
     // the other checks do not look at open lines
-    let along: Vec<bool> = along_lines(d, &cuts);
+    let along: Vec<bool> = along_lines(d, sim, &cuts);
     let mut by_lines = vec![false; pieces.len()];
     if along.contains(&true) {
         let others: Vec<_> = (cuts.iter().zip(&along))
-            .filter_map(|(m, line)| (!line).then(|| m.clone()))
+            .filter(|(_, line)| !**line)
+            .map(|(m, _)| m.clone())
             .collect();
         let mut without = sim.uncut();
         without.skip = vec![false; n_ops];
@@ -123,7 +124,9 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         }
     }
     let half = ((CHIP / sim.cell / 2.0).ceil() as usize).max(1);
+    // the pieces that are parts, with a place in each, and which of them no outline draws: only the open lines that free them do
     let mut parts: Vec<(u32, [f64; 2])> = Vec::new();
+    let mut undrawn: Vec<bool> = Vec::new();
     for (k, piece) in pieces.iter().enumerate() {
         let id = k as u32 + 2;
         // a point of a part with wood all round it, in a grid of its own: the piece can have scrap round the part
@@ -145,11 +148,15 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
                 sim.oy + (i / nx) as f64 * sim.cell,
             ]
         };
-        let at = (piece.iter().map(|i| *i as usize))
-            .filter(|i| (i % nx).is_multiple_of(half) && (i / nx).is_multiple_of(half) && thick(*i))
-            .find(|i| by_lines[k] || wanted[*i])
-            .map(place);
-        parts.extend(at.map(|at| (id, at)));
+        let mut inner = (piece.iter().map(|i| *i as usize)).filter(|i| {
+            (i % nx).is_multiple_of(half) && (i / nx).is_multiple_of(half) && thick(*i)
+        });
+        let Some(first) = inner.next() else { continue };
+        let drawn = std::iter::once(first).chain(inner).find(|i| wanted[*i]);
+        if drawn.is_some() || by_lines[k] {
+            parts.push((id, place(drawn.unwrap_or(first))));
+            undrawn.push(drawn.is_none());
+        }
     }
     if parts.is_empty() {
         return vec![];
@@ -232,12 +239,20 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
             ops.retain(|op| frees.contains(op));
         }
     }
-    // what open lines free is up to the operations that cut those, not to an outline it also touches
-    let cuts_lines = |op: usize| cuts.iter().zip(&along).any(|(m, line)| *line && m.op == op);
-    for (ops, (id, _)) in by.iter_mut().zip(&parts) {
-        if by_lines[*id as usize - 2] && ops.iter().any(|op| cuts_lines(*op)) {
-            ops.retain(|op| cuts_lines(*op));
+    // what only lines draw is up to the operations that cut those, not to an outline it also touches. Of a part that an outline draws
+    // the operation that can give it a tab comes first
+    let mut cuts_lines = vec![false; n_ops];
+    for (m, _) in cuts.iter().zip(&along).filter(|(_, line)| **line) {
+        cuts_lines[m.op] = true;
+    }
+    let only_lines: Vec<bool> = (0..n_ops)
+        .map(|j| cuts_lines[j] && !d.loops.iter().any(|l| own(d, j, l) && l.closed()))
+        .collect();
+    for (ops, undrawn) in by.iter_mut().zip(&undrawn) {
+        if *undrawn && ops.iter().any(|op| cuts_lines[*op]) {
+            ops.retain(|op| cuts_lines[*op]);
         }
+        ops.sort_by_key(|op| only_lines[*op]);
     }
     // what the other checks have said already: of the parts with no tab at all, and of the tabs that are cut away
     let mut said = sequence::sequence(d, out);
@@ -253,13 +268,9 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         on.dedup();
         on.iter().for_each(|k| tabs[*k].push((op, cut)));
     }
-    // whether part `k`, that operation `op` frees, has no tabs because open lines get none
-    let bare = |k: usize, op: usize| {
-        let only = || !d.loops.iter().any(|l| own(d, op, l) && l.closed());
-        tabs[k].is_empty() && (by_lines[parts[k].0 as usize - 2] || (is_line(d, op) && only()))
-    };
     let told = |k: usize, op: usize| {
-        if bare(k, op) {
+        // nobody else looks at what only open lines draw
+        if undrawn[k] {
             return false;
         }
         let mut own = tabs[k].iter().filter(|t| t.0 == op).peekable();
@@ -268,19 +279,21 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
             Some(_) => own.all(|t| t.1) && says(Kind::TabCut, op),
         }
     };
-    let mut loose: Vec<((usize, bool), Vec<[f64; 2]>)> = Vec::new();
+    // (the operation, and whether its open lines are why there are no tabs)
+    type Loose = ((usize, bool), Vec<[f64; 2]>);
+    let mut loose: Vec<Loose> = Vec::new();
     for (k, ((_, at), ops)) in parts.iter().zip(&by).enumerate() {
         let Some(&op) = ops.first() else { continue };
         if ops.iter().any(|o| told(k, *o)) {
             continue;
         }
-        let why = (op, bare(k, op));
+        let why = (op, undrawn[k] || only_lines[op]);
         match loose.iter_mut().find(|l| l.0 == why) {
             Some(l) => l.1.push(*at),
             None => loose.push((why, vec![*at])),
         }
     }
-    let say = |((op, bare), at): ((usize, bool), Vec<[f64; 2]>)| {
+    let say = |((op, bare), at): Loose| {
         let args: [(&str, &dyn std::fmt::Display); 3] = [
             ("op", &op_name(d, op)),
             ("x", &format!("{:.1}", at[0][0])),
@@ -328,61 +341,59 @@ fn own(d: &ProjectData, j: usize, l: &LoopData) -> bool {
     l.uses_operation(d.ops[j].id) && !crate::shapes::is_point(l)
 }
 
-/// Which of the cuts run along an open line: those of a profile on the line whose middle is nearer to one than to any closed outline of
-/// that operation.
-fn along_lines(d: &ProjectData, cuts: &[crate::moves::Move]) -> Vec<bool> {
-    struct Line {
-        pts: Vec<[f64; 2]>,
-        bounds: [[f64; 2]; 2],
-        open: bool,
-    }
-    let line = |l: &LoopData| {
-        let mm = |p: &crate::clip::Pt| p.map(|v| v as f64 / S);
-        let mut pts: Vec<[f64; 2]> = l.path().iter().map(mm).collect();
-        pts.extend(l.closed().then(|| pts.first().copied()).flatten());
-        let mut bounds = [[f64::MAX; 2], [f64::MIN; 2]];
-        for p in &pts {
-            for a in 0..2 {
-                bounds[0][a] = bounds[0][a].min(p[a]);
-                bounds[1][a] = bounds[1][a].max(p[a]);
-            }
-        }
-        let open = !l.closed();
-        Line { pts, bounds, open }
-    };
-    let of: Vec<Vec<Line>> = (0..d.ops.len())
-        .map(|j| match is_line(d, j) {
-            true => (d.loops.iter().filter(|l| own(d, j, l)).map(line)).collect(),
-            false => vec![],
+/// Which of the cuts run along an open line: those of a profile on the line that lie on one, and not all along on a closed outline of that
+/// operation. An outline is cut by its own moves, so a line that goes on past the edge of one counts as a line. To within a grid point
+/// or so, which is little beside the cutter.
+fn along_lines(d: &ProjectData, sim: &Sim, cuts: &[crate::moves::Move]) -> Vec<bool> {
+    const CLOSED: u8 = 1;
+    const OPEN: u8 = 2;
+    // the grid points along a line, no step longer than half a cell; `None` beside the grid
+    let along = |a: [f64; 2], b: [f64; 2]| {
+        let n = ((b[0] - a[0]).hypot(b[1] - a[1]) / sim.cell * 2.0).ceil();
+        let n = n.clamp(1.0, 1e6) as usize;
+        (0..=n).map(move |k| {
+            let t = k as f64 / n as f64;
+            let x = ((a[0] + (b[0] - a[0]) * t - sim.ox) / sim.cell).round();
+            let y = ((a[1] + (b[1] - a[1]) * t - sim.oy) / sim.cell).round();
+            let on = x >= 0.0 && y >= 0.0 && x < sim.nx as f64 && y < sim.ny as f64;
+            on.then_some((x as usize, y as usize))
         })
-        .collect();
-    let away = |p: [f64; 2], l: &Line| {
-        let out = [0, 1].map(|a| (l.bounds[0][a] - p[a]).max(p[a] - l.bounds[1][a]).max(0.0));
-        out[0].hypot(out[1])
     };
-    cuts.iter()
-        .map(|m| {
-            let lines = of.get(m.op).map_or(&[][..], |l| l);
-            if lines.iter().all(|l| l.open) {
-                return !lines.is_empty();
-            }
-            let p = [0, 1].map(|a| (m.from[a] + m.to[a]) / 2.0);
-            // the closed outlines first: a line on the edge of one adds nothing to it
-            let mut near = (f64::MAX, false);
-            for open in [false, true] {
-                for l in lines.iter().filter(|l| l.open == open) {
-                    if away(p, l) + 1e-3 < near.0 {
-                        let to = |s: &[[f64; 2]]| crate::shapes::seg_dist(p, s[0], s[1]);
-                        let dist = l.pts.windows(2).map(to).fold(f64::MAX, f64::min);
-                        if dist + 1e-3 < near.0 {
-                            near = (dist, open);
+    let mut line = vec![false; cuts.len()];
+    for j in (0..d.ops.len()).filter(|j| is_line(d, *j)) {
+        let its: Vec<&LoopData> = d.loops.iter().filter(|l| own(d, j, l)).collect();
+        if its.iter().all(|l| l.closed()) {
+            continue;
+        }
+        let of_it = || (0..cuts.len()).filter(|i| cuts[*i].op == j);
+        if !its.iter().any(|l| l.closed()) {
+            of_it().for_each(|i| line[i] = true);
+            continue;
+        }
+        let mut lies = vec![0u8; sim.nx * sim.ny];
+        for l in its {
+            let (pts, closed) = (l.path(), l.closed());
+            let kind = if closed { CLOSED } else { OPEN };
+            let mm = |p: &crate::clip::Pt| p.map(|v| v as f64 / S);
+            let ends = pts.iter().zip(pts.iter().cycle().skip(1));
+            for (a, b) in ends.take(pts.len().saturating_sub(usize::from(!closed))) {
+                for (x, y) in along(mm(a), mm(b)).flatten() {
+                    for v in y.saturating_sub(1)..=(y + 1).min(sim.ny - 1) {
+                        for u in x.saturating_sub(1)..=(x + 1).min(sim.nx - 1) {
+                            lies[v * sim.nx + u] |= kind;
                         }
                     }
                 }
             }
-            near.1
-        })
-        .collect()
+        }
+        for i in of_it() {
+            let m = &cuts[i];
+            let on = along([m.from[0], m.from[1]], [m.to[0], m.to[1]]).flatten();
+            let on = on.fold(CLOSED | OPEN, |on, (x, y)| on & lies[y * sim.nx + x]);
+            line[i] = on == OPEN;
+        }
+    }
+    line
 }
 
 /// Numbers `id` the points of `of` (rows of `nx`) that are `was` and joined to those of `from`, and gives them. The wood joins across

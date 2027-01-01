@@ -80,9 +80,17 @@ impl App {
     pub fn add_linked_inlay(&mut self) {
         let selection = self.doc.selection().clone();
         let layer = self.new_shape_layer();
+        let (before, in_group) = (self.project_beside().clone(), self.part_editing());
         let r = patiocnc_core::commands::linked::add_inlay(&mut self.doc, &selection, layer);
         match self.command(r) {
-            Some(Ok(_)) => self.ui.show_operations(),
+            Some(Ok(_)) => {
+                self.ui.show_operations();
+                // the operations need the whole project, and so does what lies beside the sheets; one undo takes back all that was
+                // done in the group
+                if self.close_part_editor() {
+                    self.show_plug_sheet(&before, !in_group);
+                }
+            }
             Some(Err(error)) => self.say(super::Level::Warning, error.to_owned()),
             // the core refused the batch: `App::report_refusal` says so
             None => {}

@@ -405,6 +405,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         );
     }
     if let Some((pocket, plug, to)) = plug_act {
+        let before = app.doc.data().clone();
         let r =
             patiocnc_core::commands::project::put_plug_on_sheet(&mut app.doc, pocket, plug, &to);
         if let Err(e @ patiocnc_core::document::edit::EditError::Sheets(_)) = &r {
@@ -412,6 +413,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         }
         app.command(r);
         app.doc.sel_mut().clear();
+        app.show_plug_sheet(&before, true);
     }
     if let Some(act) = obj_action {
         match act {

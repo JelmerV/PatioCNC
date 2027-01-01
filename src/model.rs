@@ -143,6 +143,21 @@ pub struct Around {
     pub drawn: Vec<[f64; 4]>,
     /// The boxes of the shapes that are cut, each with its operations.
     pub cut: Vec<(Vec<OperationId>, [f64; 4])>,
+    /// What changes along with the opened group.
+    pub linked: Linked,
+}
+
+/// What a project places outside an opened group of the definitions that are in that group too.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Linked {
+    /// The copies, and the groups among the originals of `arrays`.
+    pub instances: Vec<PartInstance>,
+    /// The live arrays with such a copy among their originals: the cells move as the originals grow.
+    pub arrays: Vec<GridArray>,
+    /// The shapes among those originals.
+    pub loops: Vec<LoopData>,
+    /// The definitions in those originals, as they were.
+    pub parts: Vec<PartDef>,
 }
 
 /// How a grid of copies is laid out (Array and copy → Grid, like LightBurn's Grid Array). Kept in the project as a live array

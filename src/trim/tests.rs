@@ -308,3 +308,55 @@ fn an_older_shape_becomes_a_curve() {
     let p = plan(&[l, wall], 0, [0.0, 25.0]).unwrap();
     assert!(p.pieces[0].is_native() && p.pieces[0].fillet.is_none());
 }
+
+/// The last or the first stretch of an open shape can be too short to click on: the one beside it goes, never the one at the other end.
+#[test]
+fn a_click_near_a_crumb_at_an_end_takes_the_stretch_beside_it() {
+    for crumb in [0.0, 0.003, 0.0099, 0.02] {
+        for turned in [false, true] {
+            let x = |v: f64| if turned { 100.0 - v } else { v };
+            let mut loops = vec![line([x(0.0), 0.0], [x(100.0 + crumb), 0.0])];
+            loops[0] = curve(Contour::new([x(0.0), 0.0]).line([x(100.0 + crumb), 0.0]));
+            let across = |v: f64| line([x(v), -10.0], [x(v), 10.0]);
+            loops.extend([30.0, 60.0, 100.0].map(across));
+            for back in [false, true] {
+                if back {
+                    let c = loops[0].native().unwrap().contour().reversed().0;
+                    loops[0] = curve(c);
+                }
+                let p = plan(&loops, 0, [x(100.0 + crumb + 0.5), 0.0]).unwrap();
+                let gone: f64 = p.remove.windows(2).map(|w| dist(w[0], w[1])).sum();
+                let want = if crumb > MEET_MM { crumb } else { 40.0 + crumb };
+                assert!(
+                    (gone - want).abs() < 0.002,
+                    "{crumb} {turned} {back}: {gone}"
+                );
+                assert!(p.remove.iter().all(|q| (q[0] - x(100.0)).abs() < 40.1));
+            }
+        }
+    }
+}
+
+/// Two lines that were joined with a gap too small to see: the bridge crosses the path, and that is no place to cut it at.
+#[test]
+fn a_joint_with_a_gap_in_it_is_no_cut() {
+    for gap in [1e-4, 0.002, 0.007] {
+        let c = Contour::new([0.0, 0.0])
+            .line([50.0, 0.0])
+            .line([50.0 - gap, -gap])
+            .line([50.0 - gap, 40.0]);
+        for c in [c.reversed().0, c] {
+            let loops = [
+                curve(c),
+                line([20.0, -10.0], [20.0, 10.0]),
+                line([40.0, 30.0], [60.0, 30.0]),
+            ];
+            let p = plan(&loops, 0, [45.0, 0.0]).unwrap();
+            let gone: f64 = p.remove.windows(2).map(|w| dist(w[0], w[1])).sum();
+            assert!(
+                (gone - 60.0).abs() < 0.03 && p.pieces.len() == 2,
+                "{gap}: {gone}"
+            );
+        }
+    }
+}

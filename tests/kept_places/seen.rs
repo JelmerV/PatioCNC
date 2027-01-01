@@ -1,6 +1,6 @@
 //! Every tab, chosen start and rounded corner of a project in space, on the outline that has it. This file alone knows how a project
 //! stores them.
-use patiocnc_core::ids::{ObjectId, OperationId};
+use patiocnc_core::ids::{LayerId, ObjectId, OperationId};
 use patiocnc_core::model::*;
 use patiocnc_core::nesting::Defs;
 use patiocnc_core::shapes;
@@ -216,6 +216,8 @@ pub struct Seen {
     pub waiting: Vec<(OperationId, P)>,
     /// What cuts it.
     pub ops: Vec<OperationId>,
+    /// Its name and layer.
+    pub label: (String, Option<LayerId>),
     pub start: Option<P>,
     /// The corners linked fillets round.
     pub corners: Vec<P>,
@@ -356,6 +358,7 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
             tabs,
             waiting,
             ops: all.cut_by(own),
+            label: (own.name.clone(), own.lay),
             start: shapes::places::start_point(l),
             // (not on the copies of an array)
             corners: if nth == 0 { placed } else { vec![] },

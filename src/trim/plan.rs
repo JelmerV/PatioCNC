@@ -17,6 +17,7 @@ use std::cmp::Ordering;
 /// they meet within the same distance.
 pub(crate) const MEET_MM: f64 = 0.01;
 /// How far (mm) from the crossing an end can be that runs just past it, at the smallest angle that counts as crossing there (6 degrees).
+/// So large is the loop a joint with a gap of [`MEET_MM`] can make, too.
 const PAST_MM: f64 = 10.0 * MEET_MM;
 /// How far (mm) the box of a shape's points may be from its curve: what its points are derived within, and their rounding.
 const BOX_MM: f64 = DERIVE_TOL_MM + 0.001;
@@ -44,6 +45,8 @@ pub struct TrimPlan {
     pub(crate) whole: LoopData,
     /// The open curves that stay, with everything else the shape has. None: all of it goes.
     pub pieces: Vec<LoopData>,
+    /// Which ends of each piece are at a cut: its start, its end. The others were ends before.
+    pub(crate) cut: Vec<[bool; 2]>,
     /// Which segments of `whole` are in which piece.
     pub(crate) moves: Moves,
 }
@@ -121,15 +124,45 @@ fn ends(c: &Contour) -> Vec<(Pt, Along)> {
     }
 }
 
+/// Whether `c` goes no farther than [`PAST_MM`] from the place `a` to the later place `b`, or round from `b` to `a`.
+fn at_once(c: &Contour, a: Along, b: Along) -> bool {
+    let n = c.segs.len();
+    let run = |a: Along, b: Along, count: usize| {
+        let mut left = PAST_MM;
+        (0..=count).all(|k| {
+            let i = (a.seg + k) % n;
+            let (from, to) = (
+                if k == 0 { a.t } else { 0.0 },
+                if k == count { b.t } else { 1.0 },
+            );
+            let at = |j: u8| {
+                seg_eval(
+                    c.seg_from(i),
+                    &c.segs[i],
+                    from + (to - from) * f64::from(j) / 4.0,
+                )
+            };
+            left -= (0..4).map(|j| dist(at(j), at(j + 1))).sum::<f64>();
+            left >= 0.0
+        })
+    };
+    run(a, b, b.seg - a.seg) || c.closed && run(b, a, a.seg + n - b.seg)
+}
+
 /// Where `c` can be cut by what is drawn of `others` and by itself, in order, each place once.
 fn cuts<'a>(c: &Contour, others: impl Iterator<Item = &'a LoopData>) -> Result<Vec<Along>, NoTrim> {
     let limits = CrossLimits::default();
     let refused = |_| NoTrim::Refused(TOO_MUCH);
     let own = c.self_crossings(limits, &|| false).map_err(refused)?;
-    // (the tip of a stretch that runs back over itself is one place, at which nothing else is met)
+    // (the tip of a stretch that runs back over itself is one place, at which nothing else is met; and so is a joint with a gap in it,
+    // where the path can cross itself on the way over)
+    let one_place = |a: Along, b: Along| match order(&a, &b) {
+        Ordering::Greater => at_once(c, b, a),
+        _ => at_once(c, a, b),
+    };
     let own = places(c, c, &own)
         .into_iter()
-        .filter(|(a, b)| !same(c, *a, *b));
+        .filter(|(a, b)| !same(c, *a, *b) && !one_place(*a, *b));
     let both = own.flat_map(|(a, b)| [a, b]);
     let mut cuts: Vec<Along> = both.collect();
     let b = c.bounds();
@@ -238,9 +271,12 @@ pub fn plan_trim(
         // (a click on the last end is on the last stretch)
         false => after.saturating_sub(1).min(count - 1),
     };
-    for k in 0..count {
-        // one too short to click on lies at the click: the next one is meant
-        let k = (here + k) % count;
+    // one too short to click on lies at the click: the next one is meant, and at the far end of an open shape the one before
+    let order: Vec<usize> = match c.closed {
+        true => (here..count).chain(0..here).collect(),
+        false => (here..count).chain((0..here).rev()).collect(),
+    };
+    for k in order {
         let (a, b) = (cuts[k], cuts[(k + 1) % cuts.len()]);
         let (whole, [from, to]) = with_nodes(c, a, b).ok_or(refused)?;
         let gone = run(&whole, from, to);
@@ -286,6 +322,14 @@ fn take(
     let low = stretch.lower(DERIVE_TOL_MM, limits, &|| false);
     let remove = low.map_err(|_| NoTrim::Refused(NOT_MADE))?.pts;
     let edited = whole.without_segs(from, n).map_err(refused)?;
+    let cut = match whole.closed {
+        true => vec![[true, true]],
+        // the part before it and the part after it, when there is one
+        false => [(from > 0, [false, true]), (from + n < count, [true, false])]
+            .into_iter()
+            .filter_map(|(there, cut)| there.then_some(cut))
+            .collect(),
+    };
     let shape = |c: Contour| {
         let mut l = old.clone();
         l.set_native(c, ce).map(|()| l)
@@ -294,6 +338,7 @@ fn take(
     Ok(TrimPlan {
         remove,
         pieces: pieces.map_err(|_| NoTrim::Refused(NOT_MADE))?,
+        cut,
         moves: edited.moves,
         whole: shape(whole).map_err(|_| NoTrim::Refused(NOT_MADE))?,
     })

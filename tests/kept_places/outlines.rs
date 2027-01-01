@@ -448,12 +448,40 @@ pub fn trimmed(s: &mut Stage) -> Option<Did> {
     }
     // (cut alike, the two can become one)
     new.ops = if s.r.chance(3) { vec![] } else { l.ops.clone() };
-    let mut id = l.id;
+    // (where the wall meets it, and the ends of an open one)
+    let mut l_ends = vec![a, b];
+    if !l.closed() {
+        l_ends.extend([line.at(0.0), line.at(0.0), line.at(line.len())]);
+    }
+    let (mut id, l_ops) = (l.id, l.ops.clone());
     let wall = commands::add_shapes(&mut s.doc, None, vec![new])
         .ok()?
         .value;
     let wall = *wall.first()?;
     drawing::mark(&mut s.doc, &mut s.r, wall);
+    // others that end where it ends, which is no cut, or at a place where it may be cut
+    let (own, mut beside) = (l_ends, vec![]);
+    for _ in 0..s.r.below(4) {
+        let p = s.r.of(&own)?;
+        let to = [0, 1].map(|i| p[i] + s.r.from(-40.0, 40.0));
+        let c = match s.r.chance(2) {
+            true => Contour::new(p).arc(to, s.r.from(-1.5, 1.5)),
+            false => Contour::new(to).line(p),
+        };
+        let mut new = LoopData::default();
+        if new.set_native(c, None).is_err() {
+            continue;
+        }
+        if s.r.chance(3) {
+            new.drop_native();
+        }
+        new.ops = l_ops.clone();
+        new.name = format!("beside {}", beside.len());
+        beside.push(new);
+    }
+    if !beside.is_empty() {
+        commands::add_shapes(&mut s.doc, None, beside).ok()?;
+    }
     for _ in 0..1 + s.r.below(3) {
         // with something on both, also while a path is open
         for id in [id, wall] {

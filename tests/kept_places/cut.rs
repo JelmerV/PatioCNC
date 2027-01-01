@@ -13,8 +13,11 @@ pub struct Cut {
 
 /// This near (mm) a node or the other outline it is not for sure that they cross.
 const NEAR: f64 = 0.02;
-/// How far (mm) the short pieces of a large curve can be from it, and so from those of the same curve cut elsewhere.
-const FLAT: f64 = 0.2;
+/// How far (mm) the short pieces of the curve `line` can be from it, and so from those of the same curve cut elsewhere: those of a large
+/// one are longer.
+fn flat(line: &Line) -> f64 {
+    (line.len() / 20_000.0).max(0.2)
+}
 /// An open end this near another outline is on it for sure.
 const ON: f64 = 0.005;
 /// What is left over beside a cut and no longer than this goes along.
@@ -36,6 +39,7 @@ struct Cuts {
 impl Cuts {
     /// Those of `a` and `b`. `own`: they are one outline.
     fn add(&mut self, a: &Line, b: &Line, own: bool) {
+        let flat = flat(a).max(flat(b));
         let pieces = |l: &Line| {
             let n = l.pts.len();
             let last = if l.closed { n } else { n - 1 };
@@ -76,16 +80,16 @@ impl Cuts {
                 .take_while(|s| *s < a.len());
             let nodes = (0..a.nodes.len()).map(|k| a.node(k).1);
             for s in along.chain(nodes).chain([a.len()]) {
-                let on = a.beside(a.at(s), FLAT);
+                let on = a.beside(a.at(s), flat);
                 self.maybe
-                    .extend(on.iter().filter(|t| (*t - s).abs() > 4.0 * FLAT));
+                    .extend(on.iter().filter(|t| (*t - s).abs() > 4.0 * flat));
             }
         } else {
             self.maybe
-                .extend(b.pts.iter().flat_map(|p| a.beside(*p, FLAT)));
+                .extend(b.pts.iter().flat_map(|p| a.beside(*p, flat)));
             let ours = a.pts.iter().zip(&a.along);
             self.maybe
-                .extend(ours.filter(|x| b.on(*x.0).1 <= FLAT).map(|x| *x.1));
+                .extend(ours.filter(|x| b.on(*x.0).1 <= flat).map(|x| *x.1));
         }
         if !own {
             // an open end that is on the other is a cut of it
@@ -107,7 +111,7 @@ enum Part {
 /// Which part of `line` is cut away by a click at `at`: from how far along to how far. `red` is that part as the program shows it, and
 /// says which of the places that may be a cut is one. An error is why it cannot be that part.
 fn gone(line: &Line, others: &[&Line], at: P, red: &Line) -> Result<(f64, f64), String> {
-    let near = edge(line);
+    let (near, flat) = (edge(line), flat(line));
     let mut cuts = Cuts::default();
     others.iter().for_each(|o| cuts.add(line, o, false));
     cuts.add(line, line, true);
@@ -127,8 +131,10 @@ fn gone(line: &Line, others: &[&Line], at: P, red: &Line) -> Result<(f64, f64), 
         }
     };
     let mut wrong = String::from("its ends are on no cut");
-    for from in line.beside(red.at(0.0), FLAT) {
-        for to in line.beside(red.at(red.len()), FLAT) {
+    // (beside a narrow tip an end can be on either side: the one that fits best)
+    let mut best: Option<(f64, (f64, f64))> = None;
+    for from in line.beside(red.at(0.0), flat) {
+        for to in line.beside(red.at(red.len()), flat) {
             for (a, b) in [(from, to), (to, from)] {
                 let on = |c: f64| all.iter().any(|x| apart(*x, c) < near);
                 if !on(a) || !on(b) {
@@ -141,21 +147,24 @@ fn gone(line: &Line, others: &[&Line], at: P, red: &Line) -> Result<(f64, f64), 
                 }
                 let inside = |s: f64| round(s - a) > near && round(s - a) < long - near;
                 let over = |s: f64| round(s - a + near) <= long + 2.0 * near;
-                if !line.beside(at, FLAT).into_iter().any(over) {
+                if !line.beside(at, flat).into_iter().any(over) {
                     wrong = "the click is not on it".into();
                 } else if let Some(s) = cuts.sure.iter().find(|s| inside(**s)) {
                     wrong = format!("it goes past a cut, {s:.3} of {a:.3} to {b:.3}");
                 } else {
-                    return Ok((a, a + long));
+                    let off = (long - red.len()).abs();
+                    if best.is_none_or(|b| off < b.0) {
+                        best = Some((off, (a, a + long)));
+                    }
                 }
             }
         }
     }
-    Err(wrong)
+    best.map(|b| b.1).ok_or(wrong)
 }
 
 fn part(line: &Line, (from, to): (f64, f64), p: P) -> Part {
-    let (len, near) = (line.len(), edge(line));
+    let (len, near, flat) = (line.len(), edge(line), flat(line));
     // (an outline can pass a place twice: then it is there as long as one of the two is)
     let of = |s: f64| {
         let s = if line.closed {
@@ -177,7 +186,7 @@ fn part(line: &Line, (from, to): (f64, f64), p: P) -> Part {
             Part::Kept
         }
     };
-    let all: Vec<Part> = line.passes(p, FLAT).into_iter().map(of).collect();
+    let all: Vec<Part> = line.passes(p, flat).into_iter().map(of).collect();
     match all.first() {
         Some(x) if all.iter().all(|y| x == y) => *x,
         _ => Part::Edge,
@@ -186,6 +195,76 @@ fn part(line: &Line, (from, to): (f64, f64), p: P) -> Part {
 
 fn all_tabs(s: &Seen) -> impl Iterator<Item = &(OperationId, P)> {
     s.tabs.iter().chain(&s.waiting)
+}
+
+/// A trim changes its own shape and what a piece of it joins at a cut, and nothing else. `away` is the part of `b` that went, `took` are the
+/// shapes that are not there as they were, and `now` what was made.
+fn only_at_cuts(
+    b: &Seen,
+    (from, to): (f64, f64),
+    red: &Line,
+    (before, took): (&[Seen], &[&Seen]),
+    (after, now): (&[Seen], &[&Seen]),
+) -> Vec<String> {
+    let (line, len) = (&b.line, b.line.len());
+    // each cut, and how far the part beside it goes on that stays
+    let sides = match line.closed {
+        true => {
+            let left = len - (to - from);
+            [(from, -left), (to, left)]
+        }
+        false => [(from, -from), (to, len - to)],
+    };
+    let sides: Vec<_> = sides.into_iter().filter(|s| s.1.abs() > LEFT).collect();
+    let red = [red.at(0.0), red.at(red.len())];
+    let at_cut = |p: P| {
+        let cut = |s: f64| {
+            let by = |q: &P| far(*q, line.at(s));
+            let [x, y] = &red;
+            far(if by(x) <= by(y) { *x } else { *y }, p) <= NEAR
+        };
+        sides.iter().any(|s| cut(s.0))
+    };
+    let name = |x: &Seen| format!("shape {} ({:?})", x.shape.get(), x.label);
+    let mut bad = vec![];
+    for x in took {
+        if ![0.0, x.line.len()]
+            .into_iter()
+            .any(|s| at_cut(x.line.at(s)))
+        {
+            bad.push(format!("{} joined, and ends at no cut", name(x)));
+        }
+        if x.ops != b.ops || x.made_by.is_some() {
+            let text = "joined, and is cut by others or made from something";
+            bad.push(format!("{} {text}", name(x)));
+        }
+    }
+    for a in now {
+        let beside = |s: &(f64, f64)| line.at(s.0 + (s.1 / 2.0).clamp(-5.0, 5.0));
+        // (the short pieces of a large curve, cut elsewhere, are this far apart)
+        let near = CHANGED.max(len / 20_000.0);
+        if !sides.iter().any(|s| a.line.on(beside(s)).1 < near) {
+            bad.push(format!("{} has no piece in it", name(a)));
+        }
+    }
+    let follows = |x: &Seen| {
+        let changed = |s: &_| *s == b.shape || took.iter().any(|t| t.shape == *s);
+        x.nth > 0 || x.made_by == Some(Maker::Text) || x.from.iter().any(changed)
+    };
+    let others = (before.iter())
+        .filter(|x| x.shape != b.shape && !follows(x) && took.iter().all(|t| t.shape != x.shape));
+    for x in others {
+        let same = |a: &Seen| {
+            (a.shape, a.within, a.nth) == (x.shape, x.within, x.nth)
+                && (a.line.closed, &a.line.pts, a.native) == (x.line.closed, &x.line.pts, x.native)
+                && (&a.ops, &a.label, a.start) == (&x.ops, &x.label, x.start)
+                && (&a.tabs, &a.waiting) == (&x.tabs, &x.waiting)
+        };
+        if !after.iter().any(same) {
+            bad.push(format!("{} was no part of it, and changed", name(x)));
+        }
+    }
+    bad
 }
 
 /// The faults of the click `cut`, and which of `before` it changed: the shape itself and those its pieces joined. Marks what they are now
@@ -241,7 +320,7 @@ pub fn judge(
         .filter(|x| (x.shape, x.nth) != (b.shape, b.nth))
         .map(|x| &x.line)
         .collect();
-    let same = if b.native { SAME } else { CHANGED };
+    let (same, flat) = (if b.native { SAME } else { CHANGED }, flat(&b.line));
     let mut say = None;
 
     // the outline itself: what stays, and what was shown in red
@@ -253,12 +332,21 @@ pub fn judge(
             return (bad, judged);
         }
     };
-    let on_now = |p: P| now.iter().any(|a| a.line.on(p).1 < FLAT);
+    for text in only_at_cuts(b, away, &red, (before, &took), (after, &now)) {
+        fault(What::Start, Wrong::Extra, text);
+    }
+    let on_now = |p: P| now.iter().any(|a| a.line.on(p).1 < flat);
     for k in 0..200 {
         let p = b.line.at((f64::from(k) + 0.5) / 200.0 * b.line.len());
-        let elsewhere = || took.iter().any(|x| x.line.on(p).1 < FLAT);
-        let is = [on_now(p), red.on(p).1 < FLAT];
-        let right = match part(&b.line, away, p) {
+        let elsewhere = || took.iter().any(|x| x.line.on(p).1 < flat);
+        let is = [on_now(p), red.on(p).1 < flat];
+        // (at a narrow tip a place on the other side can be this near to where it is cut)
+        let at_cut = [0.0, red.len()].iter().any(|s| far(red.at(*s), p) < flat);
+        let part = match part(&b.line, away, p) {
+            _ if at_cut => Part::Edge,
+            part => part,
+        };
+        let right = match part {
             Part::Kept => is == [true, false],
             Part::Gone => is[1] && (!is[0] || elsewhere()),
             Part::Edge => is[0] || is[1],

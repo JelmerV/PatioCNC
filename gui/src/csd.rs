@@ -809,6 +809,13 @@ pub fn dialog_header(ui: &mut Ui, title: &str, closable: bool) -> bool {
     dialog_header_inner(ui, title, closable, None::<fn(&mut Ui)>)
 }
 
+/// Has the dialog on layer `id` close as its close button does, when its header is drawn next.
+pub fn close_dialog(ctx: &egui::Context, id: egui::Id) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("close_dialog"), (id, frame)));
+    ctx.request_repaint();
+}
+
 /// The same header with a round "?" at its left end: hover it for `help`, the explanations that do not need to
 /// stay on screen. It mirrors the close button at the right end.
 pub fn dialog_header_help(
@@ -913,6 +920,10 @@ fn dialog_header_inner(
             .line_segment([c + egui::vec2(-4.5, 4.5), c + egui::vec2(4.5, -4.5)], st);
         clicked = resp.on_hover_text(tr("Close")).clicked();
     }
+    let asked = ui
+        .ctx()
+        .data(|d| d.get_temp(egui::Id::unique("close_dialog")));
+    clicked |= closable && asked == Some((key.id, ui.ctx().cumulative_frame_nr()));
     if let Some(help) = help {
         let b = Rect::from_center_size(
             Pos2::new(rect.min.x + 15.0, rect.center().y),

@@ -34,7 +34,7 @@ pub struct Windows {
 }
 
 impl Windows {
-    /// Read-only windows have no local edit to cancel before closing.
+    /// Esc closes the read-only windows, which have no edit to cancel, and the managers, whose changes are kept as they are made.
     pub fn dismiss_info(&mut self, ctx: &eframe::egui::Context, id: eframe::egui::Id) {
         use eframe::egui;
         // Window::new hashes the optional text of its title atoms.
@@ -51,8 +51,23 @@ impl Windows {
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
                 *open = false;
-                break;
+                return;
             }
+        }
+        // these have something to finish as they close, so they close by their own header; Esc in a text field leaves the field first
+        let managers = [
+            "Tool library",
+            "Add a ready-made library",
+            "Machines",
+            "Preferences",
+            "History",
+            "Check for updates",
+        ];
+        if managers.iter().any(|title| id == window(title))
+            && !crate::canvas::left_text_field(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            crate::csd::close_dialog(ctx, id);
         }
     }
 }
@@ -117,7 +132,7 @@ pub struct Chrome {
     /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
     pub note: Option<String>,
     /// Preview actions are valid only for the revision and selection just imported.
-    pub import_offers: Option<(u64, Selection, Vec<patiocnc_core::imports::passes::Preview>)>,
+    pub import_offers: Option<super::import::NextSteps>,
     /// The document version that the message tells of a change to, for its Undo button.
     pub undo_offer: Option<u64>,
     /// What the last size typed for a sheet said.
@@ -377,3 +392,6 @@ impl Chrome {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

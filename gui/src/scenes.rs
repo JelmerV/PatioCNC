@@ -139,7 +139,7 @@ pub struct Scenes {
     pub show_prefs: bool,
     /// `PATIOCNC_SHOW_SETUP_IMPORT=file`: open the Import app setup window with that setup backup.
     pub show_setup_import: Option<String>,
-    /// `PATIOCNC_SHOW_ARRAY`: open the Array tool window with all shapes selected.
+    /// `PATIOCNC_SHOW_ARRAY`: open the Array tool with all shapes selected.
     pub show_array: bool,
     /// `PATIOCNC_ARRAY_PATH=i`: set Array-along-path mode using shape `i` as the path and shape 0 selected.
     pub array_path: Option<usize>,
@@ -155,8 +155,10 @@ pub struct Scenes {
     pub show_clean: bool,
     /// `PATIOCNC_SHOW_ALIGN`: open the Align tool with all shapes selected.
     pub show_align: bool,
-    /// `PATIOCNC_SHOW_RELIEFGEN`: open the Relief generator window with all shapes selected.
+    /// `PATIOCNC_SHOW_RELIEFGEN`: open Relief from shapes with all shapes selected.
     pub show_reliefgen: bool,
+    /// `PATIOCNC_SHOW_TILEFILL[=offset]`: open Tile Fill on the first shape (`=offset`: a linked offset of it).
+    pub show_tilefill: Option<String>,
     /// `PATIOCNC_SHOW_OFFSET`: open the Offset tool with all shapes selected.
     pub show_offset: bool,
     /// `PATIOCNC_SHOW_FITJOINTS`: open the Fit joints tool with all shapes selected.
@@ -233,7 +235,7 @@ pub struct Scenes {
     pub air: bool,
     /// `PATIOCNC_SHOW_REST[=narrow]`: build a rest-machining pocket demo (`=narrow` omits the small tool).
     pub show_rest: Option<String>,
-    /// `PATIOCNC_SHOW_SURFACE[=add]`: open the Surface window, or with `=add` add surfacing to the project.
+    /// `PATIOCNC_SHOW_SURFACE[=add]`: open the Surface tool, or with `=add` add surfacing to the project.
     pub show_surface: Option<String>,
 }
 
@@ -360,6 +362,7 @@ impl Scenes {
             show_clean: flag("PATIOCNC_SHOW_CLEAN"),
             show_align: flag("PATIOCNC_SHOW_ALIGN"),
             show_reliefgen: flag("PATIOCNC_SHOW_RELIEFGEN"),
+            show_tilefill: var("PATIOCNC_SHOW_TILEFILL"),
             show_offset: flag("PATIOCNC_SHOW_OFFSET"),
             show_fitjoints: flag("PATIOCNC_SHOW_FITJOINTS"),
             deselect: flag("PATIOCNC_DESELECT"),
@@ -679,6 +682,14 @@ impl App {
             a.open_tool_window(ToolWin::Relief);
             a.doc
                 .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        }
+        if let Some(what) = &s.show_tilefill {
+            a.doc
+                .set_selection(a.doc.data().loops.iter().take(1).map(|l| l.id).collect());
+            match what.as_str() {
+                "offset" => a.open_linked_outline(false),
+                _ => a.open_tool_window(ToolWin::TileFill),
+            }
         }
         for (on, id) in [
             (s.show_offset, patiocnc_core::tools::offset::ID),

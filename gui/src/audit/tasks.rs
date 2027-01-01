@@ -76,7 +76,93 @@ pub(crate) fn all() -> Vec<(String, Setup)> {
             a.open_tool_window(ToolWin::Shape(corners::ID));
         }),
     ));
+    let own = own().into_iter();
+    out.extend(own.map(|(name, setup)| (name.to_string(), Box::new(setup) as Setup)));
     out
+}
+
+/// The tools that are not registered shape tools (`OWN_TOOLS`), in each state that shows other rows.
+pub(crate) fn own() -> Vec<(&'static str, fn(&mut App))> {
+    use patiocnc_core::shapes::{linked::Feature, LinkedOffset, OffsetSide};
+    fn on_all(a: &mut App, w: ToolWin) {
+        a.ui.step = crate::app::Step::Design;
+        a.doc
+            .set_selection(a.doc.data().loops.iter().map(|l| l.id).collect());
+        a.open_tool_window(w);
+    }
+    fn linked(a: &mut App, of: impl Fn(patiocnc_core::ids::ObjectId) -> Feature) {
+        let id = a.doc.data().loops[0].id;
+        a.ui.step = crate::app::Step::Design;
+        a.doc.set_selection([id].into_iter().collect());
+        a.open_tool_window(ToolWin::TileFill);
+        a.tools.tile_fill.open_geometry(None, of(id));
+    }
+    fn with_cutters(a: &mut App) {
+        let tools = patiocnc_core::setup::starter_tools(Default::default());
+        a.edit(None, |d| d.tools = tools);
+    }
+    vec![
+        ("array", |a| on_all(a, ToolWin::Array)),
+        ("array, circle", |a| {
+            on_all(a, ToolWin::Array);
+            a.tools.array.circular = true;
+        }),
+        ("array, path", |a| {
+            on_all(a, ToolWin::Array);
+            a.tools.array.along = true;
+            a.tools.array.path = Some(a.doc.data().loops[0].id);
+            a.tools.array.picking = true;
+        }),
+        ("array, a live one", |a| {
+            let id = a.doc.data().loops[0].id;
+            a.ui.step = crate::app::Step::Design;
+            a.doc.set_selection([id].into_iter().collect());
+            a.tools.array.cols = 2.0;
+            assert_eq!(a.array_selection(), None);
+            a.open_tool_window(ToolWin::Array);
+            assert!(a.tools.array.editing.is_some());
+        }),
+        ("surface, no cutter", |a| {
+            a.edit(None, |d| d.tools.clear());
+            on_all(a, ToolWin::Surface);
+        }),
+        ("surface", |a| {
+            with_cutters(a);
+            on_all(a, ToolWin::Surface);
+        }),
+        ("surface, spoilboard", |a| {
+            with_cutters(a);
+            on_all(a, ToolWin::Surface);
+            a.tools.surface.spoil = true;
+            a.tools.surface.fill_area = false;
+        }),
+        ("relief", |a| on_all(a, ToolWin::Relief)),
+        ("relief, rounded and too high", |a| {
+            on_all(a, ToolWin::Relief);
+            let p = &mut a.tools.reliefgen.params;
+            p.profile = patiocnc_core::reliefshapes::Profile::Rounded;
+            p.height = 190.0;
+        }),
+        ("tile fill", |a| {
+            let id = a.doc.data().loops[0].id;
+            a.ui.step = crate::app::Step::Design;
+            a.doc.set_selection([id].into_iter().collect());
+            a.open_tool_window(ToolWin::TileFill);
+        }),
+        ("tile fill, own tile", |a| {
+            on_all(a, ToolWin::TileFill);
+            a.tools.tile_fill.own_tile();
+        }),
+        ("linked offset", |a| {
+            linked(a, |source| Feature::Offset {
+                offset: LinkedOffset {
+                    source,
+                    distance_mm: 2.0,
+                    side: OffsetSide::Outside,
+                },
+            })
+        }),
+    ]
 }
 
 /// What is wrong with the tool's panel of `a`, drawn for a while on a screen of this size.
@@ -105,14 +191,15 @@ fn problems(a: &mut App, screen: egui::Vec2, scale: f32) -> Vec<String> {
     let mine: Vec<T> = texts(&shapes)
         .into_iter()
         .filter(|t| {
-            let own = t.clip.left() >= left - 9. * scale && t.clip.right() > right - 1.;
+            let own = t.clip.left() >= left - 9. * scale && t.clip.right() > right - 2.;
             own && !t.text.trim().is_empty() && t.rect.intersect(t.clip).is_positive()
         })
         .filter(|t| t.rect.top() >= panel.fields.top() - 40. * scale)
         .filter(|t| t.rect.bottom() <= panel.foot.bottom() + 1.)
         .collect();
     if mine.len() < 5 {
-        bad.push(format!("only {} texts were found", mine.len()));
+        let found: Vec<&str> = mine.iter().map(|t| t.text.as_str()).collect();
+        bad.push(format!("only these texts were found: {found:?}"));
     }
     for (i, t) in mine.iter().enumerate() {
         if t.rect.left() < left - 0.75 || t.rect.right() > right + 0.75 {

@@ -109,7 +109,7 @@ impl App {
     }
 
     /// Drops the banner sentences whose problem has been fixed (the drawing fits, the contours are joined, the text is outlines).
-    fn clear_fixed_notes(&mut self) {
+    pub(super) fn clear_fixed_notes(&mut self) {
         if self.ui.notes.is_empty() {
             return;
         }
@@ -134,6 +134,7 @@ impl App {
                 NoteUntil::Closed(ids) => !(d.loops.iter())
                     .chain(d.parts.iter().flat_map(|p| &p.loops))
                     .any(|l| ids.contains(&l.id) && patiocnc_core::cleanup::is_open_path(l)),
+                NoteUntil::Selected(sel) => self.doc.selection() != sel,
                 NoteUntil::Radius(sel, r) => shapes::radius_held(d, sel, *r) == 0,
                 NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == *g && x.text.is_some()),
             })
@@ -306,7 +307,7 @@ impl App {
         self.doc.sel_mut().extend(add);
         // a tool whose shapes the step took away has nothing left to do
         if task.is_some() && crate::toolhost::works_on(self) != task {
-            self.tools.host.close();
+            self.close_tool_windows();
         }
     }
 
@@ -383,7 +384,7 @@ impl App {
         self.close_tool_windows();
     }
 
-    /// Closes the windows of the tools that work on the selection.
+    /// Ends the open tool.
     pub fn close_tool_windows(&mut self) {
         self.tools.close_selection();
     }
@@ -493,13 +494,13 @@ impl App {
         }
     }
 
-    /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
+    /// Safety net for any way of opening a tool: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
         let all = || {
             patiocnc_core::tools::REGISTRY
                 .iter()
                 .map(|t| ToolWin::Shape(t.descriptor().id))
-                .chain(super::tool_windows::WINDOWS.iter().map(|w| w.id))
+                .chain(super::tool_windows::OWN_TOOLS.iter().map(|w| w.id))
         };
         let open: Vec<ToolWin> = all().filter(|w| self.tool_window_open(*w)).collect();
         if open.len() > 1 {
@@ -516,9 +517,18 @@ impl App {
     /// Opens a selection tool. Only one tool is active at a time, so every other tool closes, the Text tool too. A tool that is
     /// already a task in the inspector goes on as it is, and its panel comes back when it was put away.
     pub fn open_tool_window(&mut self, w: ToolWin) {
-        if crate::toolhost::task(self).is_some_and(|t| w == ToolWin::Shape(t.descriptor().id)) {
+        let own = super::tool_windows::own_tool(w);
+        if crate::toolhost::task(self).is_some_and(|t| t.id() == w) {
             self.tools.host.call();
-            self.tools.close_windows();
+            // none of the others, however it was opened
+            for t in super::tool_windows::OWN_TOOLS {
+                if t.id != w {
+                    (t.close)(&mut self.tools);
+                }
+            }
+            if let Some(t) = own {
+                (t.again)(self);
+            }
             return;
         }
         self.close_tool_windows();
@@ -529,14 +539,14 @@ impl App {
         match w {
             ToolWin::Shape(id) => self.tools.host.open = Some(id),
             _ => {
-                if let Some(x) = super::tool_windows::window(w) {
-                    (x.open)(self);
+                if let Some(t) = own {
+                    (t.open)(self);
                 }
             }
         }
     }
 
-    /// Runs a tool of its own window (not a registered shape tool) and shows its message, if any. True when the drawing
+    /// Runs a tool that is not a registered shape tool and shows its message, if any. True when the drawing
     /// changed, so the tool can close; when nothing happened it stays open for new values. The registered tools
     /// refuse a locked or linked selection themselves (`patiocnc_core::tools`).
     pub fn run_tool(
@@ -549,7 +559,7 @@ impl App {
         let ver = self.doc.edit_ver();
         let msg = f(self);
         let changed = self.doc.edit_ver() != ver;
-        // a result that only matters while the window is open stays in the window; a note about what was done goes to the banner
+        // a result that only matters while the tool is open stays with the tool; a note about what was done goes to the banner
         if let Some(m) = msg {
             if changed {
                 self.say(Level::Info, m);

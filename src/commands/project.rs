@@ -60,6 +60,36 @@ pub fn reassign_missing_tools(
     })
 }
 
+/// Chooses the first of `ids` that tool setting `s` of operation `id` can use ([`tool_fits`](crate::opkind::edit::tool_fits));
+/// `false`, with nothing changed, when there is none.
+pub fn choose_tool(
+    doc: &mut Document,
+    id: OperationId,
+    s: crate::opkind::Setting,
+    ids: &[String],
+) -> Result<Outcome<bool>, EditError> {
+    use crate::opkind::edit;
+    let tools = doc.data().tools.clone();
+    let mut chosen = false;
+    let changes = update_operations(doc.data(), |o| {
+        if o.id != id {
+            return;
+        }
+        let mut made = ids.iter().filter_map(|i| tools.iter().find(|t| t.id == *i));
+        if let Some(t) = made.find(|t| edit::tool_fits(&o.p, s, t, &tools)) {
+            let ctx = crate::settings::FieldContext { tools: &tools };
+            let tool = crate::settings::FieldValue::Tool(Some(t.id.clone()));
+            chosen = edit::set(&mut o.p, s, tool, &ctx).is_ok();
+        }
+    });
+    let o = commit(doc, None, changes, false)?;
+    Ok(Outcome {
+        value: chosen,
+        changed: o.changed,
+        revision: o.revision,
+    })
+}
+
 /// Gives every operation the replacements `swaps` (old tool id, new tool id), which are in `tools`: one step. Returns how many operations
 /// changed.
 pub fn replace_tools(

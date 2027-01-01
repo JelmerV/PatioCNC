@@ -392,8 +392,12 @@ impl App {
         let h1 = ui.text_style_height(&TextStyle::Body);
         let h2 = ui.text_style_height(&TextStyle::Small);
         let h = (h1 + h2 + space::XS).max(button::LARGE);
-        let (r, response) =
-            ui.allocate_exact_size(vec2(ui.available_width(), h), egui::Sense::click());
+        let sense = match self.ui.step {
+            Step::Export => egui::Sense::click(),
+            _ => egui::Sense::click_and_drag(),
+        };
+        let (r, response) = ui.allocate_exact_size(vec2(ui.available_width(), h), sense);
+        crate::opdrag::follow(ui, &response, id);
         let active =
             self.ui.step == Step::Operations && (d.act == Some(id) || self.ui.op_sel.contains(&id));
         let hidden = d.hidden_ops.contains(&id);
@@ -427,9 +431,6 @@ impl App {
             );
         }
         let grip = Rect::from_min_size(r.min, vec2(button::SMALL, h));
-        if self.ui.step != Step::Export {
-            crate::opdrag::handle(ui, grip, id);
-        }
         let y1 = r.center().y - h2 / 2.;
         let y2 = r.center().y + h1 / 2.;
         p.circle_filled(
@@ -591,6 +592,10 @@ impl App {
                 tr("Show the settings")
             };
             format!("{toggle} · {}", tr("Click to open or close this operation and select its shapes in the drawing. Ctrl+click or Shift+click more operations to edit their shared settings together."))
+        };
+        let help = match self.ui.step {
+            Step::Export => help,
+            _ => format!("{help}\n{}", tr("Drag to reorder operation")),
         };
         let help = crate::shortcuts::platform(&help);
         let response = response.on_hover_text(format!("{details}\n\n{help}"));

@@ -1,4 +1,5 @@
 use super::*;
+use eframe::egui;
 use patiocnc_core::history::Scope;
 mod groups;
 fn temp_file(name: &str, bytes: &[u8]) -> String {
@@ -81,23 +82,123 @@ fn import_open_path_is_one_reversible_group() {
     assert!(a.doc.redo(Scope::All).is_some());
     assert_eq!(shapes_in(&a).len(), before + 1);
 }
+/// Presses the button *Clean up drawing* (or *Fit joints to the stock*) under the message, when it is there.
 fn click_offer(a: &mut App) {
-    use eframe::egui;
-    let ctx = egui::Context::default();
-    for pressed in [None, Some(true), Some(false)] {
-        let mut input = egui::RawInput::default();
-        if let Some(pressed) = pressed {
-            let pos = egui::pos2(12., 10.);
-            input.events.push(egui::Event::PointerMoved(pos));
+    let clean = tr(patiocnc_core::tools::clean::DESCRIPTOR.name);
+    for label in [clean, tr("Fit joints to the stock")] {
+        press(a, label);
+    }
+}
+
+/// The buttons under the message, as they are drawn, and a click on `label` if there is such a button.
+fn press(a: &mut App, label: &str) -> Vec<String> {
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    let mut texts = Vec::new();
+    for pressed in [None, None, Some(true), Some(false)] {
+        let mut input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(900.0, 400.0),
+            )),
+            ..Default::default()
+        };
+        let at = (texts.iter()).find(|(t, _): &&(String, egui::Pos2)| t == label);
+        if let (Some(pressed), Some((_, pos))) = (pressed, at) {
+            input.events.push(egui::Event::PointerMoved(*pos));
             input.events.push(egui::Event::PointerButton {
-                pos,
+                pos: *pos,
                 button: egui::PointerButton::Primary,
                 pressed,
                 modifiers: Default::default(),
             });
         }
-        let _ = crate::headless::run_ui(&ctx, input, |ui| a.import_buttons(ui));
+        let out = crate::headless::run_ui(&ctx, input, |ui| a.import_buttons(ui));
+        if pressed.is_none() {
+            texts = (crate::audit::texts(&out.shapes).iter())
+                .map(|t| (t.text.clone(), t.rect.center()))
+                .collect();
+        }
     }
+    texts.into_iter().map(|(t, _)| t).collect()
+}
+
+/// A clean drawing that fits the stock: the summary is news, with the next steps under it.
+fn clean_drawing() -> App {
+    let mut a = App::new(None);
+    a.edit(None, |d| (d.stock.w, d.stock.h) = (300.0, 200.0));
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="40mm" viewBox="0 0 80 40"><rect x="0" y="0" width="80" height="40"/><circle cx="40" cy="20" r="5"/></svg>"#;
+    a.place_import(
+        patiocnc_core::svg::import(svg).unwrap(),
+        "bracket".to_string(),
+    );
+    a
+}
+
+#[test]
+fn an_import_ends_with_a_summary_and_the_next_steps() {
+    let mut a = clean_drawing();
+    assert_eq!(
+        a.ui.error.as_deref(),
+        Some("Imported bracket: 2 shapes, 80.0 × 40.0 mm.")
+    );
+    assert_eq!(a.banner_level_now(), crate::app::Level::Info);
+    let buttons = press(&mut a, "");
+    let found = |t: &str| buttons.iter().any(|b| b.starts_with(t));
+    for step in ["Check the size", "Align", "Cut whole layers"] {
+        assert!(found(step), "{step}: {buttons:?}");
+    }
+    assert!(!found("Clean"), "there is nothing to clean up: {buttons:?}");
+    // an edit keeps the steps, another selection ends them and the summary
+    a.edit(None, |d| d.stock.t += 1.0);
+    assert!(!press(&mut a, "").is_empty());
+    a.doc.set_selection(Default::default());
+    assert!(press(&mut a, "").is_empty());
+    assert_eq!(a.ui.error, None);
+}
+
+#[test]
+fn what_is_wrong_with_an_import_stays_when_the_summary_goes() {
+    let mut a = App::new(None);
+    assert!(a.dispatch_import(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/fixtures/fit_joints/box-3mm.svg"
+    )));
+    assert_eq!(a.banner_level_now(), crate::app::Level::Warning);
+    a.doc.set_selection(Default::default());
+    press(&mut a, "");
+    let said = a.ui.error.clone().unwrap_or_default();
+    assert!(!said.contains("Imported"), "{said}");
+    assert!(said.contains("open contour"), "{said}");
+}
+
+#[test]
+fn check_the_size_takes_the_keyboard_to_the_width() {
+    let mut a = clean_drawing();
+    a.ui.step = crate::app::Step::Operations;
+    press(&mut a, "Check the size");
+    assert_eq!(a.ui.step, crate::app::Step::Design);
+    assert!(a.ui.panel_visible(crate::frame::Side::Right));
+    // and the inspector gives the width the focus
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    a.check_size(&ctx);
+    for i in 0..8 {
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1354.0, 640.0),
+            )),
+            time: Some(f64::from(i) * 0.1),
+            ..Default::default()
+        };
+        let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+    }
+    let width = ctx.data(|d| d.get_temp::<egui::Rect>(egui::Id::unique("shape_w").with("focus")));
+    let focus = (ctx.memory(|m| m.focused())).and_then(|id| ctx.read_response(id));
+    let focus = focus.expect("a field has the keyboard").rect;
+    assert!(
+        width.is_some_and(|w| w.intersects(focus)),
+        "{width:?} {focus:?}"
+    );
 }
 
 #[test]
@@ -109,7 +210,10 @@ fn fitting_an_import_requires_separate_confirmation() {
         "/../tests/fixtures/fit_joints/box-3mm.svg"
     );
     let a = App::new(Some(path.into()));
-    assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::Clean]);
+    assert_eq!(
+        a.ui.import_offers.as_ref().unwrap().offers,
+        [Preview::Clean]
+    );
     // open contours to join: still a warning
     assert_eq!(
         a.ui.banner_level.as_ref().map(|(l, _)| *l),
@@ -132,7 +236,10 @@ fn fitting_an_import_requires_separate_confirmation() {
         d.stock.h = 200.;
     });
     a.place_import(drawing, "box".into());
-    assert_eq!(a.ui.import_offers.as_ref().unwrap().2, [Preview::FitJoints]);
+    assert_eq!(
+        a.ui.import_offers.as_ref().unwrap().offers,
+        [Preview::FitJoints]
+    );
     assert!(a.ui.error.as_ref().unwrap().contains("3.00"));
     // clean joinery that fits the stock is information, not a warning
     assert_eq!(
@@ -213,7 +320,7 @@ fn stale_offers_expire_and_oversize_placement_honours_explicit_origin() {
         a.place_import(imp, "wide".into());
         let b = shapes::bbox_many(a.doc.data().loops.last()).unwrap();
         assert_eq!([b[0], b[1]], origin.unwrap_or_default());
-        assert!(a.ui.import_offers.is_none());
+        assert!(a.ui.import_offers.as_ref().unwrap().offers.is_empty());
         assert!(a.ui.error.is_some());
     }
     let path = concat!(
@@ -293,7 +400,6 @@ fn picker_filters_name_the_kind_and_list_the_catalogues_extensions() {
 /// may count as an edit that expires them.
 #[test]
 fn offers_survive_full_frames_after_an_import() {
-    use eframe::egui;
     let mut a = App::new(None);
     assert!(a.dispatch_import(concat!(
         env!("CARGO_MANIFEST_DIR"),
@@ -312,7 +418,7 @@ fn offers_survive_full_frames_after_an_import() {
         let _ = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
     }
     assert_eq!(
-        a.ui.import_offers.as_ref().map(|o| o.2.clone()),
+        a.ui.import_offers.as_ref().map(|o| o.offers.clone()),
         Some(vec![Preview::Clean])
     );
 }
@@ -328,9 +434,9 @@ fn offers_expire_after_an_edit_that_keeps_the_selection() {
     let selection = a.doc.selection().clone();
     a.edit(None, |d| d.stock.t += 1.0);
     assert_eq!(a.doc.selection(), &selection);
-    assert!(a.ui.import_offers.is_some());
     click_offer(&mut a);
-    assert!(a.ui.import_offers.is_none());
+    let next = a.ui.import_offers.as_ref().expect("the other steps stay");
+    assert!(next.offers.is_empty());
     assert!(a.tools.host.open.is_none());
 }
 
@@ -362,7 +468,7 @@ fn a_large_drawing_says_joints_were_not_looked_for() {
     let (level, msg) = a.ui.banner_level.clone().expect("a message");
     assert!(msg.contains("too many to look for joints"), "{msg}");
     assert_eq!(level, crate::app::Level::Info);
-    assert!(a.ui.import_offers.is_none());
+    assert!(a.ui.import_offers.as_ref().unwrap().offers.is_empty());
 }
 
 /// An SVG or DXF drawing keeps its curves unless Preferences turned that off (the default switched in CV4b); the
@@ -423,7 +529,7 @@ fn an_import_lands_as_one_selected_group_with_its_offers_and_tools() {
         "one group"
     );
     let count = part.loops.len();
-    let offers = a.ui.import_offers.as_ref().map(|o| o.2.clone());
+    let offers = a.ui.import_offers.as_ref().map(|o| o.offers.clone());
     assert_eq!(offers, Some(vec![Preview::Clean]));
     for id in [ActionId::Clean, ActionId::Offset, ActionId::Ungroup] {
         assert_eq!((action(id).why)(&a), None, "{id:?}");

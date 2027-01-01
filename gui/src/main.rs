@@ -638,9 +638,7 @@ impl App {
         self.ui.updater.poll();
         update::window(ctx, &mut self.ui);
         self.one_tool_window();
-        // the open registered tool, then the tools with a window of their own (`app::tool_windows::WINDOWS`)
         toolhost::follow(ctx, self);
-        self.draw_tool_windows(ctx);
         shortcuts::window(ctx, &mut self.ui.win.shortcuts);
         about::window(ctx, &mut self.ui.win.about, &self.ui.gl_info);
         usageui::window(ctx, self);

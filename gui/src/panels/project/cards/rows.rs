@@ -181,7 +181,7 @@ pub(super) fn tool_rows(
     p: &mut OpParams,
     ctx: &CardCtx<'_>,
     lmin: f32,
-    open_tools: &mut bool,
+    open_tools: &mut Option<Setting>,
 ) -> bool {
     let (k, tools) = (p.kind, ctx.tools);
     let pw = picker_width(ui, tools);
@@ -196,7 +196,7 @@ pub(super) fn tool_rows(
     let rest_shown = tool_name(tools, p.rest.as_deref(), tr("leave as they are"));
     let (mut pk_tool, mut pk_rest) = (None, None);
     let (tool, rest) = (p.tool.clone(), p.rest.clone());
-    let md = rest_dia.unwrap_or_default();
+    let now = p.clone();
     let mut s = card_section("op_tools", id, lmin).custom("tool", tr("Tool"), pw, |ui, w| {
         picker(
             ui,
@@ -214,7 +214,7 @@ pub(super) fn tool_rows(
         rec(Setting::Rest);
         s = s
             .custom("rest", tr("Corners"), pw, |ui, w| {
-                picker(ui, ("optoolrest", id), w, &rest_shown, rest.as_deref(), ctx, |t| t.shape == "flat" && t.dia < md - 1e-9, &mut pk_rest)
+                picker(ui, ("optoolrest", id), w, &rest_shown, rest.as_deref(), ctx, |t| opkind::edit::tool_fits(&now, Setting::Rest, t, tools), &mut pk_rest)
             })
             .tip(tr("A smaller flat end mill that clears the corners and narrow parts the tool above cannot reach, after it has cut the pocket (rest machining)"))
             .reset(Reset::Clear)
@@ -228,7 +228,7 @@ pub(super) fn tool_rows(
             opkind::edit::pick_tool(p, Setting::Tool, Some(t), tools);
             changed = true;
         }
-        Some(Picked::Manage) => *open_tools = true,
+        Some(Picked::Manage) => *open_tools = Some(Setting::Tool),
         None => {}
     }
     match pk_rest {
@@ -236,7 +236,7 @@ pub(super) fn tool_rows(
             p.rest = Some(t);
             changed = true;
         }
-        Some(Picked::Manage) => *open_tools = true,
+        Some(Picked::Manage) => *open_tools = Some(Setting::Rest),
         None => {}
     }
     if out.reset("rest") {

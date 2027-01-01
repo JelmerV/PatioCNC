@@ -88,12 +88,14 @@ impl App {
         let session = super::tools::begin_sessions(app);
         let editing_tabs = app.canvas.tab_edit;
         let editing_nodes = app.canvas.node_edit;
-        // the Array window is waiting for a click on the shape the copies should follow
+        // the Array tool is waiting for a click on the shape the copies should follow
         let picking_path = app.tools.array.open && app.tools.array.picking;
         if picking_path && resp.clicked_by(prim) {
             if let Some(h) = hover_w.and_then(|w| app.pick_path(w, tol)) {
                 app.tools.array.path = Some(h.shape);
                 app.tools.array.picking = false;
+                // a panel that gave way to the drawing is back
+                app.tools.host.call();
             }
         }
         let interaction_mode = if session.is_some() || picking_path {

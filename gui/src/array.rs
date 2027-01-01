@@ -1,11 +1,14 @@
-//! Array / copy dialog: repeat the selected shapes in a grid, around a circle or along a path.
+//! Array and copy: repeat the selected shapes in a grid, around a circle or along a path.
 use crate::app::App;
+use crate::fields::{self, row::Section};
+use crate::theme::space;
 use crate::widgets::Tip;
-use eframe::egui;
-use patiocnc_core::i18n::{tr, tr_f};
+use eframe::egui::{self, Ui};
+use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{GridArray, ProjectData};
 use patiocnc_core::selection::Selection;
+use patiocnc_core::settings::FieldKind;
 use patiocnc_core::why::Copies;
 use patiocnc_core::{arrays, shapes};
 
@@ -44,7 +47,7 @@ pub struct ArrayTool {
     pub editing: Option<i64>,
     /// Number of shapes in the ring, the original included.
     pub count: f64,
-    /// The centre of the ring, in the drawing. The window counts it from the corner of the active sheet.
+    /// The centre of the ring, in the drawing. The form counts it from the corner of the active sheet.
     pub cx: f64,
     pub cy: f64,
     /// The sheet, with its corner, whose middle the centre started from: another one starts from its own.
@@ -165,7 +168,7 @@ impl App {
         if self.doc.selection().is_empty() {
             return Some(tr("Select one or more shapes first.").into());
         }
-        // the window stays open while the selection changes, so its menu entry's refusal is not enough
+        // the tool stays open while the selection changes, so its menu entry's refusal is not enough
         let a = &self.tools.array;
         let how = match (a.along || a.circular, a.virtual_array) {
             (true, _) => Copies::Steps,
@@ -384,33 +387,56 @@ impl App {
     }
 }
 
-pub fn dialog(ctx: &egui::Context, app: &mut App) {
-    if !app.tools.array.open {
-        app.canvas.ghost.clear_if("array");
-        if app.tools.note.as_ref().is_some_and(|(k, _)| *k == "array") {
-            app.tools.note = None;
+pub const HELP: &[&str] = &[
+    n_("Grid repeats the selected shapes in columns and rows, keeping their operations. With Live array on, edits to the originals update every copy until you Flatten them into shapes of their own."),
+    n_("Row shift moves every other row sideways along X (a brick pattern). Advanced has centre-to-centre spacing, column shift, alternating mirror and reverse direction."),
+    n_("Along a path, click Pick path and then a shape in the drawing: the copies are spaced evenly along it, the first at its start and, on an open path, the last at its end. Turn the copies makes them follow the path's direction."),
+    n_("Around a circle, Copies includes the original. With 360° the copies are spaced evenly all the way round."),
+];
+
+/// The live array that Apply changes: the one that is being edited, in the Grid mode.
+fn updates(a: &ArrayTool) -> Option<i64> {
+    a.editing.filter(|_| !a.circular && !a.along)
+}
+
+/// Why Apply has nothing to copy.
+pub fn why(app: &App) -> Option<String> {
+    let none = app.doc.selection().is_empty();
+    none.then(|| tr("Select the shapes to copy first").into())
+}
+
+/// What the preview says: why it shows nothing.
+pub fn warns(app: &App) -> Option<String> {
+    // with nothing selected the first line says so already
+    let note = (app.canvas.ghost.note_of("array")).filter(|_| !app.doc.selection().is_empty());
+    note.map(String::from)
+}
+
+impl App {
+    /// The array being edited, the centre of the circle and the preview follow the document.
+    pub fn follow_array(&mut self) {
+        if !self.tools.array.open {
+            self.canvas.ghost.clear_if("array");
+            self.tools.clear_note("array");
+            return;
         }
-        return;
-    }
-    if let Some(id) = app.tools.array.editing {
-        if !app.doc.data().arrays.iter().any(|g| g.id == id) {
-            app.tools.array.editing = None;
+        if let Some(id) = self.tools.array.editing {
+            if !self.doc.data().arrays.iter().any(|g| g.id == id) {
+                self.tools.array.editing = None;
+            }
         }
-    }
-    let [x0, y0, x1, y1] = app.sheet().rect();
-    let sheet = app.active_sheet();
-    let on = Some((sheet, [x0, y0]));
-    if app.tools.array.centre_on != on {
-        let a = &mut app.tools.array;
-        match a.centre_on {
-            // the sheet made room for another one, and what is on it went along
-            Some((id, [x, y])) if id == sheet => (a.cx, a.cy) = (a.cx + x0 - x, a.cy + y0 - y),
-            _ => (a.cx, a.cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
+        let [x0, y0, x1, y1] = self.sheet().rect();
+        let sheet = self.active_sheet();
+        let on = Some((sheet, [x0, y0]));
+        let a = &mut self.tools.array;
+        if a.centre_on != on {
+            match a.centre_on {
+                // the sheet made room for another one, and what is on it went along
+                Some((id, [x, y])) if id == sheet => (a.cx, a.cy) = (a.cx + x0 - x, a.cy + y0 - y),
+                _ => (a.cx, a.cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0),
+            }
+            a.centre_on = on;
         }
-        a.centre_on = on;
-    }
-    {
-        let a = &app.tools.array;
         let flags = (a.centres as u64)
             | ((a.mir_col_x as u64) << 1)
             | ((a.mir_col_y as u64) << 2)
@@ -438,157 +464,228 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             a.angle.to_bits(),
             a.rotate as u64,
         ];
-        app.preview("array", &params, |x| x.array_selection());
+        self.preview("array", &params, |x| x.array_selection());
     }
-    // the window already says what to select; the preview's own message would repeat it
-    let pnote = app
-        .canvas
-        .ghost
-        .note_of("array")
-        .filter(|_| !app.doc.selection().is_empty())
-        .map(String::from);
-    let (n, selected) = (app.doc.selection().len(), app.sel_info().counted());
-    let path = (app.tools.array.path).and_then(|pid| app.shape_in_place(pid));
-    let (mut apply, mut close, mut flatten, mut remove_id) = (false, false, None, None);
-    egui::Window::new("Array and copy").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .current_pos(crate::csd::spot(ctx, "Array and copy", crate::csd::anchor(app))).show(ctx, crate::csd::trapped(|ui| {
-        ui.set_width(crate::csd::dialog_w(376.0));
-        if crate::csd::dialog_header_help(ui, tr("Array and copy"), true, |ui| {
-            ui.label(tr("Grid repeats the selected shapes in columns and rows, keeping their operations. With Live array on, edits to the originals update every copy until you Flatten them into shapes of their own."));
-            ui.add_space(4.0);
-            ui.label(tr("Row shift moves every other row sideways along X (a brick pattern). Advanced has centre-to-centre spacing, column shift, alternating mirror and reverse direction."));
-            ui.add_space(4.0);
-            ui.label(tr("Along a path, click Pick path and then a shape in the drawing: the copies are spaced evenly along it, the first at its start and, on an open path, the last at its end. Turn the copies makes them follow the path's direction."));
-            ui.add_space(4.0);
-            ui.label(tr("Around a circle, Copies includes the original. With 360° the copies are spaced evenly all the way round."));
-        }) { close = true; }
-        crate::csd::scroll(ui, 96.0, |ui| {
-        let a = &app.tools.array;
-        let updating = a.editing.is_some() && !a.circular && !a.along;
-        ui.label(if n == 0 { tr("Select one or more shapes first.").to_string() } else if updating { tr("Update changes this live array, not what is selected now.").to_string() } else { selected.clone() });
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            let (c, _) = crate::zoomcard::seg3(ui, [tr("Grid"), tr("Circle"), tr("Path")], [tr("Rows and columns"), tr("Around a centre point"), tr("Along a line or curve")], if app.tools.array.along { 2 } else { app.tools.array.circular as usize });
-            if let Some(i) = c { app.tools.array.circular = i == 1; app.tools.array.along = i == 2; if i != 2 { app.tools.array.picking = false; } }
+
+    /// Makes the copies, or changes the live array that is being edited, and goes on with the array that is selected then.
+    pub fn apply_array(&mut self) {
+        if self.run_tool("array", |a| a.array_selection()) {
+            self.array_load();
+        }
+    }
+}
+
+/// Two switches, X and Y, as the control of one row. Whether one was changed is in the response.
+fn x_and_y(ui: &mut Ui, x: &mut bool, y: &mut bool) -> egui::Response {
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = space::M;
+        let a = crate::widgets::check(ui, x, tr("X"));
+        a | crate::widgets::check(ui, y, tr("Y"))
+    })
+    .inner
+}
+
+const PLACE: FieldKind = FieldKind::Length {
+    min: -100_000.0,
+    max: 100_000.0,
+    speed: 0.25,
+    decimals: 2,
+};
+const SPACE: FieldKind = FieldKind::Length {
+    min: -10_000.0,
+    max: 10_000.0,
+    speed: 0.25,
+    decimals: 2,
+};
+const CELLS: FieldKind = FieldKind::Count { min: 1, max: 100 };
+
+fn grid_rows(ui: &mut Ui, a: &mut ArrayTool) {
+    let (gap_x, gap_y) = match a.centres {
+        true => (tr("Pitch X"), tr("Pitch Y")),
+        false => (tr("Gap X"), tr("Gap Y")),
+    };
+    Section::new("array_grid")
+        .number("cols", tr("Columns"), CELLS, &mut a.cols)
+        .number("rows", tr("Rows"), CELLS, &mut a.rows)
+        .number("gap_x", gap_x, SPACE, &mut a.gap_x)
+        .number("gap_y", gap_y, SPACE, &mut a.gap_y)
+        .number("row_shift", tr("Row shift"), SPACE, &mut a.row_shift)
+        .check("live", tr("Live array"), &mut a.virtual_array)
+        .tip(tr("Keep copies synced with the originals until flattened; edits to the originals update every copy"))
+        .show(ui);
+    ui.add_space(space::S);
+    egui::CollapsingHeader::new(tr("Advanced"))
+        .id_salt("array_advanced")
+        .default_open(false)
+        .show_unindented(ui, |ui| {
+            let icon = ui.spacing().icon_width + ui.spacing().icon_spacing;
+            let text = crate::panels::tw(ui, tr("X")) + crate::panels::tw(ui, tr("Y"));
+            let both = 2.0 * icon + text + space::M + 2.0;
+            Section::new("array_advanced")
+                .check("centres", tr("Space from centres"), &mut a.centres)
+                .tip(tr(
+                    "Off: gap between edges. On: distance between centres of neighbouring copies",
+                ))
+                .number("col_shift", tr("Column shift"), SPACE, &mut a.col_shift)
+                .custom("mir_col", tr("Mirror every other column"), both, |ui, _| {
+                    x_and_y(ui, &mut a.mir_col_x, &mut a.mir_col_y)
+                })
+                .custom("mir_row", tr("Mirror every other row"), both, |ui, _| {
+                    x_and_y(ui, &mut a.mir_row_x, &mut a.mir_row_y)
+                })
+                .custom("reverse", tr("Reverse direction"), both, |ui, _| {
+                    x_and_y(ui, &mut a.rev_x, &mut a.rev_y)
+                })
+                .show(ui);
         });
-        ui.add_space(6.0);
+}
+
+impl App {
+    pub fn array_form(&mut self, ui: &mut Ui) {
+        let app = self;
+        let editing = updates(&app.tools.array);
+        let selected = patiocnc_core::arrays::array_of(app.doc.data(), app.doc.selection().iter());
+        ui.label(match editing {
+            Some(id) if selected.is_some_and(|g| g.id == id) => {
+                tr("Editing the selected live array: Apply changes it.").to_string()
+            }
+            Some(_) => tr("Apply changes this live array, not what is selected now.").to_string(),
+            None if app.doc.selection().is_empty() => {
+                tr("Select one or more shapes first.").to_string()
+            }
+            None => app.sel_info().counted(),
+        });
+        if let Some(id) = editing {
+            ui.add_space(space::S);
+            ui.horizontal_wrapped(|ui| {
+                let flatten = ui.button(tr("Flatten"));
+                if flatten
+                    .tip(tr("Turn the live copies into independent shapes"))
+                    .clicked()
+                {
+                    app.canvas.ghost.clear();
+                    app.flatten_array(id);
+                }
+                let remove = ui.button(tr("Remove"));
+                if remove
+                    .tip(tr("Remove the live array and keep only the originals"))
+                    .clicked()
+                {
+                    app.canvas.ghost.clear();
+                    app.remove_array(id);
+                }
+            });
+        }
+        ui.add_space(space::S);
         let a = &mut app.tools.array;
-        let field = |ui: &mut egui::Ui, v: &mut f64, lo: f64, hi: f64, dec: usize, unit: &str| {
-            if unit == "mm" { crate::widgets::len(ui, [70.0, 24.0], v, lo, hi, 0.25, dec, ""); ui.weak(crate::widgets::len_unit(ui)); }
-            else {
-                if unit == "°" { crate::widgets::num_kind(ui, [70.0, 24.0], v, lo, hi, 1.0, dec, "", crate::widgets::NumberKind::Angle); }
-                else { crate::widgets::num(ui, [70.0, 24.0], v, lo, hi, 1.0, dec, ""); }
-                ui.weak(unit);
-            }
-        };
+        let mode = if a.along { 2 } else { a.circular as usize };
+        let (chosen, _) = fields::choice(
+            ui,
+            "array_mode",
+            ui.available_width(),
+            &[tr("Grid"), tr("Circle"), tr("Path")],
+            &[
+                tr("Rows and columns"),
+                tr("Around a centre point"),
+                tr("Along a line or curve"),
+            ],
+            mode,
+        );
+        if let Some(i) = chosen {
+            (a.circular, a.along) = (i == 1, i == 2);
+            a.picking &= i == 2;
+        }
+        ui.add_space(space::S);
+        match (a.along, a.circular) {
+            (true, _) => app.array_path_rows(ui),
+            (_, true) => app.array_circle_rows(ui),
+            _ => grid_rows(ui, &mut app.tools.array),
+        }
+    }
+
+    fn array_circle_rows(&mut self, ui: &mut Ui) {
+        let app = self;
+        let [x0, y0, ..] = app.sheet().rect();
+        let a = &mut app.tools.array;
         // the centre counts from the corner of the active sheet
-        let from_corner = |ui: &mut egui::Ui, v: &mut f64, corner: f64| {
-            let mut at = *v - corner;
-            field(ui, &mut at, -100000.0, 100000.0, 2, "mm");
-            if at != *v - corner { *v = at + corner; }
+        let (mut x, mut y) = (a.cx - x0, a.cy - y0);
+        let out = Section::new("array_circle")
+            .number(
+                "count",
+                tr("Copies"),
+                FieldKind::Count { min: 2, max: 200 },
+                &mut a.count,
+            )
+            .number(
+                "angle",
+                tr("Angle"),
+                FieldKind::Angle {
+                    min: -360.0,
+                    max: 360.0,
+                },
+                &mut a.angle,
+            )
+            .number("cx", tr("Centre X"), PLACE, &mut x)
+            .number("cy", tr("Centre Y"), PLACE, &mut y)
+            .check("rotate", tr("Turn the copies"), &mut a.rotate)
+            .tip(tr(
+                "Off: the copies keep their orientation and only move round the circle",
+            ))
+            .show(ui);
+        if out.changed("cx") {
+            a.cx = x + x0;
+        }
+        if out.changed("cy") {
+            a.cy = y + y0;
+        }
+    }
+
+    fn array_path_rows(&mut self, ui: &mut Ui) {
+        let app = self;
+        let path = (app.tools.array.path).and_then(|id| app.shape_in_place(id));
+        let chosen = match path {
+            Some(l) => match app.doc.data().loops.iter().position(|x| x.id == l.id) {
+                Some(i) => tr_f("shape {n}", &[("n", &(i + 1))]),
+                None => tr("a shape in a group").to_string(),
+            },
+            None => tr("none chosen").to_string(),
         };
-        // the same label columns in both modes, so the dialog does not change width when you switch
-        let l1 = [tr("Columns"), tr("Gap X"), tr("Pitch X"), tr("Row shift"), tr("Copies"), tr("Centre X")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
-        let l3 = [tr("Rows"), tr("Gap Y"), tr("Pitch Y"), tr("Angle"), tr("Centre Y")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
-        egui::Grid::new("array_grid").num_columns(4).spacing([10.0, 8.0]).show(ui, |ui| {
-            if a.along {
-                crate::toolmgr::rlabel(ui, l1, tr("Copies")); field(ui, &mut a.pcount, 1.0, 200.0, 0, "");
-                ui.horizontal(|ui| {
-                    let label = if a.picking { tr("Click a shape\u{2026}") } else { tr("Pick path") };
-                    if ui.add(crate::theme::components::toggle(ui, label, a.picking)).on_hover_text(tr("Then click the line or curve the copies should follow")).clicked() { a.picking = !a.picking; }
-                    let n = path.as_ref().map(|l| app.doc.data().loops.iter().position(|x| x.id == l.id));
-                    ui.weak(match n { Some(Some(i)) => tr_f("shape {n}", &[("n", &(i + 1))]), Some(None) => tr("a shape in a group").to_string(), None => tr("none chosen").to_string() });
-                });
-                ui.end_row();
-            } else if !a.circular {
-                crate::toolmgr::rlabel(ui, l1, tr("Columns")); field(ui, &mut a.cols, 1.0, 100.0, 0, "");
-                crate::toolmgr::rlabel(ui, l3, tr("Rows")); field(ui, &mut a.rows, 1.0, 100.0, 0, "");
-                ui.end_row();
-                let (lx, ly) = if a.centres { (tr("Pitch X"), tr("Pitch Y")) } else { (tr("Gap X"), tr("Gap Y")) };
-                crate::toolmgr::rlabel(ui, l1, lx); field(ui, &mut a.gap_x, -10000.0, 10000.0, 2, "mm");
-                crate::toolmgr::rlabel(ui, l3, ly); field(ui, &mut a.gap_y, -10000.0, 10000.0, 2, "mm");
-                ui.end_row();
-                crate::toolmgr::rlabel(ui, l1, tr("Row shift")); field(ui, &mut a.row_shift, -10000.0, 10000.0, 2, "mm");
-                ui.end_row();
-            } else {
-                crate::toolmgr::rlabel(ui, l1, tr("Copies")); field(ui, &mut a.count, 2.0, 200.0, 0, "");
-                crate::toolmgr::rlabel(ui, l3, tr("Angle")); field(ui, &mut a.angle, -360.0, 360.0, 1, "°");
-                ui.end_row();
-                crate::toolmgr::rlabel(ui, l1, tr("Centre X")); from_corner(ui, &mut a.cx, x0);
-                crate::toolmgr::rlabel(ui, l3, tr("Centre Y")); from_corner(ui, &mut a.cy, y0);
-                ui.end_row();
-            }
-        });
-        if !a.circular && !a.along {
-            ui.add_space(4.0);
-            crate::widgets::check(ui, &mut a.virtual_array, tr("Live array")).tip(tr("Keep copies synced with the originals until flattened; edits to the originals update every copy"));
-            ui.add_space(2.0);
-            egui::CollapsingHeader::new(tr("Advanced")).default_open(false).show(ui, |ui| {
-                crate::widgets::check(ui, &mut a.centres, tr("Space from centres")).tip(tr("Off: gap between edges. On: distance between centres of neighbouring copies"));
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(tr("Col shift"));
-                    field(ui, &mut a.col_shift, -10000.0, 10000.0, 2, "mm");
-                });
-                ui.add_space(4.0);
-                ui.horizontal(|ui| {
-                    ui.label(tr("Mirror alternate columns:"));
-                    crate::widgets::check(ui, &mut a.mir_col_x, tr("X"));
-                    crate::widgets::check(ui, &mut a.mir_col_y, tr("Y"));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr("Mirror alternate rows:"));
-                    crate::widgets::check(ui, &mut a.mir_row_x, tr("X"));
-                    crate::widgets::check(ui, &mut a.mir_row_y, tr("Y"));
-                });
-                ui.horizontal(|ui| {
-                    ui.label(tr("Reverse direction:"));
-                    crate::widgets::check(ui, &mut a.rev_x, tr("X"));
-                    crate::widgets::check(ui, &mut a.rev_y, tr("Y"));
-                });
-            });
-        }
-        if a.circular || a.along {
-            ui.add_space(4.0);
-            crate::widgets::check(ui, &mut a.rotate, tr("Turn the copies")).tip(if a.along { tr("Off: the copies keep their orientation. On: they turn to follow the direction of the path") } else { tr("Off: the copies keep their orientation and only move round the circle") });
-        }
-        let editing_id = a.editing.filter(|_| !a.circular && !a.along);
-        let mine = app.tools.note.as_ref().filter(|(k, _)| *k == "array").map(|(_, m)| m);
-        if let Some(n) = pnote.as_ref().or(mine) { crate::msg::line(ui, crate::app::Level::Warning, n); }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let apply_lbl = if editing_id.is_some() { tr("Update") } else { tr("Apply") };
-            if ui.add_enabled(n > 0, egui::Button::new(apply_lbl)).on_disabled_hover_text(tr("Select the shapes to copy first")).on_hover_text(tr("Do it and keep the window open, to go again")).clicked() { apply = true; }
-            if let Some(id) = editing_id {
-                if ui.button(tr("Flatten")).on_hover_text(tr("Turn the live copies into independent shapes")).clicked() { flatten = Some(id); }
-                if ui.button(tr("Remove")).on_hover_text(tr("Remove the live array and keep only the originals")).clicked() { remove_id = Some(id); }
-            }
-            if ui.button(tr("Close")).clicked() { close = true; }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                crate::widgets::check(ui, &mut app.canvas.preview_on, tr("Preview")).tip(tr("Show the result in the drawing while you change the values"));
-            });
-        });
-        });
-    }));
-    if apply {
-        app.canvas.ghost.clear();
-        if app.run_tool("array", |a| a.array_selection()) {
-            app.tools
-                .array
-                .load_from(app.doc.data(), app.doc.selection());
-        }
-    }
-    if let Some(id) = flatten {
-        app.canvas.ghost.clear();
-        app.flatten_array(id);
-    }
-    if let Some(id) = remove_id {
-        app.canvas.ghost.clear();
-        app.remove_array(id);
-    }
-    if close {
-        app.tools.array.open = false;
-        app.tools.array.picking = false;
+        let a = &mut app.tools.array;
+        let label = match a.picking {
+            true => tr("Click a shape\u{2026}"),
+            false => tr("Pick path"),
+        };
+        let wide = [tr("Click a shape\u{2026}"), tr("Pick path")]
+            .iter()
+            .map(|s| crate::panels::tw(ui, s))
+            .fold(0.0_f32, f32::max)
+            + 2.0 * ui.spacing().button_padding.x
+            + 2.0;
+        let picking = &mut a.picking;
+        Section::new("array_path")
+            .custom("path", tr("Path"), wide, |ui, _| {
+                let mut r = ui.add(crate::theme::components::toggle(ui, label, *picking));
+                if r.clicked() {
+                    *picking = !*picking;
+                    r.mark_changed();
+                }
+                r
+            })
+            .tip(tr(
+                "Then click the line or curve the copies should follow",
+            ))
+            .note(chosen)
+            .number(
+                "pcount",
+                tr("Copies"),
+                FieldKind::Count { min: 1, max: 200 },
+                &mut a.pcount,
+            )
+            .check("rotate", tr("Turn the copies"), &mut a.rotate)
+            .tip(tr(
+                "Off: the copies keep their orientation. On: they turn to follow the direction of the path",
+            ))
+            .show(ui);
     }
 }
 
@@ -655,7 +752,7 @@ mod tests {
         assert_eq!(a.doc.data().loops.len(), 6);
     }
 
-    /// The window counts a group as a group, as the bar over the drawing does.
+    /// The tool counts a group as a group, as the bar over the drawing does.
     #[test]
     fn a_selected_group_is_called_a_group() {
         let mut a = app_with_rect();
@@ -668,10 +765,10 @@ mod tests {
         let ctx = egui::Context::default();
         a.tools.array.open = true;
         let mut said = String::new();
-        // the window measures itself first
         for _ in 0..3 {
             let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
-                dialog(ui.ctx(), &mut a);
+                a.follow_array();
+                a.array_form(ui);
             });
             said = format!("{:?}", out.shapes);
         }
@@ -700,7 +797,7 @@ mod tests {
         );
     }
 
-    /// The ring starts round the middle of the active sheet, also when another one became active after the window was used, and the
+    /// The ring starts round the middle of the active sheet, also when another one became active after the tool was used, and the
     /// fields count from that sheet's corner.
     #[test]
     fn the_centre_of_a_circle_is_of_the_active_sheet() {
@@ -713,7 +810,8 @@ mod tests {
             let mut said = String::new();
             for _ in 0..3 {
                 let out = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| {
-                    dialog(ui.ctx(), a);
+                    a.follow_array();
+                    a.array_form(ui);
                 });
                 said = format!("{:?}", out.shapes);
             }
@@ -786,7 +884,7 @@ mod tests {
     }
 
     #[test]
-    fn an_apply_that_changes_nothing_talks_in_the_window_not_the_banner() {
+    fn an_apply_that_changes_nothing_talks_in_the_tool_not_the_banner() {
         let mut a = app_with_rect();
         a.tools.array.cols = 1.0;
         a.tools.array.rows = 1.0;

@@ -2,7 +2,8 @@
 //! browser app's "Tool library" dialog. Libraries live in the user's config directory.
 //!
 //! By part: `config` (the config folder and the libraries file), `library` (the library row and what it does), `list` (the tool list
-//! and its buttons) and `form` (the tool editor). Here: the window that holds them.
+//! and its buttons) and `form` (the tool editor), and `wanted` (a tool added for
+//! the list that opened the library). Here: the window that holds them.
 use crate::app::App;
 use crate::csd::ShowFollowing;
 use eframe::egui::{self, Align, Layout, Sense, Ui};
@@ -12,6 +13,7 @@ mod config;
 mod form;
 mod library;
 mod list;
+mod wanted;
 
 pub use config::{
     config_dir, import_legacy_config, legacy_import_message, libs_path, load_tool_libs,
@@ -19,6 +21,7 @@ pub use config::{
 use form::tool_form;
 use library::{lib_row, ready_window, LibAct};
 use list::tool_list;
+pub use wanted::Wanted;
 
 /// The ink shown for a pen with no colour of its own.
 pub const DEFAULT_INK: [u8; 3] = [24, 28, 48];
@@ -76,6 +79,7 @@ pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
         app.libs.tool_libs.repair();
         app.tools_edited();
         app.save_tool_libs();
+        app.choose_added_tool();
     }
 }
 

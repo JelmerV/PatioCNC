@@ -27,7 +27,7 @@ use super::number;
 use crate::theme::{self, space};
 use draw::draw_line;
 pub(crate) use draw::focus_help;
-pub use plan::seg_width;
+pub use plan::{seg_width, tool_width};
 use plan::{Group, Plan};
 
 mod draw;

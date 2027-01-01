@@ -6,21 +6,7 @@ use super::*;
 #[test]
 fn every_dialog_moves_with_its_header() {
     let mut problems = vec![];
-    let unlisted: [(&str, Setup); 5] = [
-        ("tile fill", |a| a.open_tool_window(ToolWin::TileFill)),
-        ("linked offset", |a| {
-            let id = a.doc.data().loops[0].id;
-            a.doc.set_selection([id].into_iter().collect());
-            let feature = patiocnc_core::shapes::linked::Feature::Offset {
-                offset: patiocnc_core::shapes::LinkedOffset {
-                    source: id,
-                    distance_mm: 2.0,
-                    side: patiocnc_core::shapes::OffsetSide::Outside,
-                },
-            };
-            a.open_tool_window(ToolWin::TileFill);
-            a.tools.tile_fill.open_geometry(None, feature);
-        }),
+    let unlisted: [(&str, Setup); 3] = [
         ("history", |a| a.ui.win.history = true),
         ("compare", |a| {
             a.doc.capture_saved_data();

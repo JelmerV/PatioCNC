@@ -331,6 +331,7 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
                 let mut t = toollib::new_tool_from(sel.as_ref(), false, sys);
                 t.sys = sys.into();
                 app.libs.tool_sel = t.id.clone();
+                app.libs.tools_added.push(t.id.clone());
                 app.libs.tool_libs.current_mut().tools.push(t);
                 app.tools_edited();
                 app.libs.tool_msg.clear();
@@ -347,6 +348,7 @@ fn tool_buttons(ui: &mut Ui, app: &mut App) {
                 let sys = if app.ui.disp_in { "in" } else { "mm" };
                 let t = toollib::new_tool_from(sel.as_ref(), true, sys);
                 app.libs.tool_sel = t.id.clone();
+                app.libs.tools_added.push(t.id.clone());
                 app.libs.tool_libs.current_mut().tools.push(t);
                 app.tools_edited();
                 app.libs.tool_msg.clear();

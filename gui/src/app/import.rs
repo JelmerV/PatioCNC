@@ -4,6 +4,7 @@ use super::*;
 use crate::app::actions::ActionId;
 use crate::clipboard::{read_artwork, Artwork};
 use crate::imagechoice::{Pick, Picture};
+use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 use patiocnc_core::imports::passes::{self, Finding, Preview};
 use patiocnc_core::imports::{self, Artifact, Kind};
@@ -29,6 +30,15 @@ fn import_file_dialog(kind: Kind) -> rfd::FileDialog {
         }
     }
     dlg.add_filter(tr("All files"), &["*"])
+}
+
+/// The steps that usually follow an import, offered under its summary while the imported drawing stays selected.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NextSteps {
+    pub selection: Selection,
+    /// What the inspections of the drawing offer, and the version of the project they looked at.
+    pub offers: Vec<Preview>,
+    pub version: u64,
 }
 
 impl App {
@@ -340,11 +350,22 @@ impl App {
         } else {
             (corner[0] - b[0], corner[1] - b[1])
         };
-        let mut note = imp.warnings.clone();
+        let mut note = vec![patiocnc_core::i18n::tr_nf(
+            imp.loops.len() as u64,
+            "Imported {name}: {n} shape, {w} × {h} mm.",
+            "Imported {name}: {n} shapes, {w} × {h} mm.",
+            &[
+                ("name", &gname),
+                ("w", &format!("{bw:.1}")),
+                ("h", &format!("{bh:.1}")),
+            ],
+        )];
+        note.extend(imp.warnings.iter().cloned());
         type Until = fn(Selection) -> super::NoteUntil;
         let mut sentences: Vec<(Until, String)> = Vec::new();
         let mut offers = Vec::new();
-        let mut informational = Vec::new();
+        // the summary is news, not a problem
+        let mut informational = vec![0];
         for report in passes::inspect(passes::PASSES, &imp) {
             offers.extend(report.offer);
             match report.finding {
@@ -401,38 +422,47 @@ impl App {
             shapes = done.selection;
         }
         self.canvas.mode = Mode::Select;
-        if note.is_empty() {
-            self.ui.error = None;
+        // a warning when anything needs fixing (open contours, a drawing larger than the stock); the joints note alone is
+        // information (maintainer decision on the import offers review)
+        let level = if informational.len() == note.len() {
+            Level::Info
         } else {
-            // a warning when anything needs fixing (open contours, a drawing larger than the stock); the joints note alone is
-            // information (maintainer decision on the import offers review)
-            let level = if informational.len() == note.len() {
-                Level::Info
-            } else {
-                Level::Warning
-            };
-            self.say(level, note.join(" "));
-        }
+            Level::Warning
+        };
+        self.say(level, note.join(" "));
         self.ui.notes = (sentences.into_iter())
             .map(|(until, text)| (until(shapes.clone()), text))
             .collect();
-        self.ui.import_offers = (!offers.is_empty())
-            .then(|| (self.doc.edit_ver(), self.doc.selection().clone(), offers));
+        let selection = self.doc.selection().clone();
+        let summary = super::NoteUntil::Selected(selection.clone());
+        self.ui.notes.push((summary, note.swap_remove(0)));
+        self.ui.import_offers = Some(NextSteps {
+            selection,
+            offers,
+            version: self.doc.edit_ver(),
+        });
     }
 
-    pub fn import_buttons(&mut self, ui: &mut eframe::egui::Ui) {
-        let Some((version, selection, offers)) = &self.ui.import_offers else {
+    /// The next steps under the summary of an import: check the size, clean up, place, cut whole layers. They go, with the summary,
+    /// when something else is selected; what an inspection offered goes with the first edit, which it knows nothing of.
+    pub fn import_buttons(&mut self, ui: &mut egui::Ui) {
+        let Some(next) = &mut self.ui.import_offers else {
             return;
         };
-        if self.ui.error.is_none()
-            || *version != self.doc.edit_ver()
-            || selection != self.doc.selection()
-        {
+        if self.ui.error.is_none() || next.selection != *self.doc.selection() {
             self.ui.import_offers = None;
+            self.clear_fixed_notes();
             return;
         }
-        let offers = offers.clone();
+        if next.version != self.doc.edit_ver() {
+            next.offers.clear();
+        }
+        let offers = next.offers.clone();
         ui.horizontal_wrapped(|ui| {
+            let size = ui.button(tr("Check the size")).on_hover_text(tr("Goes to the width of the drawing in the inspector. A wrong size often comes from a file without units"));
+            if size.clicked() {
+                self.check_size(ui.ctx());
+            }
             for offer in offers {
                 let (id, label) = match offer {
                     Preview::Clean => (
@@ -441,12 +471,49 @@ impl App {
                     ),
                     Preview::FitJoints => (ActionId::FitJoints, tr("Fit joints to the stock")),
                 };
-                if self.action_button(ui, id, eframe::egui::Button::new(label)) {
-                    self.ui.import_offers = None;
-                    break;
-                }
+                self.action_button(ui, id, egui::Button::new(label));
             }
+            let place = tr(patiocnc_core::tools::align::DESCRIPTOR.name);
+            self.action_button(ui, ActionId::Align, egui::Button::new(place));
+            self.layer_buttons(ui);
         });
+    }
+
+    /// The imported layers as a menu: a layer, then the operation that cuts all of it.
+    fn layer_buttons(&mut self, ui: &mut egui::Ui) {
+        let d = self.doc.data();
+        let selected = self.doc.selection().iter().copied().collect();
+        let shapes = patiocnc_core::parts::lift::placed_shapes(d, &selected);
+        let layers: Vec<_> = (d.all_layers().into_iter())
+            .filter(|l| shapes.iter().any(|s| d.layer_of(s) == l.id))
+            .collect();
+        let menu = crate::widgets::menu_button(ui, tr("Cut whole layers"), |ui| {
+            let mut act = None;
+            for layer in &layers {
+                let name = egui::RichText::new(&layer.name);
+                let kinds = crate::widgets::menu_button(ui, name, |ui| {
+                    crate::objlist::layer_operations(ui, d, layer.id)
+                });
+                act = act.or(kinds.inner.flatten());
+            }
+            act
+        });
+        menu.response.on_hover_text(tr(
+            "Adds an operation that cuts every shape on a layer, also the ones drawn on it later",
+        ));
+        match menu.inner.flatten() {
+            Some(Ok(kind)) => self.add_layer_operation(ui, kind),
+            Some(Err(why)) => self.blocked(tr(why)),
+            None => {}
+        }
+    }
+
+    /// Takes the keyboard to the width of what is selected, in the inspector.
+    fn check_size(&mut self, ctx: &egui::Context) {
+        self.ui.step = super::Step::Design;
+        self.ui.inspector = None;
+        self.ui.reveal_panel(crate::frame::Side::Right);
+        crate::panels::type_width(ctx);
     }
 }
 #[cfg(test)]

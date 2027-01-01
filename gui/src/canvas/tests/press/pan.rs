@@ -117,31 +117,23 @@ fn a_tap_of_space_presses_the_button_wherever_the_pointer_is() {
     assert_eq!(changes(true), there);
 }
 
-/// The windows of the tools lie beside the drawing too. A tap of Space applies or closes some of them.
+/// The open tool lies beside the drawing too. A tap of Space applies or closes it.
 #[test]
-fn a_pan_presses_nothing_in_a_tool_window() {
-    use crate::app::ToolWin::{self, *};
-    let windows: [(ToolWin, &str); 4] = [
-        (Array, "/array"),
-        (TileFill, "/tile_fill"),
-        (Surface, "/surface"),
-        (Relief, "/reliefgen"),
-    ];
-    for (window, file) in windows {
+fn a_pan_presses_nothing_in_an_open_tool() {
+    use crate::app::ToolWin::*;
+    for tool in [Array, TileFill, Surface, Relief] {
         let changed = |pan: bool| {
             let change = |tabs: &usize| {
                 let mut w = Window::new(&CASES[4]);
-                w.app.open_tool_window(window);
+                w.app.open_tool_window(tool);
                 w.rest();
                 w.rest();
-                if w.fields.iter().any(|f| f.0.contains(file)) {
-                    w.focus(file);
-                }
+                w.focus("fields/");
                 for _ in 0..*tabs {
                     w.key(Key::Tab, Modifiers::NONE);
                 }
                 let was = (w.drawing(), w.steps());
-                assert!(w.app.tools.any_open(), "{file}");
+                assert!(w.app.tools.any_open(), "{tool:?}");
                 if pan {
                     w.pan([10.0, 10.0], PointerButton::Primary, false);
                 } else {
@@ -152,8 +144,8 @@ fn a_pan_presses_nothing_in_a_tool_window() {
             };
             (0..=12).filter(change).count()
         };
-        assert!(changed(false) > 0, "{file}");
-        assert_eq!(changed(true), 0, "{file}");
+        assert!(changed(false) > 0, "{tool:?}");
+        assert_eq!(changed(true), 0, "{tool:?}");
     }
 }
 

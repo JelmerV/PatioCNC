@@ -376,14 +376,14 @@ fn esc_clears_the_measurement_before_the_selection_and_then_the_tool() {
     assert_eq!(r.app.canvas.mode, Mode::Select);
 }
 
-/// Esc ends whichever tool is open first, through the registry: the tool host's and every one of `WINDOWS`
+/// Esc ends whichever tool is open first, through the registry: the tool host's and every one of `OWN_TOOLS`
 /// (Surface and Relief from shapes included); the selection stays for the next press.
 #[test]
-fn esc_closes_any_tool_window_before_the_selection() {
-    use crate::app::tool_windows::WINDOWS;
+fn esc_closes_any_tool_before_the_selection() {
+    use crate::app::tool_windows::OWN_TOOLS;
     use crate::app::ToolWin;
     let shape = ToolWin::Shape(patiocnc_core::tools::offset::ID);
-    for w in WINDOWS.iter().map(|w| w.id).chain([shape]) {
+    for w in OWN_TOOLS.iter().map(|w| w.id).chain([shape]) {
         let mut r = Rig::new();
         let id = r.line([10.0, 80.0], [60.0, 80.0]);
         r.app.doc.set_selection([id].into_iter().collect());

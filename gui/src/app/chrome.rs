@@ -34,7 +34,7 @@ pub struct Windows {
 }
 
 impl Windows {
-    /// Read-only windows have no local edit to cancel before closing.
+    /// Esc closes the read-only windows, which have no edit to cancel, and the managers, whose changes are kept as they are made.
     pub fn dismiss_info(&mut self, ctx: &eframe::egui::Context, id: eframe::egui::Id) {
         use eframe::egui;
         // Window::new hashes the optional text of its title atoms.
@@ -51,8 +51,23 @@ impl Windows {
                 && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
             {
                 *open = false;
-                break;
+                return;
             }
+        }
+        // these have something to finish as they close, so they close by their own header; Esc in a text field leaves the field first
+        let managers = [
+            "Tool library",
+            "Add a ready-made library",
+            "Machines",
+            "Preferences",
+            "History",
+            "Check for updates",
+        ];
+        if managers.iter().any(|title| id == window(title))
+            && !crate::canvas::left_text_field(ctx)
+            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+        {
+            crate::csd::close_dialog(ctx, id);
         }
     }
 }
@@ -117,9 +132,11 @@ pub struct Chrome {
     /// A message for the status bar, taken (and shown for a few seconds) the next time it is drawn.
     pub note: Option<String>,
     /// Preview actions are valid only for the revision and selection just imported.
-    pub import_offers: Option<(u64, Selection, Vec<patiocnc_core::imports::passes::Preview>)>,
+    pub import_offers: Option<super::import::NextSteps>,
     /// The document version that the message tells of a change to, for its Undo button.
     pub undo_offer: Option<u64>,
+    /// The document version that a message without that button is about: it goes with the next edit as well.
+    pub true_at: Option<u64>,
     /// What the last size typed for a sheet said.
     pub board_told: Option<super::sheets::BoardTold>,
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
@@ -241,6 +258,7 @@ impl Chrome {
             note: None,
             import_offers: None,
             undo_offer: None,
+            true_at: None,
             board_told: None,
             notes: Vec::new(),
             radius_typed: None,
@@ -306,7 +324,7 @@ impl Chrome {
             self.after_save.take_if(|a| matches!(a, Action::Quit));
         }
         self.import_offers = None;
-        self.undo_offer = None;
+        (self.undo_offer, self.true_at) = (None, None);
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);
     }
@@ -377,3 +395,6 @@ impl Chrome {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;

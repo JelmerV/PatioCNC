@@ -347,7 +347,7 @@ pub static ACTIONS: &[Action] = &[
     act!(New, n_("New project"), File, Any, keys: [cmd(Key::N)], palette: Some("file blank"), why: ok, run: |a, _| a.request(Request::New)),
     act!(Open, n_("Open project…"), File, Any, keys: [cmd(Key::O)], palette: Some("file load"), why: ok, run: |a, _| a.open_dialog()),
     act!(ImportVectors, n_("Import vectors…"), File, Design, keys: [cmd(Key::I)], palette: Some("svg dxf pdf file"), why: ok, run: |a, _| a.import_dialog()),
-    act!(ImportBitmap, n_("Import bitmap…"), File, Design, keys: [], palette: Some("picture photo image png jpg"), why: ok, run: |a, _| a.import_bitmap_dialog()),
+    act!(ImportBitmap, n_("Import picture…"), File, Design, keys: [], palette: Some("bitmap photo image png jpg"), why: ok, run: |a, _| a.import_bitmap_dialog()),
     act!(ImportModel, n_("Import 3D model…"), File, Design, keys: [], palette: Some("stl relief mesh"), why: ok, run: |a, _| a.import_model_dialog()),
     act!(Save, n_("Save"), File, Any, keys: [cmd(Key::S)], palette: Some("file write project"), why: ok, run: |a, _| a.save()),
     act!(SaveAs, n_("Save as…"), File, Any, keys: [cmd_shift(Key::S)], palette: Some("file write copy"), why: ok, run: |a, _| a.save_as_dialog()),
@@ -408,7 +408,6 @@ pub static ACTIONS: &[Action] = &[
         a.choose_tool(Mode::Text);
         // the key that opened the window must not be typed into it
         ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
-        a.tools.text.focus = true;
     }),
     act!(ToolTrim, n_("Trim / extend"), Draw, Design, keys: [plain(Key::X)], palette: Some("tool cut lines"), why: ok, run: |a, _| a.choose_tool(Mode::Trim)),
     act!(ToolMeasure, n_("Measure"), Draw, Any, keys: [plain(Key::M)], palette: Some("distance angle"), why: ok, run: |a, _| { if a.ui.step == Step::Export { a.ui.step = Step::Design; } a.choose_tool(Mode::Measure) }),
@@ -472,7 +471,7 @@ pub static ACTIONS: &[Action] = &[
     act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Outside)),
     act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
     // View
-    act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),
+    act!(Fit, n_("Zoom to fit"), View, Any, keys: [plain(Key::F)], palette: Some("fit stock view bed"), why: ok, run: |a, _| a.fit_view()),
     overlay_act!(TOOLPATH),
     toggle!(
         ShowRapids,

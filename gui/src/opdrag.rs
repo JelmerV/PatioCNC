@@ -12,20 +12,12 @@ pub(crate) fn cancel(ctx: &egui::Context) {
     ctx.data_mut(|d| d.remove::<OperationId>(key()));
 }
 
-pub fn handle(ui: &Ui, rect: Rect, id: OperationId) {
-    let r = ui
-        .interact(
-            rect,
-            ui.scope_id().with(("operation_grip", id)),
-            // The row owns Alt+arrows. A pointer-only grip is a dead Tab stop.
-            egui::Sense::drag() - egui::Sense::focusable_noninteractive(),
-        )
-        .on_hover_cursor(egui::CursorIcon::Grab)
-        .on_hover_text(patiocnc_core::i18n::tr("Drag to reorder operation"));
-    if r.drag_started() {
+/// A row that senses clicks and drags: a drag takes the operation along, a click stays the row's own.
+pub fn follow(ui: &Ui, row: &egui::Response, id: OperationId) {
+    if row.drag_started_by(egui::PointerButton::Primary) {
         ui.data_mut(|d| d.insert_temp(key(), id));
     }
-    if r.dragged() {
+    if active(ui.ctx()) && row.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
     }
 }

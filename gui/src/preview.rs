@@ -1,6 +1,7 @@
 //! Previews for the tools that change the drawing: the tool is run for real on a scratch copy, what it would change is kept as a
 //! "ghost" drawn over the canvas, and everything is put back. Applying then does exactly what the ghost showed.
 use crate::app::App;
+use patiocnc_core::expand::{CellId, ShapeRef};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
 use std::collections::BTreeSet;
@@ -8,6 +9,14 @@ use std::hash::{Hash, Hasher};
 
 /// Drawings with more shapes than this get no preview: comparing before and after would make typing sluggish.
 pub(crate) const MAX_SHAPES: usize = 2000;
+
+/// One shape of one copy in a live array: the original, the group it is in, and the cell.
+pub type ArrayCopy = (ObjectId, Option<ObjectId>, CellId);
+
+/// The copy that `from` is, if it is one.
+pub fn array_copy(from: &ShapeRef) -> Option<ArrayCopy> {
+    Some((from.shape, from.within, from.cell?))
+}
 
 #[derive(Default)]
 pub struct Ghost {
@@ -22,6 +31,8 @@ pub struct Ghost {
     pub hide: BTreeSet<usize>,
     /// The same for shapes of placed groups, by id.
     pub hide_placed: BTreeSet<ObjectId>,
+    /// The copies in live arrays that it would replace or remove; those that stay as they are keep being drawn.
+    pub hide_copies: BTreeSet<ArrayCopy>,
     /// The sheets it would add, mm.
     pub sheets: Vec<[f64; 4]>,
     /// They were not looked for on the screen yet: the view zooms out when they are not all in it.
@@ -134,6 +145,7 @@ impl App {
         let after_exp = patiocnc_core::expand::cutting(&after);
         let mut used = vec![false; after_exp.loops.len()];
         let (mut hide, mut hide_placed) = (BTreeSet::new(), BTreeSet::new());
+        let mut hide_copies = BTreeSet::new();
         let of = &before_exp.provenance;
         for (i, l) in before_exp.data.loops.iter().enumerate() {
             match after_exp
@@ -144,14 +156,15 @@ impl App {
             {
                 Some(k) => used[k] = true,
                 None => match of.get(i) {
+                    Some(r) if r.cell.is_some() => hide_copies.extend(array_copy(r)),
                     Some(r) if r.instance.is_some() => {
                         hide_placed.insert(r.shape);
                     }
-                    Some(r) if r.cell.is_none() => {
+                    Some(r) => {
                         let loose = &self.doc.data().loops;
                         hide.extend(loose.iter().position(|l| l.id == r.shape));
                     }
-                    _ => {}
+                    None => {}
                 },
             }
         }
@@ -170,6 +183,7 @@ impl App {
             loops,
             hide,
             hide_placed,
+            hide_copies,
             // a better plan with as many leaves the view as it is
             sheets_unseen: sheets.len() > self.canvas.ghost.sheets.len(),
             sheets,

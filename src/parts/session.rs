@@ -29,7 +29,7 @@ pub(super) fn place_children(
         at: inst.clone(),
         outside: outside(d, p.id, &held),
         ops: ops_outside(d, p.id),
-        around: std::sync::Arc::new(crate::sheets::layout::around(d, inst.id)),
+        around: std::sync::Arc::new(crate::sheets::layout::around(d, inst.id, &held)),
         tabs: Default::default(),
     }));
 }

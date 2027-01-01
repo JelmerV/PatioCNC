@@ -581,7 +581,7 @@ impl App {
                 return Err(tr_f("Use a .{ext} file extension.", &[("ext", &ext)]));
             }
             let data = drawing_export::encode(&project, selection.as_ref(), format)
-                .ok_or_else(|| tr("There are no contours to export.").to_string())?;
+                .ok_or_else(|| tr("There are no outlines to export.").to_string())?;
             patiocnc_core::persist::write_atomic(&path, data.as_bytes()).map_err(|e| {
                 tr_f(
                     "Could not write {path}: {e}",
@@ -867,10 +867,8 @@ impl App {
                 tr_f("Export failed: {e}", &[("e", &e)]),
             ),
             Ok(done) => {
-                self.ui.error = None;
-                if let Some((level, said)) = said::said(&done) {
-                    self.say(level, said);
-                }
+                let (level, said) = said::said(&done);
+                self.say(level, said);
             }
         }
         false

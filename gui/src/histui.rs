@@ -175,14 +175,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                                     go = Some(Go::Redo(k));
                                 }
                             }
-                            let now = ui.add(
-                                crate::theme::components::toggle(
-                                    ui,
-                                    egui::RichText::new(tr("● Now")).strong(),
-                                    true,
-                                )
-                                .frame(false),
-                            );
+                            let ink = crate::theme::tokens(ui.ctx()).accent_text;
+                            let now =
+                                ui.label(egui::RichText::new(tr("● Now")).strong().color(ink));
                             now.on_hover_text(tr("The project as it is"));
                             for i in (0..n_undo).rev() {
                                 let label = app.doc.history().undo_label(i);

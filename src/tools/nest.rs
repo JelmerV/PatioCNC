@@ -71,7 +71,7 @@ pub const STEP_15: &str = "15";
 const STEPS: &[Choice] = &[
     Choice {
         key: STEP_NONE,
-        label: n_("None"),
+        label: n_("No turning"),
         tip: Some(n_("The parts keep their orientation")),
     },
     Choice {

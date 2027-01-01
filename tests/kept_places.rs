@@ -273,6 +273,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::link_preset", Other("the name of a preset")),
     ("project::move_to_layer", Runs(&[whole::layers])),
     ("project::put_plug_on_sheet", Runs(&[whole::inlay])),
+    ("project::choose_tool", Other("the cutters")),
     ("project::reassign_missing_tools", Other("the cutters")),
     ("project::replace_tools", Other("the cutters")),
     ("project::set_machine", Other("the machine")),

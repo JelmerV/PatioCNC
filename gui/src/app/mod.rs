@@ -332,6 +332,8 @@ pub enum NoteUntil {
     Closed(patiocnc_core::selection::Selection),
     /// the group is no longer a placed text (converted to outlines) or is gone
     NotText(i64),
+    /// another selection is made: what was imported is no longer in hand
+    Selected(patiocnc_core::selection::Selection),
     /// none of these rectangles is held to a smaller corner radius than this one (mm)
     Radius(patiocnc_core::selection::Selection, f64),
 }

@@ -240,7 +240,7 @@ pub fn popover(ctx: &egui::Context, app: &mut App) {
     if let Some((each, k)) = pick {
         align_selection(app, each, k);
     }
-    // a click outside the panel and its button closes it (Esc closes it with the other tool windows)
+    // a click outside the panel and its button closes it (Esc closes it with the other tools)
     let (clicked, pos) = ctx.input(|i| (i.pointer.any_pressed(), i.pointer.interact_pos()));
     let outside = pos.is_some_and(|p| !resp.response.rect.contains(p) && !btn.contains(p));
     if clicked && outside {

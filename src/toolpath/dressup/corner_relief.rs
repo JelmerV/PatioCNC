@@ -61,7 +61,7 @@ pub(in crate::toolpath) struct DesignCorner {
 /// Returns whether a cut of `role` cuts the wall to size and which side (`true` = inside shapes,
 /// `false` = outside shapes / notches) receives corner relief.
 ///
-/// Inner pocket rings (`gen > 0`), trochoidal loop rings (`loops: true`), on-line cuts and `Other`
+/// Inner pocket rings (`gen > 0`), trochoidal loop rings (`loops: true`) and on-line cuts
 /// never receive corner relief.
 pub(in crate::toolpath) fn cut_side(role: Role) -> Option<bool> {
     match role {
@@ -737,6 +737,5 @@ mod tests {
             None
         );
         assert_eq!(cut_side(Role::Line), None);
-        assert_eq!(cut_side(Role::Other), None);
     }
 }

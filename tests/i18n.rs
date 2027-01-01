@@ -103,8 +103,8 @@ fn a_text_that_quotes_a_label_uses_the_labels_translation() {
 }
 
 /// The same English text used in two places shares one translation. These places need another word than the first text's: the
-/// assistant's button and the finishing pass, a corner's relief and 3D relief, a joint's slot and the tool rack's, the fit of a
-/// joint and the view.
+/// assistant's button and the finishing pass, a corner's relief and 3D relief, a joint's slot and the tool rack's, shapes
+/// made to fit the stock and the view.
 #[test]
 fn words_with_two_meanings_have_a_text_for_each() {
     let source = |f: &str| std::fs::read_to_string(root().join(f)).unwrap();
@@ -112,7 +112,7 @@ fn words_with_two_meanings_have_a_text_for_each() {
         ("Finish", "Finishing", "src/opkind/fields.rs"),
         ("Relief", "3D relief", "gui/src/panels/project/gallery.rs"),
         ("Slot", "Rack slot", "src/setupsheet.rs"),
-        ("Fit", "Fit to stock", "gui/src/zoomcard.rs"),
+        ("Fit to stock", "Zoom to fit", "gui/src/zoomcard.rs"),
     ] {
         let code = source(file);
         assert!(!code.contains(&format!("(\"{one}\")")), "{file}: {one}");

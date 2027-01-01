@@ -297,14 +297,9 @@ pub struct ArcSeg {
 /// The largest gap between a chord and the arc it stands for, mm (the replay cuts an arc it reads into chords this fine too).
 pub const ARC_CHORD_TOL: f64 = 0.01;
 
-/// Points per turn of a circle of radius `r` mm, so the chords stay within [`ARC_CHORD_TOL`] of it (at least 13: steps of half a
+/// Points per turn of a circle of radius `r` mm, so the chords stay within `tol` mm of it (at least 13: steps of half a
 /// radian at most). Unlike the helical entry's own count (`dressup::entry`), the step has no lower limit, so a wide ring holds the
 /// tolerance too: these chords are a hole's finished wall.
-pub fn arc_steps(r: f64) -> usize {
-    arc_steps_within(r, ARC_CHORD_TOL)
-}
-
-/// [`arc_steps`] for chords within `tol` mm of the circle.
 pub fn arc_steps_within(r: f64, tol: f64) -> usize {
     let step = if r > tol {
         (2.0 * (1.0 - tol / r).acos()).min(0.5)

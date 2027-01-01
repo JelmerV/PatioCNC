@@ -162,7 +162,7 @@ fn the_blocked_actions_of_groups_say_why() {
     }
 }
 
-/// The Array window makes no live array of an inlay, and says why: the program would be refused.
+/// The Array tool makes no live array of an inlay, and says why: the program would be refused.
 #[test]
 fn a_live_array_of_an_inlay_is_refused_when_it_is_made() {
     let mut a = App::new(None);

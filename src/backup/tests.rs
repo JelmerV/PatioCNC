@@ -597,7 +597,10 @@ fn a_refused_machine_is_left_out_and_named() {
     );
     // as this version makes it: refused as a whole
     let e = Bundle::from_zip(&b.encode_zip().unwrap()).unwrap_err();
-    assert!(e.contains("machines/old") && e.contains("no safe Z"), "{e}");
+    assert!(
+        e.contains("machines/old") && e.contains("no safe height"),
+        "{e}"
+    );
     let mut own = b.clone();
     own.leave_out_refused_machines();
     let putia = b.get(MANIFEST).unwrap().replace(APP, "putiacnc-setup");
@@ -605,7 +608,7 @@ fn a_refused_machine_is_left_out_and_named() {
     let read = Bundle::from_zip(&b.encode_zip().unwrap()).unwrap();
     for (tag, b) in [("own", own), ("putia", read)] {
         assert_eq!(b.left_out.len(), 1, "{:?}", b.left_out);
-        assert!(b.left_out[0].contains("machines/old") && b.left_out[0].contains("no safe Z"));
+        assert!(b.left_out[0].contains("machines/old") && b.left_out[0].contains("no safe height"));
         assert!(!b.files.keys().any(|name| name.starts_with("machines/old")));
         let dir = temp(&format!("refused-{tag}"));
         restore(&b, &dir).unwrap();

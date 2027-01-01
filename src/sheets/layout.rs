@@ -3,7 +3,7 @@
 //! What moves with a sheet are [`Parcels`]: the drawn things that lie on it, each with what must stay with it (the originals of one live
 //! array, the letters of a text, a linked offset and its source). Everything moves by whole millimetres, so what is cut does not change.
 //! The copies of a live array follow their originals. When something cannot go with its sheet, the change is refused ([`Cuts`]).
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use super::divided::{self, Home, Homes};
 use super::effects::{taken_in, Cuts, Effects, Standings};
@@ -12,7 +12,8 @@ use crate::document::Remade;
 use crate::generators::relief;
 use crate::ids::{self, ObjectId, OperationId};
 use crate::model::{
-    Around, Clamp, Generated, LoopData, Operation, PartInstance, ProjectData, Sheet, Stock,
+    Around, Clamp, Generated, GridArray, Linked, LoopData, Operation, PartInstance, ProjectData,
+    Sheet, Stock,
 };
 use crate::nesting::Defs;
 use crate::parts::{self, lift};
@@ -88,8 +89,53 @@ pub(crate) fn relief_box(d: &ProjectData) -> Option<Box4> {
 /// project has round it.
 fn drawn(d: &ProjectData) -> Vec<Box4> {
     let mut out = drawn_beside(d, ObjectId::NONE);
-    out.extend(d.opened.iter().flat_map(|o| &o.around.drawn));
+    out.extend(drawn_around(d));
     out
+}
+
+/// The linked copies that the project has round an opened group, with the definitions as they are now.
+fn linked_around(d: &ProjectData) -> Option<ProjectData> {
+    let o = &d.opened.as_ref()?.around.linked;
+    if o.instances.is_empty() {
+        return None;
+    }
+    let known: HashSet<ObjectId> = d.parts.iter().map(|p| p.id).collect();
+    let others = o.parts.iter().filter(|p| !known.contains(&p.id));
+    Some(ProjectData {
+        parts: d.parts.iter().chain(others).cloned().collect(),
+        instances: o.instances.clone(),
+        arrays: o.arrays.clone(),
+        loops: o.loops.clone(),
+        relief: None,
+        opened: None,
+        ..d.clone()
+    })
+}
+
+/// The boxes of what the project has round an opened group: as it was opened, and its linked copies there as they are now.
+fn drawn_around(d: &ProjectData) -> Vec<Box4> {
+    let Some(o) = &d.opened else { return vec![] };
+    let mut out = o.around.drawn.clone();
+    if let Some(linked) = linked_around(d) {
+        out.extend(drawn_beside(&linked, ObjectId::NONE));
+    }
+    out
+}
+
+/// The boxes of what is cut outside an opened group, each with its operations: as [`drawn_around`].
+pub(crate) fn cut_around(d: &ProjectData) -> Vec<(Vec<OperationId>, Box4)> {
+    let Some(o) = &d.opened else { return vec![] };
+    let mut out = o.around.cut.clone();
+    if let Some(linked) = linked_around(d) {
+        let x = crate::expand::for_cutting(&linked);
+        out.extend(x.data.loops.iter().filter_map(cut_box));
+    }
+    out
+}
+
+/// The operations of a shape that is cut, and its box.
+fn cut_box(l: &LoopData) -> Option<(Vec<OperationId>, Box4)> {
+    (!l.ops.is_empty()).then(|| Some((l.ops.clone(), shapes::bbox(l)?)))?
 }
 
 /// [`drawn`] without placed group `group`, and without what is round an opened one.
@@ -107,12 +153,15 @@ fn drawn_beside(d: &ProjectData, group: ObjectId) -> Vec<Box4> {
         .collect()
 }
 
-/// What `d` has outside placed group `group`, for the drawing of that group once it is opened.
-pub(crate) fn around(d: &ProjectData, group: ObjectId) -> Around {
-    let mut out = d
-        .opened
-        .as_ref()
-        .map_or_else(Around::default, |o| (*o.around).clone());
+/// What `d` has outside placed group `group`, for the drawing of that group once it is opened. `held`: the definitions in it.
+pub(crate) fn around(d: &ProjectData, group: ObjectId, held: &HashSet<ObjectId>) -> Around {
+    let above = d.opened.as_ref().map(|o| &o.around);
+    let mut out = Around {
+        sheets: above.map_or_else(Vec::new, |a| a.sheets.clone()),
+        drawn: drawn_around(d),
+        cut: cut_around(d),
+        linked: Linked::default(),
+    };
     for s in &d.sheets {
         if !out.sheets.contains(&s.id) {
             out.sheets.push(s.id);
@@ -122,12 +171,70 @@ pub(crate) fn around(d: &ProjectData, group: ObjectId) -> Around {
     out.drawn.extend(drawn_beside(d, group));
     let x = crate::expand::for_cutting(d);
     let outside = (x.data.loops.iter().zip(&x.provenance))
-        .filter(|(l, from)| {
-            !l.ops.is_empty() && (from.instance != Some(group) || from.cell.is_some())
-        })
-        .filter_map(|(l, _)| Some((l.ops.clone(), shapes::bbox(l)?)));
-    out.cut.extend(outside);
+        .filter(|(_, from)| from.instance != Some(group) || from.cell.is_some());
+    out.cut.extend(outside.filter_map(|(l, _)| cut_box(l)));
+    if !held.is_empty() {
+        add_linked(&mut out.linked, d, group, held);
+        if let Some(above) = linked_around(d) {
+            add_linked(&mut out.linked, &above, ObjectId::NONE, held);
+        }
+    }
     out
+}
+
+/// Adds what `d` places of the definitions `held` outside placed group `group`: whole live arrays, as what they lay out about changes
+/// too, and else the copies.
+fn add_linked(out: &mut Linked, d: &ProjectData, group: ObjectId, held: &HashSet<ObjectId>) {
+    let defs = Defs::new(d);
+    let holds = |i: &PartInstance| (defs.levels(i).iter()).any(|l| held.contains(&l.part.id));
+    let of = |a: i64| d.instances.iter().filter(move |i| i.arr == Some(a));
+    let mut whole: HashMap<i64, i64> = HashMap::new();
+    for g in &d.arrays {
+        if of(g.id).any(|i| i.id == group) || !of(g.id).any(holds) {
+            continue;
+        }
+        // numbers of their own: an opened group counts its arrays from one again
+        let id = out.arrays.len() as i64 + 1;
+        whole.insert(g.id, id);
+        out.arrays.push(GridArray { id, ..g.clone() });
+    }
+    let now = |arr: Option<i64>| arr.and_then(|a| whole.get(&a)).copied();
+    for l in &d.loops {
+        if let Some(a) = now(l.arr) {
+            let arr = Some(a);
+            out.loops.push(LoopData { arr, ..l.clone() });
+        }
+    }
+    let mut used = vec![];
+    for i in &d.instances {
+        if let Some(a) = now(i.arr) {
+            let arr = Some(a);
+            used.push(i.part);
+            out.instances.push(PartInstance { arr, ..i.clone() });
+        }
+    }
+    let used = crate::nesting::reachable_from(d, used);
+    out.parts
+        .extend(d.parts.iter().filter(|p| used.contains(&p.id)).cloned());
+    for (top, cell) in crate::expand::placements(d) {
+        let array = cell.map_or(top.arr, |(a, ..)| Some(a));
+        if (top.id == group && cell.is_none()) || now(array).is_some() {
+            continue;
+        }
+        // the outermost ones: what is in them goes along
+        let mut inside: Vec<bool> = vec![];
+        for l in defs.levels(&top) {
+            let within = (l.parent).is_some_and(|k| inside.get(k).copied().unwrap_or(false));
+            let held = held.contains(&l.part.id);
+            if held && !within {
+                out.instances.push(PartInstance {
+                    arr: None,
+                    ..l.place.into_owned()
+                });
+            }
+            inside.push(held || within);
+        }
+    }
 }
 
 /// The corner of a new `w` × `h` mm sheet: right of the last one in rows of five, each row above the one before, at least [`GAP_MM`]
@@ -636,9 +743,11 @@ pub(crate) fn restock(
     })
 }
 
-/// What a new board has to say: what the sheet takes in, and what does not fit it.
-fn said(e: &Effects, note: Option<String>) -> Option<String> {
-    let all: Vec<String> = taken_in(e.started.len()).into_iter().chain(note).collect();
+/// What a new board of `d` has to say: what the sheet takes in, and what does not fit it.
+fn said(d: &ProjectData, e: &Effects, note: Option<String>) -> Option<String> {
+    let all: Vec<String> = (taken_in(d, e.started.len(), e.relief_started).into_iter())
+        .chain(note)
+        .collect();
     (!all.is_empty()).then(|| all.join(" "))
 }
 
@@ -658,7 +767,7 @@ pub(crate) fn set_size(
 /// [`Restocked::remade`].
 pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> (Option<String>, Remade) {
     match restock(d, 0, stock) {
-        Ok(done) => (said(&done.effects, done.note), done.remade),
+        Ok(done) => (said(d, &done.effects, done.note), done.remade),
         Err(e) => (Some(e.to_string()), Remade::default()),
     }
 }

@@ -17,6 +17,7 @@ mod inspector;
 mod navigator;
 mod operations;
 pub use cards::show_setting;
+pub use inspector::type_width;
 pub use navigator::show_objects;
 mod placement;
 mod sheets;
@@ -218,7 +219,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
     let rebuilding = app.tools.reliefgen.rebuilding();
     // what the cards ask for, in the order it happened: made below, when they are all drawn
     let mut asked: Vec<Intent> = Vec::new();
-    let mut open_tools = false;
+    let mut open_tools = None;
     let spd = app.tool_speed();
     // each operation's state for its card header, worked out once per edit and toolpath
     let op_states = if ops {
@@ -363,7 +364,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
                     },
                     out,
                 );
-                open_tools |= res.open_tools;
+                open_tools = res.open_tools.and_then(|s| Some((d.act?, s)));
                 saved_preset = res.saved_preset;
                 preset_update = res.preset_update;
                 plug_act = res.plug_act;
@@ -405,6 +406,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         );
     }
     if let Some((pocket, plug, to)) = plug_act {
+        let before = app.doc.data().clone();
         let r =
             patiocnc_core::commands::project::put_plug_on_sheet(&mut app.doc, pocket, plug, &to);
         if let Err(e @ patiocnc_core::document::edit::EditError::Sheets(_)) = &r {
@@ -412,6 +414,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         }
         app.command(r);
         app.doc.sel_mut().clear();
+        app.show_plug_sheet(&before, true);
     }
     if let Some(act) = obj_action {
         match act {
@@ -430,16 +433,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
             }
             crate::objlist::PanelAction::Blocked(why) => app.blocked(tr(why)),
             crate::objlist::PanelAction::AddOperation(layer, kind) => {
-                let had = app.doc.data().ops.len();
-                app.apply_panel_intent(ui, &Intent::AddLayerOperation(layer, kind));
-                if let Some(id) = app
-                    .doc
-                    .data()
-                    .act
-                    .filter(|_| app.doc.data().ops.len() > had)
-                {
-                    app.inspect_operation(ui.ctx(), id);
-                }
+                app.add_layer_operation(ui, (layer, kind))
             }
             crate::objlist::PanelAction::Move(ids, target) => {
                 app.edit_layer(crate::layers::LayerEdit::Move(ids, target))
@@ -485,8 +479,8 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
             _ => {}
         }
     }
-    if open_tools {
-        app.ui.win.tools = true;
+    if let Some((id, setting)) = open_tools {
+        app.open_tool_library(crate::toolmgr::Wanted::Operation(id, setting));
     }
     if open_machines {
         app.ui.win.machines = true;

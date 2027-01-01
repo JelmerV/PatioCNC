@@ -4,11 +4,12 @@ use crate::app::actions::ACTIONS;
 use eframe::egui::{vec2, Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 use patiocnc_core::settings::FieldValue;
 use patiocnc_core::shapes;
-use patiocnc_core::tools::{self, boxes, corners, nest, offset};
+use patiocnc_core::tools::{self, boxes, corners, nest, offset, ToolId};
 
 mod endings;
 mod keys;
 mod narrow;
+mod own;
 
 /// Where the parts of the tool's panel were drawn, and in which frame.
 #[derive(Clone, Copy, Debug, PartialEq)]

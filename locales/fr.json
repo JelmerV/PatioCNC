@@ -3434,6 +3434,7 @@
   "{n} closed shapes selected.": "{n} forme fermée sélectionnée.|{n} formes fermées sélectionnées.",
   "{n} closed shapes: too many to look for joints while importing. To fit joints, select the parts and use Modify > Fit joints.": "{n} formes fermées : trop pour chercher les assemblages pendant l'importation. Pour ajuster les assemblages, sélectionnez les pièces et utilisez Modifier > Ajuster les assemblages.",
   "{n} copies of a grid array are not on the new sheet, because the array also reaches beyond this one.": "{n} copie d'un réseau en grille n'est pas sur le nouveau panneau, car le réseau dépasse aussi de celui-ci.|{n} copies d'un réseau en grille ne sont pas sur le nouveau panneau, car le réseau dépasse aussi de celui-ci.",
+  "{n} corners stay sharp: there is no room for a cut beside them.": "",
   "{n} corners were too tight for that size and got the largest that fits.": "{n} angle était trop serré pour cette taille et a reçu la plus grande possible.|{n} angles étaient trop serrés pour cette taille et ont reçu la plus grande possible.",
   "{n} curved shapes became polylines ({names}). Undo brings their curves back.": "{n} formes courbes sont devenues des polylignes ({names}). Annuler rétablit leurs courbes.",
   "{n} curved shapes became polylines. Undo brings their curves back.": "{n} formes courbes sont devenues des polylignes. Annuler rétablit leurs courbes.",

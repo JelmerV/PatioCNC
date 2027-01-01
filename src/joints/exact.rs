@@ -10,9 +10,9 @@ const WALL_MM: f64 = 0.05;
 /// Two lines that turn less than this (the sine) are one wall.
 const STRAIGHT: f64 = 1e-3;
 
-/// The closed shapes `loops` with a relief at each inside corner, and how many: a shape for each, or `None` for one without such a
-/// corner. `None` when shapes meet, or a relief meets another shape or joins two stretches of an outline: what comes of that is not
-/// one outline for each.
+/// The closed shapes `loops` with a relief at each inside corner, and how many were made: a shape for each, or `None` for one without.
+/// `None` when shapes meet, or a relief meets another shape or joins two stretches of an outline: what comes of that is not one
+/// outline for each. Also when a relief that should cut does not: none is left out in silence.
 pub(crate) fn reliefs(
     loops: &[&LoopData],
     tool_dia: f64,
@@ -44,6 +44,7 @@ pub(crate) fn reliefs(
         return None;
     }
     let mut made: Vec<Option<Contour>> = vec![];
+    let mut cuts: Vec<Vec<Slot>> = vec![];
     let mut count = 0;
     for (i, c) in were.iter().enumerate() {
         let others = || shapes.iter().enumerate().filter(move |(j, _)| *j != i);
@@ -53,19 +54,30 @@ pub(crate) fn reliefs(
             .count();
         let left = (c.signed_area() > 0.0) == (depth % 2 == 0);
         let mut now: Option<Contour> = None;
-        for slot in slots(c, left, r, cut, style, undercut) {
-            if (were.iter().enumerate()).any(|(j, o)| j != i && slot.meets(o)) {
-                return None;
+        let all = slots(c, left, r, cut, style, undercut);
+        let open = left == (cut == Cut::Inside);
+        for slot in &all {
+            let at = now.as_ref().unwrap_or(c);
+            match at.with_slot(slot, left, cut == Cut::Inside) {
+                Some(next) => {
+                    now = Some(next);
+                    count += 1;
+                }
+                None if is_open(at, slot, open)? => {}
+                None => return None,
             }
-            now = Some((now.as_ref().unwrap_or(c)).with_slot(&slot, left, cut == Cut::Inside)?);
-            count += 1;
         }
         made.push(now);
+        cuts.push(all);
     }
     let all: Vec<&Contour> = (made.iter().zip(&were))
         .map(|(m, w)| m.as_ref().unwrap_or(w))
         .collect();
-    if !apart(&all) {
+    let meets = |(i, cuts): (usize, &Vec<Slot>)| {
+        let mut others = all.iter().enumerate().filter(|(j, _)| *j != i);
+        others.any(|(_, o)| cuts.iter().any(|slot| slot.meets(o)))
+    };
+    if !apart(&all) || cuts.iter().enumerate().any(meets) {
         return None;
     }
     let out = shapes.iter().zip(&made).map(|(l, m)| {
@@ -75,6 +87,17 @@ pub(crate) fn reliefs(
         Some(Some(l))
     });
     Some((out.collect::<Option<_>>()?, count))
+}
+
+/// Whether there is nothing of `c` in `slot` and the slot lies on its `left` side: another relief was there already, or this one stops
+/// short of the corner and the walls bend away from it.
+fn is_open(c: &Contour, slot: &Slot, left: bool) -> Option<bool> {
+    if slot.meets(c) {
+        return Some(false);
+    }
+    let mut l = LoopData::default();
+    l.set_native(c.clone(), None).ok()?;
+    Some(shapes::point_in_loop(&l, slot.from) == (left == (c.signed_area() > 0.0)))
 }
 
 /// Whether no two of the outlines meet.

@@ -5,17 +5,20 @@
 //! half and half. The circle of a fillet is the one that touches one side and comes to lie against the other when it is rolled along from the corner. Between lines that is
 //! solved directly; else where it touches the second side is a root along the first, found to the last digits of the numbers. Both
 //! sides are then split where it touches them, which changes nothing of what is left.
+mod boxes;
 use super::nodes::nearest_on;
 use super::ops::split_seg;
 use super::{
     arc_geom, cross, dist, len, seg_deriv, seg_eval, seg_tangent, sub, unit, Along, Contour, Pt,
     Seg, MIN_LEN_MM,
 };
+use boxes::Boxes;
 use std::f64::consts::{PI, TAU};
 
-/// The sharpest and the bluntest angle (radians, between the two sides) of a corner that can be cut: less is a tip where the outline
-/// turns back, more is as good as straight.
-const ANGLES: std::ops::RangeInclusive<f64> = 0.05..=150.0 * PI / 180.0;
+/// The angles (radians) between two sides that make a corner. Wider, an outline runs on; sharper, it turns back. The end is a little
+/// beyond 150 degrees, which every corner of a polygon of 12 sides and every bend of 30 degrees has: with the limit there, rounding
+/// would choose among them, another way on another computer and after a turn. Nobody draws one of 150.123.
+pub(crate) const ANGLES: std::ops::RangeInclusive<f64> = 0.05..=150.123 * PI / 180.0;
 /// A cut that takes less than this (mm) from a side leaves the corner as it is.
 const LEAST_MM: f64 = 1e-4;
 /// How near (mm) a circle must lie against a side, which it does to the last digits unless the search ended at a step.
@@ -127,6 +130,7 @@ pub(super) struct Cut {
 /// One side of a corner, as far as the cut may use it.
 struct Side {
     pieces: Vec<Piece>,
+    boxes: Boxes,
     /// Which side of it the circle lies on, run through away from the corner: 1 for left.
     left: f64,
 }
@@ -248,6 +252,16 @@ fn curvature(from: Pt, s: &Seg, t: f64) -> f64 {
 }
 
 impl Side {
+    fn new(pieces: Vec<Piece>, left: f64) -> Self {
+        let bounds = |p: &Piece| Contour::of(p.from, vec![p.seg], false).bounds();
+        let boxes = Boxes::new(pieces.iter().map(bounds).collect());
+        Side {
+            pieces,
+            boxes,
+            left,
+        }
+    }
+
     fn normal(&self, k: usize, t: f64) -> Option<Pt> {
         let piece = self.pieces.get(k)?;
         let u = seg_tangent(piece.from, &piece.seg, t)?;
@@ -267,7 +281,8 @@ impl Side {
     /// The point nearest to `c`.
     fn nearest(&self, c: Pt) -> Option<(Touch, f64)> {
         let mut best: Option<(Touch, f64)> = None;
-        for (k, x) in self.pieces.iter().enumerate() {
+        self.boxes.near(c, |k| {
+            let x = &self.pieces[k];
             let (mut t, mut p) = nearest_on(x.from, &x.seg, c);
             if matches!(x.seg, Seg::Cubic { .. }) && t > 0.0 && t < 1.0 {
                 // the distance hardly changes near the nearest point, so it says where that is to half the digits only
@@ -284,10 +299,13 @@ impl Side {
                 }
             }
             let off = dist(p, c);
-            if best.is_none_or(|b| off < b.1) {
+            // (of two as near, the first along the side)
+            let nearer = |b: &(Touch, f64)| (off, k) < (b.1, b.0.piece);
+            if best.as_ref().is_none_or(nearer) {
                 best = Some((Touch { piece: k, t, p }, off));
             }
-        }
+            best.map_or(off, |b| b.1)
+        });
         best
     }
 
@@ -504,10 +522,7 @@ impl Corner {
 
     /// The same corner from the other side.
     fn turned(&self) -> Corner {
-        let side = |s: &Side| Side {
-            pieces: s.pieces.clone(),
-            left: s.left,
-        };
+        let side = |s: &Side| Side::new(s.pieces.clone(), s.left);
         Corner {
             node: self.node,
             angle: self.angle,
@@ -649,9 +664,9 @@ impl Contour {
             let (a, b) = self.corner_sides(n)?;
             // it comes along the first side and leaves by the second
             let turn = -cross(a, b).signum();
-            let side = |forward: bool| Side {
-                pieces: self.side(n, forward, &corner, &is_cut),
-                left: if forward { turn } else { -turn },
+            let side = |forward: bool| {
+                let left = if forward { turn } else { -turn };
+                Side::new(self.side(n, forward, &corner, &is_cut), left)
             };
             let one = Corner {
                 node: n,

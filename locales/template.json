@@ -3434,6 +3434,7 @@
   "{n} closed shapes selected.": "",
   "{n} closed shapes: too many to look for joints while importing. To fit joints, select the parts and use Modify > Fit joints.": "",
   "{n} copies of a grid array are not on the new sheet, because the array also reaches beyond this one.": "",
+  "{n} corners stay sharp: there is no room for a cut beside them.": "",
   "{n} corners were too tight for that size and got the largest that fits.": "",
   "{n} curved shapes became polylines ({names}). Undo brings their curves back.": "",
   "{n} curved shapes became polylines. Undo brings their curves back.": "",

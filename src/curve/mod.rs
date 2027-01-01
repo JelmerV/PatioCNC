@@ -24,7 +24,7 @@
 //!   that does not match the nodes.
 
 mod build;
-mod corners;
+pub(crate) mod corners;
 mod edit;
 pub mod fit;
 mod intersect;

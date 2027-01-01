@@ -6,7 +6,7 @@ use crate::curve::{dist, seg_eval, Contour, Numbers};
 use crate::i18n::tr;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Points, ProjectData};
-use crate::shapes::{round_corners_at, CornerKind, S};
+use crate::shapes::{corners_to_cut, round_corners_at, CornerKind, S};
 use std::collections::BTreeSet;
 
 /// How far (mm) two curves made of the same numbers by another way may lie apart: the source moved and made again, or the result moved.
@@ -39,12 +39,13 @@ pub(super) fn fillet(
     if !radius_mm.is_finite() || !(0.001..=1_000_000.0).contains(&radius_mm) {
         return Err(tr("The fillet radius is out of range."));
     }
+    let all = corners_to_cut(l, CornerKind::Fillet, corners);
     let (l, done, limited) = round_corners_at(l, CornerKind::Fillet, radius_mm, corners)
         .ok_or_else(|| tr("The selected corners can no longer be rounded."))?;
     if done == 0 {
         return Err(tr("The fillet source has no sharp corner to round."));
     }
-    if limited != 0 || corners.is_some_and(|c| c.len() != done) {
+    if limited != 0 || done != all || corners.is_some_and(|c| c.len() != done) {
         return Err(tr(
             "A selected corner is missing or the fillet radius no longer fits.",
         ));

@@ -2,7 +2,7 @@
 //! arcs instead, and everything else stays as it was.
 use super::corners::{Cut, Done};
 use super::ops::split_seg;
-use super::{dist, seg_eval, Along, Contour, CrossLimits, Meet, Pt, Seg, MIN_LEN_MM};
+use super::{arc_geom, dist, seg_eval, Along, Contour, CrossLimits, Meet, Pt, Seg, MIN_LEN_MM};
 
 /// What a cutter of radius `radius` (mm) cuts on a straight line between two different points.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -14,6 +14,8 @@ pub struct Slot {
 
 /// A place nearer (mm) to the edge of a slot than this is on it.
 const ON_MM: f64 = 1e-7;
+/// How far (mm) an outline may be on the other side of the edge of a slot from where the places found on both say it is.
+const OVER_MM: f64 = 1e-3;
 
 impl Slot {
     /// Its edge, counter-clockwise: a side, the half circle about `to`, the other side and that about `from`.
@@ -33,13 +35,38 @@ impl Slot {
         c.validate().is_ok().then_some(c)
     }
 
-    /// Whether any of the closed `outline` lies in it or on its edge (also when that is not known).
+    /// Whether any of the closed `outline` lies in it or on its edge.
     pub fn meets(&self, outline: &Contour) -> bool {
-        let clear = |edge: Contour| {
-            let met = edge.crossings(outline, CrossLimits::default(), &|| false);
-            met.is_ok_and(|m| m.is_empty())
-        };
-        self.outside(outline.start) <= ON_MM || !self.edge().is_some_and(clear)
+        let all = [0.0, outline.segs.len() as f64];
+        self.goes(outline, all, |out| OVER_MM - out)
+    }
+
+    /// Whether `over` of how far outside it the outline `c` runs gets above nothing (by more than a tenth of [`OVER_MM`]) anywhere on
+    /// the stretch that begins at the first of `part` and is as long as the second, both in segments. This looks at the distance
+    /// alone, so it does not depend on the places where the two cross being found. `over` must not change faster than the distance.
+    fn goes(&self, c: &Contour, part: [f64; 2], over: impl Fn(f64) -> f64) -> bool {
+        let [begin, long] = part;
+        let first = begin.floor();
+        let mut todo: Vec<(usize, f64, f64)> = vec![];
+        let mut k = 0.0;
+        while first + k < begin + long {
+            let (a, b) = ((begin - first - k).max(0.0), begin + long - first - k);
+            todo.push(((first + k) as usize % c.segs.len(), a, b.min(1.0)));
+            k += 1.0;
+        }
+        while let Some((seg, a, b)) = todo.pop() {
+            let (from, s) = (c.seg_from(seg), &c.segs[seg]);
+            let mid = (a + b) / 2.0;
+            let here = over(self.outside(seg_eval(from, s, mid)));
+            if here > 0.0 {
+                return true;
+            }
+            let more = speed(from, s) * (b - a) / 2.0;
+            if here + more > 0.0 && more > OVER_MM / 10.0 {
+                todo.extend([(seg, a, mid), (seg, mid, b)]);
+            }
+        }
+        false
     }
 
     /// How far outside it `p` lies, negative inside.
@@ -49,6 +76,18 @@ impl Slot {
         let t = (v[0] * w[0] + v[1] * w[1]) / (v[0] * v[0] + v[1] * v[1]);
         let t = t.clamp(0.0, 1.0);
         dist(p, [self.from[0] + t * v[0], self.from[1] + t * v[1]]) - self.radius
+    }
+}
+
+/// The most a point of a segment moves (mm) for its parameter.
+fn speed(from: Pt, s: &Seg) -> f64 {
+    match *s {
+        Seg::Line { to } => dist(from, to),
+        Seg::Arc { to, bulge } => {
+            let g = arc_geom(from, to, bulge);
+            g.radius * g.sweep.abs()
+        }
+        Seg::Cubic { c1, c2, to } => 3.0 * dist(from, c1).max(dist(c1, c2)).max(dist(c2, to)),
     }
 }
 
@@ -62,7 +101,8 @@ struct Over {
 
 impl Contour {
     /// This closed outline with `slot` added to the area on its left side, or on its right side when `left` is not set, or taken out of
-    /// that area (`add` not set). A slot that does not meet the outline changes nothing. `None` when one outline without a hole does not say what comes of it, or the two run along each other.
+    /// that area (`add` not set). `None` when the slot changes nothing, when one outline without a hole does not say what comes of it,
+    /// when the two run along each other, and when the places found where they cross do not tell where the outline runs in the slot.
     pub fn with_slot(&self, slot: &Slot, left: bool, add: bool) -> Option<Contour> {
         let edge = slot.edge()?;
         let segs = self.segs.len();
@@ -109,17 +149,17 @@ impl Contour {
                 ))
             });
             let off = off.fold(0.0, |m: f64, v| if v.abs() > m.abs() { v } else { m });
-            (off.abs() > ON_MM).then_some(off < 0.0)
+            // (all of it has to be there: a place where they cross may not have been found)
+            let side = off.signum();
+            let other = slot.goes(self, [a, long], |out| -side * out - OVER_MM);
+            (off.abs() > ON_MM && !other).then_some(off < 0.0)
         };
-        if n == 0 {
-            return (slot.outside(self.start) > 0.0).then(|| self.clone());
-        }
         let inside: Vec<bool> = (0..n).map(inside).collect::<Option<_>>()?;
         let changes: Vec<usize> = (0..n)
             .filter(|&k| inside[k] != inside[(k + n - 1) % n])
             .collect();
         if changes.is_empty() {
-            return (!inside[0]).then(|| self.clone());
+            return None;
         }
         // round the slot with the area on the same side as before
         let forward = left == add;
@@ -192,4 +232,63 @@ fn way(edge: &Contour, at: Along, long: f64, forward: bool, end: Pt) -> Vec<Seg>
         last.set_to(end);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A plate whose lower side is an arc of 10 m, and a slot over its first corner.
+    fn plate_and_slot() -> (Contour, Slot) {
+        let c = Contour::new([0.0, 0.0])
+            .arc([200.0, 0.0], 0.005)
+            .line([200.0, 100.0])
+            .line([0.0, 100.0])
+            .line([0.0, 0.0]);
+        let slot = Slot {
+            from: [3.0, 3.0],
+            to: [2.1, 2.1],
+            radius: 3.03,
+        };
+        (c.close().expect("closed"), slot)
+    }
+
+    #[test]
+    fn an_outline_in_a_slot_is_seen_without_the_places_where_they_cross() {
+        let (c, slot) = plate_and_slot();
+        let into = |part: [f64; 2]| slot.goes(&c, part, |out| -out - OVER_MM);
+        let out_of = |part: [f64; 2]| slot.goes(&c, part, |out| out - OVER_MM);
+        assert!(slot.meets(&c) && into([0.0, 4.0]) && out_of([0.0, 4.0]));
+        assert!(into([0.9, 3.9]) && !into([0.1, 3.8]), "the stretch counts");
+        assert!(into([3.9, 0.2]) && !out_of([3.999, 0.002]), "over node 0");
+        let off = |by: f64| {
+            let at = |p: Pt| [p[0] + by, p[1] + by];
+            Slot {
+                from: at(slot.from),
+                to: at(slot.to),
+                ..slot
+            }
+        };
+        assert!(!off(40.0).meets(&c) && !off(-40.0).meets(&c));
+        // one that clears the walls by a hundredth and one that touches them
+        let near = |by: f64| Slot {
+            from: [20.0, 100.0 - 3.03 - by],
+            to: [40.0, 100.0 - 3.03 - by],
+            ..slot
+        };
+        assert!(!near(0.01).meets(&c) && near(0.0).meets(&c) && near(-0.01).meets(&c));
+    }
+
+    #[test]
+    fn a_slot_that_changes_nothing_gives_no_outline() {
+        let (c, slot) = plate_and_slot();
+        for add in [true, false] {
+            let way = Slot {
+                from: [100.0, 50.0],
+                to: [101.0, 50.0],
+                ..slot
+            };
+            assert!(c.with_slot(&way, true, add).is_none());
+        }
+    }
 }

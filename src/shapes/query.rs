@@ -1,5 +1,4 @@
-use std::f64::consts::PI;
-
+use crate::curve::corners::ANGLES;
 use crate::model::LoopData;
 
 use super::S;
@@ -52,9 +51,6 @@ pub fn bbox_many<'a>(ls: impl IntoIterator<Item = &'a LoopData>) -> Option<[f64;
     r
 }
 
-/// Corners sharper than this (interior angle) count as corners; the vertices of a flattened curve do not.
-const SHARP: f64 = 150.0 * PI / 180.0;
-
 pub(super) fn pts_mm(l: &LoopData) -> Vec<[f64; 2]> {
     let mut p: Vec<[f64; 2]> = l
         .pts
@@ -92,7 +88,7 @@ pub(super) fn corner_at(p: &[[f64; 2]], i: usize, closed: bool) -> Option<Corner
         [(b[0] - v[0]) / db, (b[1] - v[1]) / db],
     );
     let phi = (ua[0] * ub[0] + ua[1] * ub[1]).clamp(-1.0, 1.0).acos();
-    if !(0.05..=SHARP).contains(&phi) {
+    if !ANGLES.contains(&phi) {
         return None;
     }
     Some((phi, ua, ub, da, db))

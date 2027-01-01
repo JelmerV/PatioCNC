@@ -2,7 +2,7 @@
 //! polyline is lifted to a curve first. A rounded shape keeps the outline it was made from, so its radius can be changed later
 //! ([`Fillet`]).
 use super::{corner_radius, is_round, CornerKind};
-use crate::curve::{CornerCut, Cornered};
+use crate::curve::{Contour, CornerCut, Cornered};
 use crate::model::{Fillet, LoopData};
 use std::collections::BTreeSet;
 
@@ -51,6 +51,37 @@ pub fn round_corners_at(
     Some((out, made.done, made.limited))
 }
 
+/// How many corners [`round_corners_at`] goes for, with the same arguments; one it cannot cut stays sharp.
+pub fn corners_to_cut(l: &LoopData, kind: CornerKind, only: Option<&BTreeSet<u32>>) -> usize {
+    let count = |c: &Contour, chosen: &dyn Fn(u32) -> bool| {
+        (0..c.node_count())
+            .filter(|&n| chosen(c.numbers().at(n)) && c.corner_angle(n).is_some())
+            .count()
+    };
+    if let Some(f) = l
+        .fillet()
+        .filter(|_| kind == CornerKind::Fillet && only.is_none())
+    {
+        return count(f.source(), &|n| f.corners().is_none_or(|c| c.contains(&n)));
+    }
+    let curve = curve_of(l);
+    curve.as_ref().and_then(LoopData::native).map_or(0, |n| {
+        count(n.contour(), &|n| only.is_none_or(|o| o.contains(&n)))
+    })
+}
+
+/// `l` as a curve shape, when it is not a round one or a rectangle with round corners already: the nodes of a small round corner can
+/// look like corners themselves.
+fn curve_of(l: &LoopData) -> Option<LoopData> {
+    if is_round(l) || corner_radius(l).is_some_and(|r| r > 0.) {
+        return None;
+    }
+    let mut curve = l.clone();
+    // the fingers of a shape whose corners change cannot be cut again
+    curve.fj = None;
+    curve.lifted().ok()
+}
+
 /// The curve shape of `l`, and that with the corners `only` cut.
 pub(super) fn cut(
     l: &LoopData,
@@ -58,14 +89,7 @@ pub(super) fn cut(
     size: f64,
     only: Option<&BTreeSet<u32>>,
 ) -> Option<(LoopData, Cornered)> {
-    // the nodes of a small round corner can look like corners themselves
-    if is_round(l) || corner_radius(l).is_some_and(|r| r > 0.) {
-        return None;
-    }
-    let mut curve = l.clone();
-    // the fingers of a shape whose corners change cannot be cut again
-    curve.fj = None;
-    let curve = curve.lifted().ok()?;
+    let curve = curve_of(l)?;
     let c = curve.native()?.contour();
     let chosen = |n: usize| only.is_none_or(|o| o.contains(&c.numbers().at(n)));
     let how = match kind {

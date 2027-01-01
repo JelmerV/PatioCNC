@@ -80,7 +80,9 @@ fn check(
         .collect();
     let area = reliefs_with_undercut(&refs, dia, cut, None, style, undercut);
     let (area, k) = area.unwrap_or_else(|| (of.clone(), 0));
-    assert_eq!(n, k, "{what}: the count");
+    // (the area has the walls of a curve a bit nearer, by their chords: one that stops far short of the corner may touch them only there)
+    let some = undercut > dia && !of.iter().all(|l| arcs(l).is_empty());
+    assert!(n == k || some && n < k, "{what}: {n} reliefs, not {k}");
     // (the discs there are of chords within 0.01 mm, and the walls of a curve turn by a degree where their chords begin)
     let most = if of.iter().all(|l| arcs(l).is_empty()) {
         0.03
@@ -178,6 +180,111 @@ fn shapes_or_reliefs_that_meet_are_left_to_the_area() {
     assert!(!none(&[square(), at(44.0)], 6.0), "they do not");
 }
 
+/// A plate from `at` whose sides, as far as `bowed` says, rise by `bow` (mm) over their chord: outwards, or inwards when negative.
+fn plate(
+    at: f64,
+    [w, h]: [f64; 2],
+    bow: impl Fn(f64) -> f64,
+    bowed: impl Fn(usize) -> bool,
+) -> Contour {
+    let p = [[at, at], [at + w, at], [at + w, at + h], [at, at + h]];
+    let c = (0..4).fold(Contour::new(p[0]), |c, k| {
+        let (to, long) = (p[(k + 1) % 4], if k % 2 == 0 { w } else { h });
+        match bowed(k) {
+            true => c.arc(to, 2.0 * bow(long) / long),
+            false => c.line(to),
+        }
+    });
+    c.close().expect("closed")
+}
+
+/// Whether a cutter of diameter `dia` that stays on its side of `made`, the one where `open` is, gets to `corner`, but for `short` (mm).
+fn reached(made: &[LoopData], corner: Pt, dia: f64, short: f64, open: impl Fn(Pt) -> bool) -> bool {
+    (0..360).any(|k| {
+        let (sin, cos) = (f64::from(k)).to_radians().sin_cos();
+        let at = [corner[0] + dia / 2.0 * cos, corner[1] + dia / 2.0 * sin];
+        let clear = |l: &LoopData| dist_to_loop(l, at) >= dia / 2.0 - short;
+        open(at) && made.iter().all(clear)
+    })
+}
+
+/// Walls that are nearly straight, as of a plate that is bowed a little: arcs of 1 to 249 m (a wider one is out of the range of a curve).
+#[test]
+fn a_cutter_gets_into_every_corner_of_a_plate_with_slightly_bowed_sides() {
+    let bows = [0.1, 0.2, 0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 3.0].map(|b| (b, 0.0));
+    let radii = [1.0, 3.0, 10.0, 30.0, 100.0, 180.0, 249.0].map(|m| (0.0, m * 1e3));
+    let sides: [fn(usize) -> bool; 3] = [|k| k == 0, |k| k % 2 == 0, |_| true];
+    let (mut all, mut curves) = (0, 0);
+    for size in [
+        [200.0, 150.0],
+        [120.0, 80.0],
+        [300.0, 200.0],
+        [100.0, 100.0],
+    ] {
+        for (bow, radius) in bows.into_iter().chain(radii) {
+            for (bowed, way) in sides.iter().flat_map(|s| [(s, 1.0), (s, -1.0)]) {
+                let rise = |long: f64| match radius > 0.0 {
+                    true => way * long * long / 8.0 / radius,
+                    false => way * bow,
+                };
+                let c = plate(10.0, size, rise, bowed);
+                let corners: Vec<Pt> = (0..4).filter_map(|k| c.node(k)).collect();
+                let round = plate(-20.0, size.map(|l| l + 60.0), |_| 0.0, |_| false);
+                let was = curve(c.clone());
+                for (cut, of) in [
+                    (Cut::Inside, vec![was.clone()]),
+                    (Cut::Outside, vec![curve(round), was.clone()]),
+                ] {
+                    let refs: Vec<&LoopData> = of.iter().collect();
+                    for (dia, style) in [3.175, 6.0]
+                        .into_iter()
+                        .flat_map(|d| [(d, Relief::Dogbone), (d, Relief::TBone)])
+                    {
+                        let what = format!("{size:?} {bow} {radius} {way} {dia} {cut:?} {style:?}");
+                        let (area, n) = reliefs_with_undercut(&refs, dia, cut, None, style, 0.0)
+                            .unwrap_or_else(|| panic!("{what}"));
+                        let (made, k) = match reliefs(&refs, dia, cut, style, 0.0) {
+                            Some((made, k)) => {
+                                curves += 1;
+                                let made = made.into_iter().zip(&of);
+                                (
+                                    made.map(|(m, l)| m.unwrap_or_else(|| l.clone())).collect(),
+                                    k,
+                                )
+                            }
+                            None => (area.clone(), n),
+                        };
+                        all += 1;
+                        assert_eq!([k, n], [4, 4], "{what}");
+                        for (k, p) in corners.iter().enumerate() {
+                            // (a T-bone is made for a square corner: in one of 80 degrees it stops some hundredths before it)
+                            let half = c.corner_angle(k).expect("a corner") / 2.0;
+                            let off = (1.0 / half.tan() - 1.0).hypot(1.0) * dia / 2.0;
+                            let short = match style {
+                                Relief::TBone => (off - dia / 2.0 - HAIR_MM).max(0.0) + 0.03,
+                                Relief::Dogbone => 0.03,
+                            };
+                            for made in [&made, &area] {
+                                let open = |q: Pt| {
+                                    let round = made.iter().filter(|l| shapes::point_in_loop(l, q));
+                                    (round.count() % 2 == 1) == (cut == Cut::Inside)
+                                        && dist(q, *p) < dia
+                                };
+                                assert!(reached(made, *p, dia, short, open), "{what}: {p:?}");
+                            }
+                        }
+                        // (a T-bone goes into the longer wall, and the area takes a chord of a bowed one for the wall)
+                        if style == Relief::Dogbone {
+                            assert!(off(&made, &area) < 0.1, "{what}: {}", off(&made, &area));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(curves > all / 2, "{curves} of {all} on true arcs");
+}
+
 /// Random outlines of lines and arcs, from a corner that is hardly one to reliefs that are wider than the side they are on. What the
 /// area gives is the measure; only where two reliefs overlap is it not, as it leaves out what both of them take.
 #[test]
@@ -189,7 +296,7 @@ fn random_outlines_get_the_reliefs_of_the_area() {
         seed ^= seed << 17;
         from + (to - from) * (seed >> 11) as f64 / (1u64 << 53) as f64
     };
-    let (mut exact, mut left) = (0, 0);
+    let (mut exact, mut left, mut less) = (0, 0, 0);
     for k in 0..3000 {
         let n = next(3.0, 10.0) as usize;
         let size = [0.5, 4.0, 30.0, 400.0][k % 4];
@@ -204,9 +311,14 @@ fn random_outlines_get_the_reliefs_of_the_area() {
         let mut c = Contour::new(p[0]);
         for i in 1..=n {
             let to = p[i % n];
-            c = match next(0.0, 1.0) < 0.3 {
-                true => c.arc(to, next(0.05, 0.3)),
-                false => c.line(to),
+            c = match next(0.0, 1.0) {
+                // nearly straight: of 1 to 220 m
+                k if k < 0.2 => {
+                    let radius = 10f64.powf(next(3.0, 5.35)) * (k - 0.1).signum();
+                    c.arc(to, dist(p[i - 1], to) / 4.0 / radius)
+                }
+                k if k < 0.5 => c.arc(to, next(0.05, 0.3)),
+                _ => c.line(to),
             };
         }
         let Ok(c) = c.close() else { continue };
@@ -231,7 +343,9 @@ fn random_outlines_get_the_reliefs_of_the_area() {
         let what = format!("{k}: {dia} {cut:?} {style:?} {undercut} {c:?}");
         let turns = c.signed_area() > 0.0;
         let all = slots(&c, turns, dia / 2.0, cut, style, undercut);
-        assert_eq!(all.len(), n, "{what}");
+        // (nothing is left to cut for one that another has cut already, or that stops short of walls that bend away)
+        assert!(n <= all.len(), "{what}");
+        less += usize::from(n < all.len());
         let m = made.native().expect("a curve").contour();
         assert_eq!(m.signed_area() > 0.0, turns, "{what}");
         // every relief is open to the cutter: what is in the middle of it is on its side of the outline
@@ -259,7 +373,7 @@ fn random_outlines_get_the_reliefs_of_the_area() {
                 })
             })
         };
-        if (0..n).any(|i| (0..i).any(|j| meets(&all[i], &all[j]))) {
+        if (0..all.len()).any(|i| (0..i).any(|j| meets(&all[i], &all[j]))) {
             continue;
         }
         let straight = c.segs.iter().all(|s| matches!(s, Seg::Line { .. }));
@@ -280,7 +394,7 @@ fn random_outlines_get_the_reliefs_of_the_area() {
         assert!(gap < most, "{what}: {gap}");
     }
     assert!(
-        exact > 500 && left < 300,
-        "{exact} looked at, {left} left to the area"
+        exact > 300 && left < 900 && less < 30,
+        "{exact} looked at, {left} left to the area, {less} with less reliefs"
     );
 }

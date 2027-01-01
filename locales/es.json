@@ -3434,6 +3434,7 @@
   "{n} closed shapes selected.": "{n} forma cerrada seleccionada.|{n} formas cerradas seleccionadas.",
   "{n} closed shapes: too many to look for joints while importing. To fit joints, select the parts and use Modify > Fit joints.": "{n} formas cerradas: demasiadas para buscar uniones durante la importación. Para ajustar las uniones, selecciona las piezas y usa Modificar > Ajustar uniones.",
   "{n} copies of a grid array are not on the new sheet, because the array also reaches beyond this one.": "{n} copia de una matriz de cuadrícula no está en el tablero nuevo, porque la matriz también sale de este.|{n} copias de una matriz de cuadrícula no están en el tablero nuevo, porque la matriz también sale de este.",
+  "{n} corners stay sharp: there is no room for a cut beside them.": "",
   "{n} corners were too tight for that size and got the largest that fits.": "{n} esquina era demasiado cerrada para ese tamaño y ha recibido el mayor que cabe.|{n} esquinas eran demasiado cerradas para ese tamaño y han recibido el mayor que cabe.",
   "{n} curved shapes became polylines ({names}). Undo brings their curves back.": "{n} formas curvas se han convertido en polilíneas ({names}). Deshacer recupera sus curvas.",
   "{n} curved shapes became polylines. Undo brings their curves back.": "{n} formas curvas se han convertido en polilíneas. Deshacer recupera sus curvas.",

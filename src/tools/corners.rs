@@ -21,6 +21,8 @@ pub const ID: ToolId = ToolId("corners");
 /// Note ids.
 pub const NO_CORNERS: &str = "corners.no_corners";
 pub const LIMITED: &str = "corners.limited";
+/// The code of the note that corners could not be cut at all.
+pub const STAY_SHARP: &str = "corners.stay_sharp";
 pub const TEXT_OUTLINES: &str = "corners.text_outlines";
 pub const NO_CLOSED: &str = "corners.no_closed";
 pub const NO_RELIEF_CORNERS: &str = "corners.no_relief_corners";
@@ -486,7 +488,7 @@ fn texts<'a>(d: &ProjectData, shapes: impl Iterator<Item = &'a LoopData>) -> Vec
 pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
     let d = ctx.data;
     let mut changed: Vec<(usize, LoopData)> = vec![];
-    let mut limited = 0;
+    let (mut limited, mut sharp) = (0, 0);
     for idx in ids::positions(d, ctx.selection) {
         let l = &d.loops[idx];
         // a plain rectangle keeps being a rectangle: only its corner radius changes
@@ -497,12 +499,19 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
                 limited += 4;
             }
             changed.push((idx, r));
-        } else if let Some((r, _, lim)) = shapes::round_corners(l, kind, size) {
-            limited += lim;
-            changed.push((idx, r));
+        } else {
+            sharp += shapes::corners_to_cut(l, kind, None);
+            if let Some((r, done, lim)) = shapes::round_corners(l, kind, size) {
+                limited += lim;
+                sharp = sharp.saturating_sub(done);
+                changed.push((idx, r));
+            }
         }
     }
     if changed.is_empty() {
+        if sharp > 0 {
+            return Planned::nothing(stay_sharp(sharp));
+        }
         return Planned::nothing(ToolNote::warning(
             NO_CORNERS,
             tr("There are no sharp corners in the selection."),
@@ -520,6 +529,9 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
                 "{n} corners were too tight for that size and got the largest that fits.",
             ),
         ));
+    }
+    if sharp > 0 {
+        notes.push(stay_sharp(sharp));
     }
     if !plain.is_empty() {
         notes.push(text_outlines());
@@ -542,18 +554,22 @@ pub fn points(d: &ProjectData, p: Points, kind: CornerKind, size: f64) -> Planne
     };
     let repeat = kind == CornerKind::Fillet && p.picked.is_empty() && l.fillet().is_some();
     let picked = l.numbers_of_nodes(p.picked);
-    let Some((r, count, limited)) =
-        shapes::round_corners_at(l, kind, size, (!repeat).then_some(&picked))
-    else {
-        return Planned::nothing(points_not_corners());
+    let only = (!repeat).then_some(&picked);
+    let all = shapes::corners_to_cut(l, kind, only);
+    let Some((r, count, limited)) = shapes::round_corners_at(l, kind, size, only) else {
+        return Planned::nothing(match all {
+            0 => points_not_corners(),
+            _ => stay_sharp(all),
+        });
     };
-    Planned::keep(
-        vec![PlanEdit::Replace { id: l.id, shape: r }],
-        vec![ToolNote::info(
-            POINTS_DONE,
-            points_done(count, kind, limited),
-        )],
-    )
+    let mut notes = vec![ToolNote::info(
+        POINTS_DONE,
+        points_done(count, kind, limited),
+    )];
+    if all > count {
+        notes.push(stay_sharp(all - count));
+    }
+    Planned::keep(vec![PlanEdit::Replace { id: l.id, shape: r }], notes)
 }
 
 /// A relief in each inside corner of the selected closed shapes, for a cutter of diameter `dia` mm. The shapes are replaced by
@@ -705,6 +721,18 @@ fn text_outlines() -> ToolNote {
     ToolNote::warning(
         TEXT_OUTLINES,
         tr("The text is now plain outlines, so it can no longer be edited as text."),
+    )
+}
+
+/// Corners next to a side so short or so bent that not even the smallest cut fits.
+fn stay_sharp(corners: usize) -> ToolNote {
+    ToolNote::warning(
+        STAY_SHARP,
+        tr_n(
+            corners as u64,
+            "{n} corner stays sharp: there is no room for a cut beside it.",
+            "{n} corners stay sharp: there is no room for a cut beside them.",
+        ),
     )
 }
 

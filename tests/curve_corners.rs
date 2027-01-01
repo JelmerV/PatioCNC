@@ -12,8 +12,8 @@ use patiocnc_core::post::PropValue;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::{FieldContext, FieldValue, Values};
 use patiocnc_core::shapes::linked::Feature;
-use patiocnc_core::shapes::{self, places};
-use patiocnc_core::tools::{corners, ShapeTool, ToolContext, ToolPlan};
+use patiocnc_core::shapes::{self, places, CornerKind};
+use patiocnc_core::tools::{corners, Points, ShapeTool, ToolContext, ToolPlan};
 use patiocnc_core::{generate, load_project, machines, save_project, Units};
 
 type P = [f64; 2];
@@ -615,4 +615,136 @@ fn made_again_at(k: usize, t: f64, [w, h]: [f64; 2]) {
     let off = apart(&[at], &[want]);
     // it keeps its share of the side, which is shorter by what the rounded corners take more than the stretched ones did
     assert!(off < 3.0, "{k} {t} {w} {h}: {off}");
+}
+
+/// A regular polygon of `n` sides that fits in a circle of radius `r`, turned by `turn` (radians).
+fn polygon(n: usize, r: f64, turn: f64) -> Vec<P> {
+    let at = |k: usize| turn + k as f64 * std::f64::consts::TAU / n as f64;
+    (0..n)
+        .map(|k| [200.0 + r * at(k).cos(), 150.0 + r * at(k).sin()])
+        .collect()
+}
+
+/// A line that bends by `degrees` at every node, once to the left and once to the right, and back below it.
+fn zigzag(degrees: f64, turn: f64) -> Vec<P> {
+    let mut p = vec![[100.0, 100.0]];
+    for k in 0..8 {
+        let way = turn
+            + if k % 2 == 0 {
+                0.0
+            } else {
+                degrees.to_radians()
+            };
+        let [x, y] = p[k];
+        p.push([x + 20.0 * way.cos(), y + 20.0 * way.sin()]);
+    }
+    let low = |q: P| [q[0] + 200.0 * turn.sin(), q[1] - 200.0 * turn.cos()];
+    p.extend([low(p[8]), low(p[0])]);
+    p
+}
+
+/// The angles at which a corner is one or not must not be those people draw: there the last digit decides, another way at each node.
+#[test]
+fn corners_of_the_same_angle_are_rounded_alike_and_keep_their_radius() {
+    for (sides, r, turn) in [12, 9, 11, 13]
+        .into_iter()
+        .flat_map(|n| [20.0, 40.0, 55.5].map(|r| (n, r)))
+        .flat_map(|(n, r)| [0.0, 15f64.to_radians(), 0.1, 0.3].map(|t| (n, r, t)))
+    {
+        let what = format!("{sides} {r} {turn}");
+        let corners = if sides > 12 { 0 } else { sides };
+        let (mut d, id) = doc_of(path(&polygon(sides, r, turn)));
+        assert_eq!(shapes::corner_count(shape(&d, id)), corners, "{what}");
+        if corners == 0 {
+            continue;
+        }
+        run(&mut d, id, corners::FILLET, 2.0);
+        for by in [0.0, 33.0, 90.0, -17.3] {
+            modify::rotate(&mut d, &[id].into(), [200.0, 150.0], by).expect("turned");
+            let l = shape(&d, id);
+            assert_eq!(radii(contour(l)).len(), sides, "{what} {by}");
+            assert_eq!(shapes::fillet_radius(l), Some(2.0), "{what} {by}");
+        }
+        let saved = save_project(d.file()).expect("saves");
+        let read = load_project(&saved).expect("loads");
+        assert_eq!(read.data.loops[0].fillet().map(|f| f.radius()), Some(2.0));
+
+        // one in nine sides has corners of 140 degrees, where a relief is made or not
+        let (mut d, id) = doc_of(path(&polygon(sides, r, turn)));
+        d.set_selection([id].into());
+        let text = plan(&d, corners::DOGBONE, 3.0).notes[0].text.clone();
+        let made = text.starts_with(&format!("{sides} "));
+        assert_eq!(made, sides == 9, "{what}: {text}");
+    }
+}
+
+/// An outline is refused when its record does not make it, so none may be written whose corners another computer sees otherwise: no
+/// angle that is drawn on purpose lies anywhere near the limits, as it is and as a polyline in 1/1000 mm.
+#[test]
+fn no_drawn_angle_is_at_the_limit_of_a_corner() {
+    let limit = 150.123f64.to_radians();
+    let far = |c: &Contour, what: &str| {
+        for n in 0..c.node_count() {
+            let (a, b) = (
+                c.tangent((n + c.segs.len() - 1) % c.segs.len(), 1.0),
+                c.tangent(n, 0.0),
+            );
+            let (a, b) = (a.expect("a way"), b.expect("a way"));
+            let turn = (a[0] * b[1] - a[1] * b[0])
+                .atan2(a[0] * b[0] + a[1] * b[1])
+                .abs();
+            let off = (std::f64::consts::PI - turn - limit).abs();
+            assert!(off > 1e-4, "{what}: {off}");
+            let corner = (0.05..limit).contains(&(std::f64::consts::PI - turn));
+            assert_eq!(c.corner_angle(n).is_some(), corner, "{what}");
+        }
+    };
+    let rounded = |p: &[P]| -> Vec<P> {
+        p.iter()
+            .map(|q| q.map(|v| (v * 1e3).round() / 1e3))
+            .collect()
+    };
+    for turn in [0.0, 0.1, 15f64.to_radians(), 1.0] {
+        for p in (3..200).map(|n| polygon(n, 40.0, turn)) {
+            far(&path(&p), "a polygon");
+        }
+        for tenths in (1..900).chain(1100..1700) {
+            far(&path(&zigzag(f64::from(tenths) / 10.0, turn)), "a bend");
+        }
+        for p in [polygon(12, 10.0, turn), zigzag(30.0, turn)] {
+            far(&path(&rounded(&p)), "a polyline");
+        }
+    }
+}
+
+/// A corner beside a curve that turns within a hair cannot be cut, and that is said.
+#[test]
+fn a_corner_that_stays_sharp_is_counted() {
+    let c = Contour::new([10.0, 10.0])
+        .line([50.0, 10.0])
+        .line([50.0, 10.00015])
+        .line([90.0, 60.0])
+        .line([10.0, 60.0])
+        .line([10.0, 10.0]);
+    let (mut d, id) = doc_of(c.close().expect("closed"));
+    d.set_selection([id].into());
+    assert_eq!(shapes::corner_count(shape(&d, id)), 5);
+    for (corner, kind) in [
+        (corners::FILLET, CornerKind::Fillet),
+        (corners::CHAMFER, CornerKind::Chamfer),
+    ] {
+        let p = plan(&d, corner, 3.0);
+        assert_eq!(p.note_ids(), [corners::STAY_SHARP]);
+        assert!(p.notes[0].text.starts_with("2 "), "{:?}", p.notes);
+        // in the point editor: of three, and of those two alone
+        for (picked, made) in [(vec![1, 2, 3], 1), (vec![1, 2], 0)] {
+            let picked = &picked.into_iter().collect();
+            let of = Points { shape: id, picked };
+            let p = corners::points(d.data(), of, kind, 3.0);
+            assert_eq!(p.edits.len(), made);
+            let last = p.notes.last().expect("a note");
+            assert_eq!(last.id, corners::STAY_SHARP);
+            assert!(last.text.starts_with("2 "), "{last:?}");
+        }
+    }
 }

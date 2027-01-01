@@ -170,4 +170,6 @@ pub fn extended_shape(l: &LoopData, plan: &ExtendPlan) -> LoopData {
 }
 
 #[cfg(test)]
+mod flat_tests;
+#[cfg(test)]
 mod tests;

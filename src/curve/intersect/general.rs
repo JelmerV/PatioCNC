@@ -6,7 +6,8 @@
 //! tolerance cannot meet, and only such pairs are dropped. A pair is solved when it can hold one crossing at most (the
 //! directions of the two pieces have none in common, and both are nearly straight), or when both are straight to a
 //! quarter of the tolerance (curves that run together: a touch). The solution is refined on the whole segments by damped
-//! Gauss–Newton steps on the distance between the two points, kept inside the pair's own parameters.
+//! Gauss–Newton steps on the distance between the two points, kept inside the pair's own parameters. When they do not get there, which
+//! at a very small angle happens, the pair is cut further: only the distance says that two pieces do not meet.
 use super::*;
 use std::f64::consts::PI;
 
@@ -228,8 +229,15 @@ pub(super) fn hits(
             let (s, u, resid) = refine(ga, gb, s, u, grow(&pa, ra), grow(&pb, rb), tol);
             if resid <= tol {
                 out.push(Raw::at(ga, gb, s, u, kind_at(ga, gb, s, u)));
+                continue;
             }
-            continue;
+            // not refined to a meeting: that there is none is for the distance to say, above and here, not for the steps
+            if d > tol && fat <= tol / 4.0 {
+                continue;
+            }
+            if deep_a && deep_b {
+                return Err(CrossError::TooMuchWork);
+            }
         }
         let size = |p: &Piece, l: f64| l.max(p.flat);
         if !deep_a && (deep_b || size(&pa, la) >= size(&pb, lb)) {
@@ -248,7 +256,7 @@ pub(super) fn hits(
 /// The parameters nearest `(s, u)` where `ga` and `gb` are closest, inside the boxes `bs` and `bu`, and how far apart
 /// the two points are there. Damped Gauss–Newton on the vector between them; a parameter that would leave its box is held
 /// at the edge and the other takes its own best step.
-fn refine(
+pub(super) fn refine(
     ga: &Geo,
     gb: &Geo,
     s: f64,

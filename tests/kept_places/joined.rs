@@ -48,9 +48,9 @@ pub fn joined(gone: &[&Seen], new: &[&Seen], said: bool) -> Vec<Fault> {
             judge(What::Tab, b, *p, &|a| a.ops.contains(op), &has);
         }
         if let Some(p) = b.start {
-            // (of two starts on one shape only one stays)
+            // (of two starts on one shape only one stays, and that is said)
             let has = |a: &Seen| {
-                let there = |q: &P| far(p, *q) < NEAR || a.line.on(p).1 < ON_IT;
+                let there = |q: &P| far(p, *q) < NEAR || said && a.line.on(p).1 < ON_IT;
                 a.start.filter(there).map(|_| 0.0)
             };
             judge(What::Start, b, p, &|_| true, &has);

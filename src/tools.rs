@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use crate::document::Document;
+use crate::document::{places::Instead, Document};
 use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
@@ -566,13 +566,14 @@ impl ToolPlan {
         (after, sel)
     }
 
-    /// The shapes the plan takes away for another one, each with that one.
-    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, ObjectId)> + '_ {
+    /// The shapes the plan takes away for another one or for those it adds.
+    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, Instead)> + '_ {
         self.edits.iter().filter_map(|e| match e {
-            PlanEdit::Remove {
-                id,
-                to: Removed::Into(to) | Removed::CopyOf(to),
-            } => Some((*id, *to)),
+            PlanEdit::Remove { id, to } => match to {
+                Removed::Into(to) | Removed::CopyOf(to) => Some((*id, Instead::Shape(*to))),
+                Removed::Joined => Some((*id, Instead::New)),
+                Removed::Remade | Removed::Gone => None,
+            },
             _ => None,
         })
     }

@@ -2185,6 +2185,7 @@
   "Shapes on two sheets": "Vormen op twee platen",
   "Shapes outside the stock": "Vormen buiten het werkstuk",
   "Shapes that are there already would be cut otherwise with these copies: a linked inlay or another linked feature follows what its operation cuts. Give the shapes an operation of their own first, then copy them.": "Vormen die er al zijn zouden met deze kopieën anders worden gefreesd: gekoppeld inlegwerk of een ander gekoppeld kenmerk volgt wat de bewerking freest. Geef de vormen eerst een eigen bewerking en kopieer ze dan.",
+  "Shapes that became one outline had a chosen start each: one of these stayed.": "",
   "Shapes this small (or smaller) are left out": "Vormen van deze grootte (of kleiner) worden weggelaten",
   "Shapes with no length, repeated points": "Vormen zonder lengte, herhaalde punten",
   "Shapes without an operation": "Vormen zonder bewerking",

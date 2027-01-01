@@ -410,3 +410,48 @@ fn plates_that_dogbones_join_keep_what_is_left_in_any_group() {
         );
     }
 }
+
+/// A plate in a group and one beside it, whose dogbones run into each other: what goes with the parts that are cut away is said, though
+/// the step changes the group too.
+#[test]
+fn what_goes_when_a_dogbone_joins_a_plate_in_a_group_is_said() {
+    for grouped in [false, true] {
+        let (mut d, a) = doc_of(plate());
+        held(&mut d, a, OpKind::Inside);
+        let ids = scripted::run(&mut d, None, |d| {
+            for to in [
+                [[80., 30.], [170., 30.], [170., 90.], [80., 90.]],
+                [[300., 10.], [320., 10.], [320., 30.], [300., 30.]],
+            ] {
+                let mut l = d.loops[0].clone();
+                (l.id, l.start) = (ObjectId::NONE, None);
+                l.set_native(path(&to), None).expect("valid");
+                d.loops.push(l);
+            }
+            patiocnc_core::ids::normalize(d);
+            // right at a corner that a relief takes
+            let id = d.loops[0].id;
+            let place = places::nearest(&d.loops[0], [90.0, 12.0]).expect("near");
+            d.ops[0]
+                .p
+                .tab_pts
+                .get_or_insert_default()
+                .push(TabPt { s: id, place });
+            d.loops[0].start = Some(place);
+            [d.loops[1].id, d.loops[2].id]
+        });
+        let [b, c] = ids.expect("plates").value;
+        if grouped {
+            groups::group(&mut d, &[a, c].into()).expect("a group");
+        }
+        d.take_follow_note();
+        d.set_selection([a, b].into());
+        let p = plan(&d, corners::DOGBONE, 8.0);
+        commit(&mut d, &p).expect("applies");
+        let said = d.take_follow_note().unwrap_or_default();
+        assert!(
+            said.contains("1 holding tab went with") && said.contains("start is automatic again"),
+            "{grouped}: {said}"
+        );
+    }
+}

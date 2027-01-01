@@ -67,6 +67,8 @@ pub struct Did {
     pub fewer: bool,
     /// It gave drawn shapes another size or round corners along their own axes.
     pub sized: bool,
+    /// It cut the corners of outlines anew.
+    pub recut: bool,
     /// It said something.
     pub said: bool,
     /// Its faults count under this name when it is not the command's.
@@ -89,6 +91,7 @@ impl Did {
             moves: false,
             fewer: false,
             sized: false,
+            recut: false,
             said: false,
             name: None,
         }
@@ -165,6 +168,12 @@ impl Did {
         Self {
             sized: true,
             ..self
+        }
+    }
+    pub fn recut(self) -> Self {
+        Self {
+            recut: true,
+            ..self.sized()
         }
     }
     pub fn sets(self, set: usize) -> Self {
@@ -289,10 +298,12 @@ impl Wanted {
     }
 
     /// A place that is where it was, on an outline that was drawn again with other corners, is right too: by their share of a side that got
-    /// shorter it would have moved a little.
-    fn or_still(&mut self, old: &Seen, new: &Seen) {
-        let there = |p: P| new.line.on(p).1 < SAME;
-        let still = |p: P, q: P| far(p, q) < SAME && there(p);
+    /// shorter it would have moved a little. `recut`: so is one hardly farther from there than that outline is.
+    fn or_still(&mut self, old: &Seen, new: &Seen, recut: bool) {
+        let still = |p: P, q: P| {
+            let off = new.line.on(p).1;
+            far(p, q) < SAME && off < SAME || recut && far(p, q) < off + CUT_OFF
+        };
         if old.tabs.len() == self.tabs.len() {
             let all = self.tabs.clone();
             // (another tab can have come to where this one was)
@@ -302,14 +313,15 @@ impl Wanted {
             };
             for (k, (was, w)) in old.tabs.iter().zip(&mut self.tabs).enumerate() {
                 let here = |t: &&(OperationId, P)| t.0 == w.0 && still(was.1, t.1);
-                if (new.tabs.iter().filter(here)).any(|t| !other(&t.1, k, w.0)) {
-                    w.1 = was.1;
+                let mut here = new.tabs.iter().filter(here);
+                if let Some(t) = here.find(|t| !other(&t.1, k, w.0)) {
+                    w.1 = t.1;
                 }
             }
         }
         if let (Some(p), Some(w), Some(q)) = (old.start, &mut self.start, new.start) {
             if still(p, q) {
-                w.0 = p;
+                w.0 = q;
             }
         }
     }
@@ -639,9 +651,15 @@ pub fn judge(
         if again.is_some() && over() {
             want.tolerate(f64::INFINITY);
         }
-        if did.joined && did.said && !b.line.pts.iter().any(|p| after[k].line.on(*p).1 < SAME) {
-            // the reliefs of a tiny shape took all of it
-            want.tolerate(f64::INFINITY);
+        if did.joined && did.said {
+            let on = |i: &usize| {
+                let p = b.line.at(b.line.len() * *i as f64 / 100.0);
+                after[k].line.on(p).1 < SAME
+            };
+            // the reliefs of a tiny shape took all of it, but for where they cross it at the corners
+            if (0..100).filter(on).count() < 10 {
+                want.tolerate(f64::INFINITY);
+            }
         }
         if did.opened && b.start.is_some() && !same_start(b, &after[k]) {
             (want.start, say) = (None, Some(What::Start));
@@ -682,7 +700,7 @@ pub fn judge(
         let stays = |p: P| far(to(p), p) < ROUNDING;
         let still = did.how == How::Same && b.line.pts.iter().all(|p| stays(*p));
         if still || did.sized || made_by == Some(Maker::Fillet) {
-            want.or_still(b, &after[k]);
+            want.or_still(b, &after[k], did.recut);
         }
         if still && b.tabs == after[k].tabs && b.start == after[k].start {
             // (on an outline that runs over itself it can seem to have moved)

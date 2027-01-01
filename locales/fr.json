@@ -2185,6 +2185,7 @@
   "Shapes on two sheets": "Formes sur deux panneaux",
   "Shapes outside the stock": "Formes hors du brut",
   "Shapes that are there already would be cut otherwise with these copies: a linked inlay or another linked feature follows what its operation cuts. Give the shapes an operation of their own first, then copy them.": "Des formes déjà présentes seraient usinées autrement avec ces copies : une incrustation liée ou un autre élément lié suit ce que son opération usine. Donnez d'abord aux formes leur propre opération, puis copiez-les.",
+  "Shapes that became one outline had a chosen start each: one of these stayed.": "",
   "Shapes this small (or smaller) are left out": "Les formes de cette taille (ou plus petites) sont écartées",
   "Shapes with no length, repeated points": "Formes sans longueur, points répétés",
   "Shapes without an operation": "Formes sans opération",

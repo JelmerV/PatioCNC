@@ -293,12 +293,12 @@ fn corner_tool(s: &mut Stage, corner: &'static str) -> Option<bool> {
 
 pub fn fillet(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::FILLET)?;
-    Some(Did::edit().sized().named("tool corners (fillet)"))
+    Some(Did::edit().recut().named("tool corners (fillet)"))
 }
 
 pub fn chamfer(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::CHAMFER)?;
-    Some(Did::edit().sized().named("tool corners (chamfer)"))
+    Some(Did::edit().recut().named("tool corners (chamfer)"))
 }
 
 pub fn dogbone(s: &mut Stage) -> Option<Did> {

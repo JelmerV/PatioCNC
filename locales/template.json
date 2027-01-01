@@ -2185,6 +2185,7 @@
   "Shapes on two sheets": "",
   "Shapes outside the stock": "",
   "Shapes that are there already would be cut otherwise with these copies: a linked inlay or another linked feature follows what its operation cuts. Give the shapes an operation of their own first, then copy them.": "",
+  "Shapes that became one outline had a chosen start each: one of these stayed.": "",
   "Shapes this small (or smaller) are left out": "",
   "Shapes with no length, repeated points": "",
   "Shapes without an operation": "",

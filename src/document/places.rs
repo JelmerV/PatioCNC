@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 mod copies;
 use copies::Copied;
+pub(crate) use copies::Instead;
 
 /// The outlines that were made again in an edit, which its changes do not say. Whoever makes sets again hands it to
 /// [`Document::remaking`] with the changes, or tabs and starts go without a word.
@@ -98,6 +99,8 @@ pub(super) struct Told {
     start: Option<bool>,
     /// The chosen start of a duplicate went with it.
     duplicate: bool,
+    /// Two shapes with a chosen start became one outline, which has the start of one of them.
+    one_start: bool,
 }
 
 impl Told {
@@ -142,6 +145,14 @@ impl Told {
             true => i18n::tr("The chosen start moved: the part of the outline it was on is gone.").to_string(),
             false => i18n::tr("The start is automatic again: the part of the outline it was chosen on is gone.").to_string(),
         }));
+        if self.one_start {
+            out.push(
+                i18n::tr(
+                    "Shapes that became one outline had a chosen start each: one of these stayed.",
+                )
+                .to_string(),
+            );
+        }
         if self.duplicate {
             out.push(i18n::tr("The chosen start of a duplicate went with it.").to_string());
         }
@@ -164,7 +175,7 @@ impl Document {
     /// `step`, which writes a plan that takes `copies` away, more than those a step around it does.
     pub(crate) fn taking_copies<T>(
         &mut self,
-        copies: impl Iterator<Item = (ObjectId, ObjectId)>,
+        copies: impl Iterator<Item = (ObjectId, Instead)>,
         step: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let around = self.copies.clone();
@@ -189,7 +200,7 @@ impl Document {
             }
         }
         let ver = self.edit_ver();
-        let gone = gone.into_iter().map(|g| (g.id, ObjectId::NONE));
+        let gone = gone.into_iter().map(|g| (g.id, Instead::Nothing));
         let out = self.taking_copies(gone, |doc| {
             doc.copies.from.extend(from);
             step(doc)
@@ -277,6 +288,7 @@ impl Told {
         self.taken_start |= other.taken_start;
         self.merged += other.merged;
         self.duplicate |= other.duplicate;
+        self.one_start |= other.one_start;
         self.start = match (self.start, other.start) {
             (Some(a), Some(b)) => Some(a && b),
             (a, b) => a.or(b),
@@ -804,16 +816,6 @@ fn loose(
     }
 }
 
-/// Whether the chosen start of one of the shapes `gone` was on a part of it that none of the shapes `made` with a start has. (Where two
-/// starts are on one shape now, one of them is its start.)
-fn start_went<'a>(gone: &[&LoopData], made: impl Iterator<Item = &'a LoopData> + Clone) -> bool {
-    let went = |p: [f64; 2]| {
-        let mut with = made.clone().filter(|l| l.start.is_some());
-        !with.any(|l| crate::shapes::dist_to_loop(l, p) <= crate::shapes::keep::REACH_MM)
-    };
-    (gone.iter().filter_map(|l| places::start_point(l))).any(went)
-}
-
 /// Says which tabs and starts are gone after a batch that took outlines apart or made one of several, by the tabs it gave itself. A shape that was only deleted
 /// takes them with it without a word, and one that went into a group has them there.
 fn lost(
@@ -844,7 +846,7 @@ fn lost(
     if made.is_empty() {
         return;
     }
-    if start_went(&gone, made.values().copied()) {
+    if gone.iter().any(|l| l.start.is_some()) && !made.values().any(|l| l.start.is_some()) {
         told.start = Some(false);
     }
     let point = |t: &TabPt| {
@@ -919,7 +921,7 @@ fn in_part(
     if gone.is_empty() || instead.is_empty() {
         return;
     }
-    if start_went(&gone, instead.iter().copied()) {
+    if gone.iter().any(|l| l.start.is_some()) && !instead.iter().any(|l| l.start.is_some()) {
         told.start = Some(false);
     }
     let points = |loops: &[LoopData], tabs: &mut dyn Iterator<Item = &PartTabPt>| {

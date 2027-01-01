@@ -97,6 +97,22 @@ impl Line {
         (self.along[k] + t * len2.sqrt(), off)
     }
 
+    /// Its bowed sides: how far along each begins and ends.
+    pub fn bowed(&self) -> Vec<[f64; 2]> {
+        let n = self.nodes.len();
+        let side = |k: usize| {
+            let (i, last) = (self.nodes[k], k + 1 == n);
+            let j = if last {
+                self.pts.len()
+            } else {
+                self.nodes[k + 1]
+            };
+            let end = if last { self.len() } else { self.along[j] };
+            (j > i + 1 && (self.closed || !last)).then_some([self.along[i], end])
+        };
+        (0..n).filter_map(side).collect()
+    }
+
     /// Whether two of its nodes are at `p`.
     pub fn twice(&self, p: P) -> bool {
         let at = |k: &usize| far(self.node(*k).0, p) < 1e-3;

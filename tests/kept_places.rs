@@ -24,6 +24,7 @@ mod judge;
 mod made;
 mod outlines;
 mod overlaps;
+mod rounding;
 mod seen;
 mod whole;
 

@@ -345,9 +345,6 @@ pub fn points_of(l: &LoopData, of: impl IntoIterator<Item = u32>) -> Vec<usize> 
     of.into_iter().filter_map(point).collect()
 }
 
-/// How far (mm) the outline goes past a place that a cut corner took, for the place to be at the nearest there.
-const CUT_MM: f64 = 0.1;
-
 /// An outline measured along its length.
 struct Line<'a> {
     e: Edges<'a>,
@@ -581,6 +578,8 @@ pub(crate) struct Stretches<'a> {
     both: Vec<(f64, f64)>,
     /// The only stretch when they have none, once that was asked.
     whole: OnceCell<Run>,
+    /// Whether corners were cut off and nothing else was done, once that was asked.
+    is_cut: OnceCell<bool>,
 }
 
 impl<'a> Stretches<'a> {
@@ -643,6 +642,7 @@ impl<'a> Stretches<'a> {
             by_share: false,
             both: vec![],
             whole: OnceCell::new(),
+            is_cut: OnceCell::new(),
         };
         out.both = out.in_order(both);
         let (was, now) = (out.old.e.numbers, out.new.e.numbers);
@@ -759,6 +759,20 @@ impl<'a> Stretches<'a> {
         sized.filter(|r| r.long(self) > least).unwrap_or(still)
     }
 
+    /// The nearest to the place `s` of the old outline on the new one from `from` to `to`, when corners were cut off: all nodes lie on
+    /// the old outline then, and some are new.
+    fn cut(&self, s: f64, from: f64, to: f64) -> Option<f64> {
+        let (old, new) = (&self.old, &self.new);
+        let is_cut = || {
+            let has = |n: &(u32, f64)| old.e.index(n.0).is_some();
+            let on = |n: &(u32, f64)| old.on(0.0, old.len, new.at(n.1), ON_MM).is_some();
+            !new.nodes.iter().all(has) && new.nodes.iter().all(on)
+        };
+        let is_cut = *self.is_cut.get_or_init(is_cut);
+        let near = is_cut.then(|| new.on(from, to - from, old.at(s), new.len))?;
+        near.map(|x| x.0)
+    }
+
     /// The stretch between two nodes still there that has the place `s` of the old outline.
     fn run(&self, s: f64) -> Run {
         let (old, new) = (&self.old, &self.new);
@@ -854,6 +868,7 @@ impl Run {
         if whole {
             // nothing of the outline is left: the same share of the way round
             let t = s / of.old.len.max(1e-9) * of.new.len;
+            let t = of.cut(s, 0.0, of.new.len).unwrap_or(t);
             return Now::Moved(of.new.place(t));
         }
         let k = same.partition_point(|x| x.0 <= s);
@@ -899,10 +914,7 @@ impl Run {
                 return Now::Moved(of.new.place(share));
             }
         }
-        // a corner beside it that was cut off can take its whole side away: then the nearest there is
-        let near = self.to.as_ref().map(|to| to.of(of.old.at(s)));
-        let near = near.and_then(|p| of.new.on(t, u - t, p, CUT_MM));
-        let share = near.map_or(share, |x| x.0);
+        let share = of.cut(s, t, u).unwrap_or(share);
         // an outline with hardly anything of the old one is another one, which only touches it
         match of.both.is_empty() && self.long(of) < SAME_OUTLINE * of.old.len {
             true => Now::Moved(of.new.place(share)),

@@ -313,6 +313,31 @@ fn a_tab_on_a_side_that_a_chamfer_takes_away_stays_beside_it() {
     }
 }
 
+/// Nothing is left of any side: every place is at the nearest on the chamfers, not at its share of an outline that begins elsewhere.
+#[test]
+fn a_chamfer_that_takes_every_side_keeps_places_beside_where_they_were() {
+    let corner = |k: usize| (k as f64 * 60.0 + 10.0).to_radians();
+    let six: Vec<P> = (0..6)
+        .map(|k| [30.0 + 5.0 * corner(k).cos(), 30.0 + 5.0 * corner(k).sin()])
+        .collect();
+    for c in [path(&six), path(&[[24., 20.], [27., 23.], [24., 26.]])] {
+        for (k, t) in (0..c.segs.len()).flat_map(|k| [0.05, 0.3, 0.5, 0.9].map(|t| (k, t))) {
+            let (mut d, id) = doc_of(c.clone());
+            let was = c.eval(k, t).expect("a point");
+            scripted::run(&mut d, None, |d| {
+                d.loops[0].start = places::nearest(&d.loops[0], was);
+            })
+            .expect("a start");
+            run(&mut d, id, corners::CHAMFER, 3.0);
+            let l = shape(&d, id);
+            let now = places::start_point(l).expect("still there");
+            let off = apart(&[now], &[was]);
+            let near = shapes::dist_to_loop(l, was);
+            assert!(off < near + 0.01, "{k} {t}: {off} {near}");
+        }
+    }
+}
+
 /// Two plates with a tab on every side and a start, whose dogbones are one outline: loose, in one group that is turned and mirrored,
 /// and each in its own group. What is not cut away keeps what it has, where it is on the sheet.
 #[test]

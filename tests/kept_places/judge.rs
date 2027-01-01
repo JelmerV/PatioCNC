@@ -3,6 +3,7 @@
 use super::did::{Did, How, Shared};
 use super::follow::{Follow, Now};
 use super::joined::joined;
+use super::rounding::{in_the_box, same_rounding};
 use super::seen::{far, Line, Maker, Seen, P};
 use patiocnc_core::ids::OperationId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -16,7 +17,7 @@ pub const CUT_OFF: f64 = 0.3;
 /// And on a copy, wherever it lies: only a chain of short lines is measured there.
 const COPY: f64 = 0.02;
 /// And on a corner of a linked fillet with another radius: it begins and ends elsewhere on the sides.
-const CORNER: f64 = 3.0;
+pub const CORNER: f64 = 3.0;
 /// A place that goes no farther than this stays: its shape is in a turned group, or its box was measured again.
 pub const ROUNDING: f64 = 0.003;
 /// Two tabs this near each other are one.
@@ -50,10 +51,10 @@ pub struct Fault {
 
 /// The places that should be on one outline, and which are there.
 #[derive(Clone, Default)]
-struct Wanted {
-    tabs: Vec<(OperationId, P, f64)>,
-    start: Option<(P, f64)>,
-    corners: Vec<(P, f64)>,
+pub struct Wanted {
+    pub tabs: Vec<(OperationId, P, f64)>,
+    pub start: Option<(P, f64)>,
+    pub corners: Vec<(P, f64)>,
 }
 
 fn name(s: &Seen) -> String {
@@ -133,21 +134,30 @@ impl Wanted {
     }
 
     /// A place that is where it was, on an outline that was drawn again with other corners, is right too: by their share of a side that got
-    /// shorter it would have moved a little. `recut`: so is one hardly farther from there than that outline is.
+    /// shorter it would have moved a little. `recut`: so is one hardly farther from there than that outline is (by its share of a large
+    /// rounding it is a little beside the nearest).
     fn or_still(&mut self, old: &Seen, new: &Seen, recut: bool) {
         let still = |p: P, q: P| {
             let off = new.line.on(p).1;
-            far(p, q) < SAME && off < SAME || recut && far(p, q) < off + CUT_OFF
+            far(p, q) < SAME && off < SAME
+                || recut && (far(p, q) < 1.25 * off + CUT_OFF || same_rounding(old, new, p, q))
         };
         if old.tabs.len() == self.tabs.len() {
             let all = self.tabs.clone();
             // (another tab can have come to where this one was)
             let other = |t: &P, k: usize, op: OperationId| {
                 let mut all = all.iter().enumerate();
-                all.any(|(j, w)| j != k && w.0 == op && far(w.1, *t) < SAME)
+                far(old.tabs[k].1, *t) > SAME
+                    && all.any(|(j, w)| j != k && w.0 == op && far(w.1, *t) < SAME)
             };
             for (k, (was, w)) in old.tabs.iter().zip(&mut self.tabs).enumerate() {
-                if recut && (new.tabs.iter()).any(|t| t.0 == w.0 && far(t.1, w.1) <= w.2) {
+                // (one that did not move at all is not this one)
+                let moved = |t: &(OperationId, P)| {
+                    let mut all = old.tabs.iter().enumerate();
+                    !all.any(|(j, o)| j != k && o.0 == t.0 && far(o.1, t.1) < SAME)
+                };
+                let near = |t: &(OperationId, P)| t.0 == w.0 && far(t.1, w.1) <= w.2 && moved(t);
+                if recut && new.tabs.iter().any(near) {
                     continue;
                 }
                 let here = |t: &&(OperationId, P)| t.0 == w.0 && still(was.1, t.1);
@@ -249,7 +259,7 @@ fn pitch(s: &Seen, all: &[Seen]) -> P {
 }
 
 /// Where the point `p` of a shape goes when its box and axes go from `a` to `b`.
-fn stretched(a: [P; 3], b: [P; 3], p: P) -> P {
+pub fn stretched(a: [P; 3], b: [P; 3], p: P) -> P {
     let axis = |f: &[P; 3], k: usize| [f[k][0] - f[0][0], f[k][1] - f[0][1]];
     let share = |k: usize| {
         let v = axis(&a, k);
@@ -539,6 +549,7 @@ pub fn judge(
             want.corners = after[k].corners.iter().map(|c| (*c, SAME)).collect();
             say = say.filter(|s| *s != What::Corner);
         }
+        let nodes = |x: &Seen| x.curve.as_ref().unwrap_or(&x.line).nodes.len();
         // made again now though its sources changed before: a tab on it was in the way
         let late = after[k].made_by.filter(|m| linked(m) && !same);
         let made = made_by.or(late);
@@ -549,6 +560,13 @@ pub fn judge(
             want.or_same_share(b, &after[k]);
             if first.check(&after[k], ops, made).is_empty() {
                 want = first;
+            }
+            // (an arc of its source that was stretched is two cubics now: then only the box says where it was)
+            let boxed = nodes(b) != nodes(&after[k]);
+            if let Some(sized) = boxed.then(|| in_the_box(b, &after[k])) {
+                if sized.check(&after[k], ops, made).is_empty() {
+                    (want.tabs, want.start) = (sized.tabs, sized.start);
+                }
             }
             if corners_of(b, after) < corners_of(b, before) || did.again.is_some() {
                 // two sides became one, or its source was made with other sides: a place on them has its share of another length
@@ -569,7 +587,6 @@ pub fn judge(
             say = say.filter(|s| *s == What::Corner);
         }
         let boxes = b.frame.zip(after[k].frame);
-        let nodes = |x: &Seen| x.curve.as_ref().unwrap_or(&x.line).nodes.len();
         if nodes(b) != nodes(&after[k])
             && boxes.is_some_and(|(a, b)| {
                 (1..3).any(|k| (far(a[0], a[k]) - far(b[0], b[k])).abs() > ROUNDING)

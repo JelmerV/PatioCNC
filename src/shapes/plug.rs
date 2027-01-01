@@ -184,9 +184,9 @@ fn taken(d: &ProjectData, plug: OperationId, rect: [f64; 4]) -> Vec<[f64; 4]> {
         .chain(crate::sheets::layout::relief_box(d))
         .chain(
             // what an opened group does not show
-            (d.opened.iter().flat_map(|o| &o.around.cut))
+            (crate::sheets::layout::cut_around(d).into_iter())
                 .filter(|(ops, _)| ops.iter().any(|id| others.contains(id)))
-                .map(|(_, b)| *b),
+                .map(|(_, b)| b),
         )
         .filter(|b| on(b) && !covers(b))
         .map(|[x0, y0, x1, y1]| [x0 - APART_MM, y0 - APART_MM, x1 + APART_MM, y1 + APART_MM])

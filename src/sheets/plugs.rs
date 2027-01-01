@@ -147,8 +147,8 @@ pub(crate) fn release(d: &mut ProjectData, id: Option<ObjectId>, plug: Option<Op
     let used = (cut.as_ref().loops.iter())
         .filter(|l| (d.ops.iter()).any(|o| Some(o.id) != plug && l.uses_operation(o.id)))
         .any(|l| shapes::bbox(l).is_some_and(on))
-        || (d.opened.iter().flat_map(|o| &o.around.cut))
-            .any(|(ops, b)| ops.iter().any(|o| Some(*o) != plug) && on(*b))
+        || (layout::cut_around(d).into_iter())
+            .any(|(ops, b)| ops.iter().any(|o| Some(*o) != plug) && on(b))
         || layout::relief_box(d).is_some_and(on);
     if !used {
         d.sheets.remove(k - 1);

@@ -61,15 +61,10 @@ pub fn window(
     let impacts = deps::impact(doc.data(), &asked);
     // groups: what each operation keeps of their copies
     let placed = deps::instance_impact(doc.data(), &asked);
-    let (enter, esc) = ctx.input_mut(|i| {
-        (
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Enter),
-            i.consume_key(egui::Modifiers::NONE, egui::Key::Escape),
-        )
-    });
+    let esc = ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
     let mut detach: Option<patiocnc_core::ids::OperationId> = None;
     let mut blocked = None;
-    let (mut delete, mut keep) = (enter, esc);
+    let (mut delete, mut keep) = (false, esc);
     let n = patiocnc_core::selection::unit_count(doc.data(), &asked);
     egui::Window::new("Delete shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
         .pivot(egui::Align2::CENTER_CENTER).current_pos(crate::csd::spot(ctx, "Delete shapes", ctx.content_rect().center())).show(ctx, crate::csd::trapped(|ui| {
@@ -106,11 +101,10 @@ pub fn window(
             });
         }
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            let del = if impacts.is_empty() { tr("Delete") } else { tr("Delete everywhere") };
-            if ui.add(crate::theme::components::danger(ui, del)).on_hover_text(tr("Delete the shapes; every operation that used them loses them (Enter)")).clicked() { delete = true; }
-            if ui.button(if impacts.is_empty() { tr("Keep them") } else { tr("Cancel") }).on_hover_text(tr("Delete nothing (Esc)")).clicked() { keep = true; }
-        });
+        let del = if impacts.is_empty() { tr("Delete") } else { tr("Delete everywhere") };
+        let pressed = crate::csd::footer(ui, crate::theme::components::danger(ui, del), None, tr("Cancel"));
+        delete = pressed.go;
+        keep |= pressed.leave;
     }));
     let mut act = blocked.map(DelAction::Blocked);
     if let Some(op) = detach {
@@ -238,18 +232,18 @@ mod tests {
             "Esc keeps the selection and every shape"
         );
         a.request_delete();
-        let _ = crate::headless::run_pass(
-            &ctx,
-            egui::RawInput {
-                events: vec![key(egui::Key::Enter)],
+        // (the frame that opens the question is not the one that answers it)
+        for events in [vec![], vec![], vec![key(egui::Key::Enter)]] {
+            let input = egui::RawInput {
+                events,
                 ..Default::default()
-            },
-            |ctx| {
+            };
+            let _ = crate::headless::run_pass(&ctx, input, |ctx| {
                 if let Some(DelAction::Delete) = window(ctx, &mut a.doc, &mut a.ui.delete_ask) {
                     a.delete_selection();
                 }
-            },
-        );
+            });
+        }
         assert_eq!(a.doc.data().loops.len(), 1);
         assert_eq!(
             a.doc.data().loops[0].id,

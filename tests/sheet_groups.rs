@@ -334,7 +334,10 @@ fn a_sheet_that_would_disturb_another_keeps_its_size() {
     s.w = 240.0;
     let intent = Intent::Stock(s);
     let takes = |d: &mut ProjectData| match intent.apply_to(d) {
-        Some(Note::Reboard(done)) => (sheets::taken_in(done.effects.started.len()), done.note),
+        Some(Note::Reboard(done)) => (
+            sheets::taken_in(d, done.effects.started.len(), false),
+            done.note,
+        ),
         other => panic!("{other:?}"),
     };
     assert_eq!(takes(&mut d.clone()), (None, None));

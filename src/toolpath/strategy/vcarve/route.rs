@@ -22,8 +22,6 @@ const MAX_LOCAL_SEARCH_STEPS: usize = 40_000;
 /// Machining stage within a V-carve operation (private to the planner).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Stage {
-    #[allow(dead_code)]
-    FlatRough,
     VRough(usize),
     FloorFinish,
     VFinish,
@@ -45,7 +43,6 @@ pub(super) enum SegmentKind {
     /// Optional transit edge across graph connectivity (not a required cut).
     OptionalTransit,
     /// Connecting move / stay-down link between separate paths.
-    #[allow(dead_code)]
     ConnectingLink,
 }
 
@@ -68,12 +65,9 @@ pub(super) enum PathRole {
 pub(super) struct PathMeta {
     pub(super) is_closed: bool,
     pub(super) max_depth: f64,
-    pub(super) length_3d: f64,
     pub(super) first: [f64; 3],
     pub(super) last: [f64; 3],
-    #[allow(dead_code)]
     pub(super) bbox_lo: [f64; 2],
-    #[allow(dead_code)]
     pub(super) bbox_hi: [f64; 2],
 }
 
@@ -83,7 +77,6 @@ impl PathMeta {
             return Self {
                 is_closed: false,
                 max_depth: 0.0,
-                length_3d: 0.0,
                 first: [0.0; 3],
                 last: [0.0; 3],
                 bbox_lo: [0.0; 2],
@@ -94,7 +87,6 @@ impl PathMeta {
         let last = *points.last().unwrap();
         let is_closed = points.len() >= 2 && first == last;
         let mut max_depth = (-first[2]).max(0.0);
-        let mut length_3d = 0.0;
         let mut bbox_lo = [first[0], first[1]];
         let mut bbox_hi = [first[0], first[1]];
         for w in points.windows(2) {
@@ -104,12 +96,10 @@ impl PathMeta {
             bbox_lo[1] = bbox_lo[1].min(p[1]);
             bbox_hi[0] = bbox_hi[0].max(p[0]);
             bbox_hi[1] = bbox_hi[1].max(p[1]);
-            length_3d += (p[0] - w[0][0]).hypot(p[1] - w[0][1]).hypot(p[2] - w[0][2]);
         }
         Self {
             is_closed,
             max_depth,
-            length_3d,
             first,
             last,
             bbox_lo,
@@ -125,7 +115,6 @@ pub(super) struct VPath {
     /// Per-segment provenance (`seg_kinds.len() == points.len().saturating_sub(1)`).
     pub(super) seg_kinds: Vec<SegmentKind>,
     pub(super) role: PathRole,
-    #[allow(dead_code)]
     pub(super) stage: Stage,
     /// True for open medial trajectories that may legally be cut in either direction.
     /// False for closed contours (climb/conventional winding must be preserved).
@@ -161,7 +150,7 @@ impl VPath {
         let expected = points.len().saturating_sub(1);
         if seg_kinds.len() != expected {
             let fill = match stage {
-                Stage::VRough(_) | Stage::FlatRough => SegmentKind::Roughing,
+                Stage::VRough(_) => SegmentKind::Roughing,
                 Stage::FloorFinish => SegmentKind::RequiredFinish,
                 Stage::VFinish => match role {
                     PathRole::Medial => SegmentKind::RequiredEngraving,
@@ -189,12 +178,6 @@ impl VPath {
     #[inline]
     pub(super) fn max_depth(&self) -> f64 {
         self.meta.max_depth
-    }
-
-    #[inline]
-    #[allow(dead_code)]
-    pub(super) fn length_3d(&self) -> f64 {
-        self.meta.length_3d
     }
 
     #[inline]

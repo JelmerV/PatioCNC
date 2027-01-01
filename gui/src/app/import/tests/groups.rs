@@ -31,7 +31,7 @@ fn the_notes_of_an_import_go_when_its_group_is_repaired_and_fits() {
     assert!(open > 0);
     let said = |a: &App, what: &str| a.ui.error.as_ref().is_some_and(|e| e.contains(what));
     assert!(said(&a, "larger than the stock"));
-    assert_eq!(a.ui.notes.len(), 2, "{:?}", a.ui.error);
+    assert_eq!(a.ui.notes.len(), 3, "{:?}", a.ui.error);
 
     // the offer works on the group: the contours close in it
     click_offer(&mut a);
@@ -41,7 +41,7 @@ fn the_notes_of_an_import_go_when_its_group_is_repaired_and_fits() {
     assert_eq!(now, g, "the group stays selected");
     assert!(p.loops.iter().all(|l| l.closed()));
     assert!(p.loops.len() < open);
-    assert_eq!(a.ui.notes.len(), 1, "{:?}", a.ui.error);
+    assert_eq!(a.ui.notes.len(), 2, "{:?}", a.ui.error);
 
     // back as it was imported: moved it is still too large, and made smaller it fits
     let mut a = App::new(None);
@@ -50,10 +50,10 @@ fn the_notes_of_an_import_go_when_its_group_is_repaired_and_fits() {
     let sel = a.doc.selection().clone();
     let r = patiocnc_core::commands::translate_selection(&mut a.doc, &sel, 5.0, 5.0);
     a.command(r);
-    assert!(a.ui.notes.len() == 2 && said(&a, "larger than the stock"));
+    assert!(a.ui.notes.len() == 3 && said(&a, "larger than the stock"));
     let r = groups::fit_to_stock(&mut a.doc, &sel);
     a.group_command(r);
-    assert!(a.ui.notes.len() == 1 && !said(&a, "larger than the stock"));
+    assert!(a.ui.notes.len() == 2 && !said(&a, "larger than the stock"));
     assert!(a.ui.error.is_some(), "the open contours are still said");
 }
 

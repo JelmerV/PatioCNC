@@ -45,6 +45,43 @@ pub(super) fn ask_layer(
     }
 }
 
+/// The operations that can cut the whole of layer `id`, as the entries of a menu: the one chosen, or why one is greyed out.
+pub fn layer_operations(
+    ui: &mut Ui,
+    d: &ProjectData,
+    id: LayerId,
+) -> Option<Result<(LayerId, OpKind), &'static str>> {
+    let mut act = None;
+    for (icon, kind) in KINDS {
+        let why = objects::layer_operation_why(d, id, kind);
+        let button = egui::Button::new(kind.label());
+        let r = ui
+            .horizontal(|ui| {
+                let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
+                let colour = icon_col(ui, why.is_some(), false);
+
+                paint_icon(
+                    ui.painter(),
+                    icon,
+                    rect.center(),
+                    colour,
+                    crate::theme::icon::INLINE,
+                );
+                ui.add_enabled(why.is_none(), button)
+                    .on_disabled_hover_text(why.map_or("", tr))
+            })
+            .inner;
+        if let Some(why) = why.filter(|_| crate::app::blocked::tried(&r)) {
+            act = Some(Err(why));
+            ui.close();
+        } else if r.clicked() {
+            act = Some(Ok((id, kind)));
+            ui.close();
+        }
+    }
+    act
+}
+
 impl List<'_> {
     pub(super) fn layers(&mut self, ui: &mut Ui) {
         let index = self.index;
@@ -218,35 +255,12 @@ impl List<'_> {
     }
 
     fn add_operation(&mut self, ui: &mut Ui, id: LayerId) {
-        for (icon, kind) in KINDS {
-            let why = objects::layer_operation_why(self.d, id, kind);
-            let button = egui::Button::new(kind.label());
-            let r = ui
-                .horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(Vec2::splat(18.0), Sense::hover());
-                    let colour = icon_col(ui, why.is_some(), false);
-
-                    paint_icon(
-                        ui.painter(),
-                        icon,
-                        rect.center(),
-                        colour,
-                        crate::theme::icon::INLINE,
-                    );
-                    ui.add_enabled(why.is_none(), button)
-                        .on_disabled_hover_text(why.map_or("", tr))
-                })
-                .inner;
-            if let Some(why) = why.filter(|_| crate::app::blocked::tried(&r)) {
-                self.action = Some(PanelAction::Blocked(why));
-                ui.close();
-            } else if r.clicked() {
-                self.action = Some(PanelAction::AddOperation(id, kind));
-                ui.close();
-            }
+        match layer_operations(ui, self.d, id) {
+            Some(Ok((id, kind))) => self.action = Some(PanelAction::AddOperation(id, kind)),
+            Some(Err(why)) => self.action = Some(PanelAction::Blocked(why)),
+            None => {}
         }
     }
-
     fn layer_name(&mut self, ui: &mut Ui, row: &LayerRow, cut_by: Option<&str>) {
         let (layer, id) = (&row.layer, row.layer.id);
         let w = ui.available_width().max(40.0);

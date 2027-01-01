@@ -437,7 +437,6 @@ fn mut_app_functions_allowlist() {
         ("align.rs", "align_selection"),
         ("align.rs", "popover"),
         ("app/edit.rs", "run_tool"),
-        ("array.rs", "dialog"),
         ("backup.rs", "window"),
         ("canvas/backdrop.rs", "bd_press"),
         ("canvas/backdrop.rs", "scale_dialog"),

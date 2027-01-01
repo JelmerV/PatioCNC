@@ -8,6 +8,7 @@ struct Rig {
     size: Vec2,
     time: f64,
     shapes: Vec<egui::Shape>,
+    cursor: egui::CursorIcon,
 }
 
 fn flat(s: egui::Shape, out: &mut Vec<egui::Shape>) {
@@ -36,6 +37,7 @@ impl Rig {
             size,
             time: 0.,
             shapes: vec![],
+            cursor: Default::default(),
         };
         rig.settle();
         rig
@@ -49,6 +51,7 @@ impl Rig {
             ..Default::default()
         };
         let out = crate::headless::run_ui(&self.ctx, input, |ui| self.app.ui_frame(ui));
+        self.cursor = out.platform_output.cursor_icon;
         self.shapes.clear();
         for s in out.shapes {
             flat(s.shape, &mut self.shapes);
@@ -364,4 +367,60 @@ fn trackpad_pan_stays_in_the_view_and_does_not_edit_the_project() {
         assert_eq!(rig.app.doc.edit_ver(), edits);
         assert_eq!(rig.app.doc.selection(), &selection);
     }
+}
+
+#[test]
+fn fit_leaves_the_stock_below_a_notice() {
+    let mut rig = Rig::new(vec2(1024., 640.), 1.);
+    rig.app.ui.step = Step::Design;
+    rig.notices(2);
+    let long = "Something is wrong with this drawing. ".repeat(12);
+    rig.app.say(Level::Warning, long);
+    rig.settle();
+    rig.app.fit_view();
+    rig.settle();
+    let s = &rig.app.doc.data().stock;
+    let (w, h) = (s.w, s.h);
+    let top = rig.on_screen([0., h]).y.min(rig.on_screen([w, h]).y);
+    assert!(top >= rig.at().bottom(), "{top} {:?}", rig.at());
+    let low = rig.on_screen([0., 0.]).y;
+    assert!(low <= crate::canvas::central_rect(&rig.ctx).bottom());
+}
+
+#[test]
+fn the_ways_to_start_a_drawing_stand_below_a_notice() {
+    let mut rig = Rig::new(vec2(1024., 480.), 1.);
+    rig.app.new_project();
+    rig.app.ui.step = Step::Design;
+    rig.notices(2);
+    rig.app.say(Level::Warning, "A long message. ".repeat(60));
+    rig.settle();
+    let card = rig.text("Sample projects").expect("the card is there");
+    assert!(card.top() > rig.at().bottom(), "{card:?} {:?}", rig.at());
+}
+
+#[test]
+fn the_pointer_over_a_notice_is_not_that_of_the_drawing() {
+    let mut rig = Rig::new(vec2(1354., 640.), 1.);
+    rig.app.ui.step = Step::Design;
+    rig.notices(0);
+    // a point on the outline of the first shape, and then that shape under the notice
+    let b = patiocnc_core::shapes::bbox(&rig.app.doc.data().loops[0]).unwrap();
+    let on = [b[0], (b[1] + b[3]) / 2.];
+    let id = rig.app.doc.data().loops[0].id;
+    rig.app.doc.set_selection([id].into());
+    let place = |rig: &mut Rig, at: Pos2| {
+        let now = rig.on_screen(on);
+        rig.app.canvas.offset += at - now;
+        rig.app.canvas.view_touched = true;
+        rig.settle();
+        rig.frame(vec![Event::PointerMoved(at)]);
+        rig.settle();
+        rig.cursor
+    };
+    let centre = crate::canvas::central_rect(&rig.ctx).center();
+    assert_ne!(place(&mut rig, centre), egui::CursorIcon::Default);
+    rig.notices(1);
+    let under = rig.at().center() + vec2(200., 0.);
+    assert_eq!(place(&mut rig, under), egui::CursorIcon::Default);
 }

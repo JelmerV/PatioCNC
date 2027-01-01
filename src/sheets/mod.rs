@@ -28,7 +28,7 @@ pub(crate) mod plugs;
 mod zero;
 pub(crate) use boards::mixed_note;
 pub use boards::{list as thickness_list, under, under_relief, Boards, Cuts, Under};
-pub use effects::{taken_in, waiting, Effects};
+pub use effects::{second_sheet, taken_in, waiting, Effects};
 pub use jobs::{
     bare, generate, generate_cached, generate_job, generate_sheet, jobs, prepare, relief_beside,
     relief_not_carved, Beside, Job, SheetOutput,

@@ -241,6 +241,28 @@ pub fn pick_tool(p: &mut OpParams, s: Setting, id: Option<String>, tools: &[crat
     }
 }
 
+/// Whether `tool` may be chosen for tool setting `s` ([`Setting::Tool`], [`Setting::Tool2`] or [`Setting::Rest`]) of an operation
+/// with settings `p`: the main tool by its kind, the second a flat end mill, the one for what is left a smaller cutter of the
+/// main tool's shape (flat, or a ball nose for a relief).
+pub fn tool_fits(
+    p: &OpParams,
+    s: Setting,
+    tool: &crate::model::Tool,
+    tools: &[crate::model::Tool],
+) -> bool {
+    match s {
+        Setting::Tool => p.kind.tool_fits(tool),
+        Setting::Tool2 => tool.shape == "flat",
+        Setting::Rest => {
+            let shape = if p.kind.is_relief() { "ball" } else { "flat" };
+            tool.shape == shape
+                && (tools.iter().find(|t| t.id == p.tool))
+                    .is_some_and(|main| main.shape == shape && tool.dia < main.dia - 1e-9)
+        }
+        _ => false,
+    }
+}
+
 /// The keys of the project file whose values differ between `a` and `b`.
 fn changed_keys(a: &OpParams, b: &OpParams) -> Vec<String> {
     let obj = |p: &OpParams| match serde_json::to_value(p) {

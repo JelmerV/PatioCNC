@@ -77,23 +77,39 @@ pub fn localize(ui: &Ui, text: &str) -> String {
     if !inches(ui) {
         return text.to_string();
     }
-    let names = ui.data(|d| d.get_temp::<std::sync::Arc<Vec<String>>>(tool_names_id()));
+    let names = ui.data(|d| d.get_temp::<std::sync::Arc<Vec<String>>>(names_id()));
     crate::units::localize(text, &names.unwrap_or_default(), true, fractions(ui))
 }
-/// The cutters whose names stay as they are in such a message (set once a frame from the app): those of the project, and of the one
-/// the program on screen was `made` from, which may have had others.
-pub fn set_tools<'a>(
+/// The names that stay as they are in such a message (set once a frame from the app): those of what is in the project, its cutters, the
+/// drawing just `imported`, and the cutters of the one the program on screen was `made` from, which may have had others.
+pub fn set_names(
     ctx: &egui::Context,
-    now: &'a [patiocnc_core::model::Tool],
-    made: Option<&'a [patiocnc_core::model::Tool]>,
+    now: &patiocnc_core::model::ProjectData,
+    made: Option<&[patiocnc_core::model::Tool]>,
+    imported: Option<&String>,
 ) {
-    let names = std::sync::Arc::new(patiocnc_core::unit_text::tool_names(
-        now.iter().chain(made.into_iter().flatten()),
-    ));
-    ctx.data_mut(|d| d.insert_temp(tool_names_id(), names));
+    let tools = now.tools.iter().chain(made.into_iter().flatten());
+    let mut names = patiocnc_core::unit_text::tool_names(tools);
+    let sheets = patiocnc_core::sheets::all(now);
+    let drawn = (now.parts.iter().map(|p| &p.name))
+        .chain(now.instances.iter().map(|i| &i.name))
+        .chain(now.groups.iter().map(|g| &g.name))
+        .chain(now.layers.iter().map(|l| &l.name))
+        .chain(sheets.iter().map(|s| &s.stock.name))
+        .chain(now.relief.iter().map(|r| &r.name))
+        .chain(imported);
+    // a name that is only a size is not told from one: with it every length of the message would stay in mm
+    names.extend(
+        drawn
+            .filter(|n| n.contains("mm") && patiocnc_core::unit_text::is_name(n))
+            .cloned(),
+    );
+    names.sort_by(|a, b| b.len().cmp(&a.len()).then_with(|| a.cmp(b)));
+    names.dedup();
+    ctx.data_mut(|d| d.insert_temp(names_id(), std::sync::Arc::new(names)));
 }
-fn tool_names_id() -> egui::Id {
-    egui::Id::unique("tool_names")
+fn names_id() -> egui::Id {
+    egui::Id::unique("names_kept")
 }
 
 /// How inch values are shown (Preferences, Units): the decimals of a typical length field (4: 12.3456; a field that shows two decimals in

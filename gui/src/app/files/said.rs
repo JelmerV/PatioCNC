@@ -2,11 +2,7 @@
 use crate::app::{ExportDone, Level};
 use patiocnc_core::i18n::tr_f;
 
-/// None: one whole program was written, and there is nothing to say about it.
-pub(super) fn said(done: &ExportDone) -> Option<(Level, String)> {
-    if !done.split && done.names.len() < 2 && done.left_out.is_empty() {
-        return None;
-    }
+pub(super) fn said(done: &ExportDone) -> (Level, String) {
     let names = done.names.join(", ");
     let n = done.names.len();
     let mut said = match n {
@@ -34,5 +30,5 @@ pub(super) fn said(done: &ExportDone) -> Option<(Level, String)> {
         true => Level::Info,
         false => Level::Warning,
     };
-    Some((level, said))
+    (level, said)
 }

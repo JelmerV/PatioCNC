@@ -2,8 +2,10 @@
 use std::collections::BTreeMap;
 
 use super::{all, Places};
+use crate::i18n::{tr, tr_n};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::ProjectData;
+use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::{self, to_i};
 
@@ -19,6 +21,8 @@ pub struct Effects {
     pub shifted: Selection,
     /// The relief was carved from a sheet and now lies on none.
     pub relief_stopped: bool,
+    /// The relief lay on none of several sheets and is carved from one now.
+    pub relief_started: bool,
     /// The relief is carved from another sheet or place than before, or was not carved.
     pub relief_shifted: bool,
 }
@@ -47,15 +51,31 @@ pub fn waiting(d: &ProjectData) -> Vec<(ObjectId, [f64; 4])> {
     out.into_iter().collect()
 }
 
-/// That a sheet with a new size takes in `n` objects that were not cut.
-pub fn taken_in(n: usize) -> Option<String> {
-    (n > 0).then(|| {
-        crate::i18n::tr_n(
+/// That a sheet of `d` with a new size takes in `n` objects that were not cut, and the relief (`relief`) when something carves it.
+pub fn taken_in(d: &ProjectData, n: usize, relief: bool) -> Option<String> {
+    let objects = (n > 0).then(|| {
+        tr_n(
             n as u64,
             "{n} object that lay beside the sheets is now cut from this sheet.",
             "{n} objects that lay beside the sheets are now cut from this sheet.",
         )
-    })
+    });
+    let mut on = (d.ops.iter().map(|o| o.p.kind)).filter(|k| super::jobs::reads_relief(*k));
+    let relief = on.next().filter(|_| relief).map(|k| {
+        match k.is_photo() && on.all(OpKind::is_photo) {
+            true => tr("The picture that lay beside the sheets is now carved from this sheet."),
+            false => tr("The relief that lay beside the sheets is now carved from this sheet."),
+        }
+        .to_owned()
+    });
+    let all: Vec<String> = objects.into_iter().chain(relief).collect();
+    (!all.is_empty()).then(|| all.join(" "))
+}
+
+/// What the step from `before` to `after` changed in what is cut, when it made the second sheet: from then on that takes lying on one.
+pub fn second_sheet(before: &ProjectData, after: &ProjectData) -> Option<Effects> {
+    (!super::several(before) && super::several(after))
+        .then(|| Standings::of(before).effects(&Standings::of(after), Some))
 }
 
 /// Where everything that has an operation stands.
@@ -101,7 +121,7 @@ impl Standings {
         let mut e = Effects::default();
         match (&self.relief, &after.relief) {
             (Some(Some(_)), Some(None) | None) => e.relief_stopped = true,
-            (Some(None), Some(Some(_))) => e.relief_shifted = true,
+            (Some(None), Some(Some(_))) => (e.relief_started, e.relief_shifted) = (true, true),
             (Some(Some(was)), Some(Some(now))) => e.relief_shifted = moved(was, now),
             _ => {}
         }

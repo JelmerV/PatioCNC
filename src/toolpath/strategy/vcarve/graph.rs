@@ -384,7 +384,7 @@ impl MedialGraph {
         cancel: &Cancel,
     ) -> Result<Vec<StageTask>, GenError> {
         let primary_kind = match stage {
-            Stage::VRough(_) | Stage::FlatRough => SegmentKind::Roughing,
+            Stage::VRough(_) => SegmentKind::Roughing,
             Stage::FloorFinish => SegmentKind::RequiredFinish,
             Stage::VFinish => SegmentKind::RequiredEngraving,
         };

@@ -264,18 +264,6 @@ fn for_mode_with_override(
     }
 }
 
-/// The theme the desktop asks for (convenience wrapper).
-#[allow(dead_code)]
-pub fn detect() -> Theme {
-    for_mode("system", Colours::Brand, &read_desktop())
-}
-
-/// The theme for the Preferences choice, reading the desktop synchronously (convenience wrapper).
-#[allow(dead_code)]
-pub fn detect_mode(mode: &str) -> Theme {
-    for_mode(mode, Colours::Brand, &read_desktop())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

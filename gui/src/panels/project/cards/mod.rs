@@ -71,7 +71,8 @@ pub(super) struct CardCtx<'a> {
 #[derive(Default)]
 pub(super) struct CardOut {
     pub changed: bool,
-    pub open_tools: bool,
+    /// The tool setting whose list asked for the tool library.
+    pub open_tools: Option<Setting>,
     pub act_use: Option<(OperationId, shapes::Membership)>,
     pub part_tabs_act: Option<(OperationId, Option<usize>)>,
     pub sheet: rows::SheetOut,
@@ -92,7 +93,7 @@ pub(super) fn depths(ui: &Ui, p: &patiocnc_core::model::OpParams, boards: &[f64]
 }
 
 /// Hands what the card found so far to a part that reports in `out`.
-fn sync(out: &mut CardOut, changed: bool, open_tools: bool) {
+fn sync(out: &mut CardOut, changed: bool, open_tools: Option<Setting>) {
     out.changed = changed;
     out.open_tools = open_tools;
 }
@@ -116,7 +117,7 @@ pub(super) fn show_card_body(
     let op_notes = ctx.op_notes;
 
     let mut changed = false;
-    let mut open_tools = false;
+    let mut open_tools = None;
     let mut act_use = None;
     let mut part_tabs_act = None;
     let mut sheet = rows::SheetOut::default();
@@ -197,7 +198,7 @@ pub(super) fn show_card_body(
         if card != Card::Relief && opkind::shows(k, Setting::Tool2, p) {
             let s = rows::second_tool_rows(ui, id, p, ctx, l1);
             changed |= s.changed;
-            open_tools |= s.open_tools;
+            open_tools = open_tools.or(s.open_tools);
         }
         changed |= advanced::custom_feeds(ui, id, p, ctx, adv, l1);
     }

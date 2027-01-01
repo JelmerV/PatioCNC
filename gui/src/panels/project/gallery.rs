@@ -4,14 +4,30 @@ use super::{App, Intent, Note, OpKind};
 use crate::icons::{icon_text_button, Icon};
 use eframe::egui::{self, Ui};
 use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::ids::LayerId;
 
 impl App {
+    /// Adds an operation that cuts the whole of a layer, and opens its form.
+    pub(crate) fn add_layer_operation(&mut self, ui: &mut Ui, (layer, kind): (LayerId, OpKind)) {
+        let had = self.doc.data().ops.len();
+        self.apply_panel_intent(ui, &Intent::AddLayerOperation(layer, kind));
+        let d = self.doc.data();
+        if let Some(id) = d.act.filter(|_| d.ops.len() > had) {
+            self.inspect_operation(ui.ctx(), id);
+        }
+    }
+
     pub(super) fn apply_panel_intent(&mut self, ui: &mut Ui, intent: &Intent) {
-        let was = (self.doc.in_continuous()).then(|| self.doc.edit_ver());
+        let board = match intent {
+            Intent::Stock(_) => Some(patiocnc_core::ids::ObjectId::NONE),
+            Intent::Sheet(id, _) => Some(*id),
+            _ => None,
+        };
+        let was = board.map(|id| self.board_before(id));
         let r = patiocnc_core::commands::panel::apply(&mut self.doc, intent);
         let note = self.command(r).flatten();
-        if let Intent::Stock(_) | Intent::Sheet(..) = intent {
-            return self.say_of_board(was, intent, note);
+        if let Some(was) = &was {
+            return self.say_of_board(was, note);
         }
         match note {
             Some(Note::Fingers(m) | Note::Sheet(m)) => self.say(crate::app::Level::Warning, m),

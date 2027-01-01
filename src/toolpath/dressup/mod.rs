@@ -29,9 +29,6 @@ pub(in crate::toolpath) enum Role {
     },
     /// The wall-finishing pass of a pocket (follows walls; no lead, helix, or ring linking).
     Finish,
-    /// V-carve and inlay rings, relief lines, drawing strokes: no dressup applies.
-    #[allow(dead_code)]
-    Other,
 }
 
 /// The loops of trochoidal clearing (lengths mm).
@@ -190,7 +187,6 @@ pub(in crate::toolpath) fn choose_depth(
         && match role {
             Role::PocketRing { gen, entry, .. } => !ip || gen == 0 || entry,
             Role::Profile { .. } | Role::Line | Role::Finish => true,
-            Role::Other => false,
         };
     if can_ramp {
         let level_lap = if matches!(role, Role::PocketRing { .. }) {
@@ -361,7 +357,6 @@ mod tests {
                 loops: false,
             },
             Role::Finish,
-            Role::Other,
         ];
         for role in roles {
             for &lead_on in &[false, true] {
@@ -439,12 +434,11 @@ mod tests {
                                         assert_eq!(entry, DepthEntry::Helix);
                                         continue;
                                     }
-                                    // Row 6: ramp when on, no lead, not Other, and not inner_plunge pocket ring
+                                    // Row 6: ramp when on, no lead, and not inner_plunge pocket ring
                                     let is_pocket = matches!(role, Role::PocketRing { .. });
                                     let ip = is_pocket && ramp_on && so <= 45.0;
                                     let expect_ramp = (ramp_on || loops && helix_on)
                                         && !has_lead
-                                        && !matches!(role, Role::Other)
                                         && match role {
                                             Role::PocketRing { gen, entry, .. } => {
                                                 !ip || gen == 0 || entry

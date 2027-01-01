@@ -42,9 +42,6 @@ const MAX_RASTER_SEGMENTS: usize = 40_000;
 /// and trajectory simplification.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FloorToleranceBudget {
-    /// Target nominal cusp height (mm).
-    #[allow(dead_code)]
-    pub(super) target_cusp_mm: f64,
     /// Derived V-bit floor stepover (mm), accounting for simplification + post rounding.
     pub(super) step_mm: f64,
     /// Maximum allowed XY simplification deviation (mm) on floor contours (scales with cusp and `geo.tn`).
@@ -189,7 +186,6 @@ pub(super) fn derive_floor_budget(
         let step_mm = raw_step.min(tool_cap.max(MIN_STEP_MM));
         let interior_inset_mm = (0.5 * step_mm - xy_err_budget).max(0.0);
         return Ok(FloorToleranceBudget {
-            target_cusp_mm: cusp,
             step_mm,
             simp_xy_tol_mm,
             interior_inset_mm,
@@ -221,7 +217,6 @@ pub(super) fn derive_floor_budget(
     // Preserve backward-compatible default residual quality while never exceeding half the stepover.
     let interior_inset_mm = (0.5 * step_mm).min(0.065 * geo.tn);
     Ok(FloorToleranceBudget {
-        target_cusp_mm: h_nom,
         step_mm,
         simp_xy_tol_mm,
         interior_inset_mm,

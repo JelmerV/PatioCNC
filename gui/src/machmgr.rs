@@ -418,7 +418,7 @@ fn body(ui: &mut Ui, app: &mut App) {
         ui.allocate_ui_with_layout(egui::vec2(w, h), Layout::top_down(Align::LEFT), |ui| {
             // the machine, its post, its tool rack
             let tabs = [tr("Machine"), tr("Post"), tr("Tool rack")];
-            let tips = [tr("Name, speeds, work area, units, safe Z and limits"), tr("The post that writes this machine's G-code, and its settings"), tr("Which tool sits in which slot of the tool changer (T#), with its length offset (H#)")];
+            let tips = [tr("Name, speeds, work area, units, safe height and limits"), tr("The post that writes this machine's G-code, and its settings"), tr("Which tool sits in which slot of the tool changer (T#), with its length offset (H#)")];
             let (c, _) = crate::zoomcard::seg3(ui, tabs, tips, app.libs.mach_tab as usize);
             if let Some(i) = c { app.libs.mach_tab = [MachTab::Machine, MachTab::Post, MachTab::Rack][i]; app.libs.customise_ask = false; }
             ui.add_space(6.0);
@@ -844,13 +844,13 @@ fn form(ui: &mut Ui, app: &mut App) {
         ui.painter().text(egui::pos2(combo_resp.rect.right() + 6.0, combo_resp.rect.center().y), egui::Align2::LEFT_CENTER,
             in_now.map_or("", |i| if i { "(G20)" } else { "(G21)" }), egui::TextStyle::Small.resolve(ui.style()), ui.visuals().weak_text_color());
         ui.end_row();
-        rlabel(ui, lcol, tr_f("Safe Z ({unit})", &[("unit", &uname)]));
+        rlabel(ui, lcol, tr_f("Safe height ({unit})", &[("unit", &uname)]));
         let mut sz = m.safe.unwrap_or(machs::DEFAULT_SAFE_Z) / k;
         if crate::widgets::num(ui, [fw, 22.0], &mut sz, 0.1 / k, 200.0 / k, 0.5 / k, 3, "").tip(tr("Height above the stock where the tool travels between cuts")).changed() { m.safe = Some((sz * k).clamp(0.1, 200.0)); changed = true; }
         ui.end_row();
         rlabel(ui, lcol, tr_f("Parking height ({unit})", &[("unit", &uname)]));
         let mut park = m.park.unwrap_or(0.0) / k;
-        if crate::widgets::num(ui, [fw, 22.0], &mut park, 0.0, m.z / k, 5.0 / k, 3, "").tip(tr("Height above the stock the tool goes up to at the end of the program, before it goes to X0 Y0. Moves between cuts stay at the safe Z. 0 = the post's own park height, or the safe Z when the post has none.")).changed() { m.park = if park > 0.0 { Some((park * k).min(m.z)) } else { None }; changed = true; }
+        if crate::widgets::num(ui, [fw, 22.0], &mut park, 0.0, m.z / k, 5.0 / k, 3, "").tip(tr("Height above the stock the tool goes up to at the end of the program, before it goes to X0 Y0. Moves between cuts stay at the safe height. 0 = the post's own park height, or the safe height when the post has none.")).changed() { m.park = if park > 0.0 { Some((park * k).min(m.z)) } else { None }; changed = true; }
         ui.end_row();
         rlabel(ui, lcol, tr("Spindle wait (s)"));
         let mut sw = m.spin_up_s();

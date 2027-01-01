@@ -96,11 +96,11 @@ impl std::fmt::Display for RetractHazard {
         let why = match *self {
             RetractHazard::OutsideZTravel {z} => tr_f("Z{z} is outside the machine's travel", &[("z",&n2(z))]),
             RetractHazard::Config(ConfigViolation::SafeZBeyondTravel { needed, travel }) => tr_f(
-                "stock thickness plus safe Z needs {needed} mm of Z travel, the machine has {travel} mm",
+                "stock thickness plus safe height needs {needed} mm of Z travel, the machine has {travel} mm",
                 &[("needed", &n2(needed)), ("travel", &n2(travel))],
             ),
             RetractHazard::Config(ConfigViolation::SafeZBelowStock { sz, z0 }) => tr_f(
-                "safe Z ({sz} mm) is below the stock top ({z0} mm)",
+                "safe height ({sz} mm) is below the stock top ({z0} mm)",
                 &[("sz", &n2(sz)), ("z0", &n2(z0))],
             ),
             RetractHazard::OutsideTravel { x, y } => {
@@ -110,10 +110,10 @@ impl std::fmt::Display for RetractHazard {
                 tr_f("clamp {n} has an invalid position or dimensions", &[("n", &(clamp + 1))])
             }
             RetractHazard::ClampCutter { clamp } => {
-                tr_f("the tool runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
+                tr_f("the tool runs into clamp {n} even at the safe height", &[("n", &(clamp + 1))])
             }
             RetractHazard::ClampHolder { clamp } => {
-                tr_f("the tool holder runs into clamp {n} even at safe Z", &[("n", &(clamp + 1))])
+                tr_f("the tool holder runs into clamp {n} even at the safe height", &[("n", &(clamp + 1))])
             }
             RetractHazard::InsufficientStickout { stick, depth } => tr_f(
                 "the tool sticks out {stick} mm below its holder but must plunge {depth} mm into the stock",

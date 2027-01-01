@@ -106,7 +106,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
                 }) {
                     cancel = true;
                 }
-                crate::csd::scroll(ui, 96.0, |ui| {
+                crate::csd::scroll(ui, 96.0 + crate::csd::footer_room(ui), |ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(360.0, 230.0), Sense::hover());
                     let painter = ui.painter_at(rect);
                     painter.rect_filled(rect, 4.0, ui.visuals().extreme_bg_color);
@@ -182,22 +182,14 @@ pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
                         }
                         _ => {}
                     }
-                    ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(t.err.is_none(), egui::Button::new(tr("Import")))
-                            .on_disabled_hover_text(tr(
-                                "The file could not be read: see the message above",
-                            ))
-                            .clicked()
-                        {
-                            place = true;
-                        }
-                        if ui.button(tr("Cancel")).clicked() {
-                            cancel = true;
-                        }
-                    });
                 });
+                ui.add_space(8.0);
+                let why = (t.err.is_some())
+                    .then(|| tr("The file could not be read: see the message above"));
+                let import = crate::theme::components::primary(ui, tr("Import"));
+                let pressed = crate::csd::footer(ui, import, why, tr("Cancel"));
+                place = pressed.go;
+                cancel |= pressed.leave;
             }),
         );
     if place {

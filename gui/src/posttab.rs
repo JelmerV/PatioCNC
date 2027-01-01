@@ -31,7 +31,7 @@ pub fn help(key: &str, title: &str, default: &PropValue) -> String {
         post::START_CODE => tr("Written after the setup lines (units, absolute mode, work offset) and before the first tool is chosen: a warm-up, a probe, an M-code. One command per line.").into(),
         post::END_CODE => tr("Written at the very end, after the spindle stops and the tool returns to X0 Y0, just before the program ends: park the tool, switch on a dust shoe or light. One command per line.").into(),
         post::STOP_SPINDLE_BEFORE_TOOL_CHANGE => tr("M5 before every tool change while the spindle runs, so that stopping it does not rest on the controller's tool-change macro. Off: the program writes no M5 of its own before M06. The export checks the text either way.").into(),
-        post::PARK_Z => tr("The height the program goes up to at its end, before X0 Y0, and before every tool change (work coordinates). Never lower than the safe Z: the export says so when it raises it.").into(),
+        post::PARK_Z => tr("The height the program goes up to at its end, before X0 Y0, and before every tool change (work coordinates). Never lower than the safe height: the export says so when it raises it.").into(),
         _ => tr_f("{title}: a setting of this post ({key}, default {default}).", &[("title", &title), ("key", &key), ("default", &default.to_string())]),
     }
 }

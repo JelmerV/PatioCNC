@@ -161,7 +161,7 @@ pub fn value(
                     .iter()
                     .find(|t| &t.id == id)
                     .map_or_else(|| id.clone(), |t| t.name.clone()),
-                None => tr("None").to_string(),
+                None => tr("No tool").to_string(),
             };
             // a long name is cut short to the box and shown whole on hover
             let full = name(&pick);
@@ -169,7 +169,7 @@ pub fn value(
                 .width(size[0])
                 .selected_text(crate::widgets::combo_elide(ui, &full, size[0]))
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut pick, None, tr("None"));
+                    ui.selectable_value(&mut pick, None, tr("No tool"));
                     // cutters only: a pen has no diameter to cut with
                     for t in ctx.tools.iter().filter(|t| t.shape != "pen" && t.dia > 0.0) {
                         ui.selectable_value(&mut pick, Some(t.id.clone()), t.name.as_str());

@@ -181,6 +181,16 @@ fn layer_field(
     move_to
 }
 
+fn form() -> egui::Id {
+    egui::Id::unique("shape_form")
+}
+
+/// Takes the keyboard to the width of what is selected, or to its first field that can be typed in, once the form is drawn.
+pub fn type_width(ctx: &egui::Context) {
+    let rows = ["shape_w", "shape_x"].map(egui::Id::unique);
+    crate::fields::row::focus::want(ctx, form(), rows.to_vec());
+}
+
 impl App {
     pub(super) fn shape_inspector(&mut self, ui: &mut Ui) {
         let mut info = self.sel_info();
@@ -247,6 +257,7 @@ impl App {
             .id_salt("shape_properties")
             .auto_shrink([false, false])
             .show_following(ui, |ui| {
+                crate::fields::row::focus::begin(ui.ctx(), form());
                 if let Some(b) = info.shown_bbox {
                     match box_fields(
                         ui,
@@ -263,6 +274,7 @@ impl App {
                         None => {}
                     }
                 }
+                crate::fields::row::focus::finish(ui);
                 drawn = super::drawn::fields(ui, data, &sel);
                 if let Some(row) = single {
                     edit.name = name_field(ui, row, data, &sel);

@@ -25,7 +25,7 @@ impl App {
         egui::Area::new(egui::Id::unique("empty_drawing"))
             .order(egui::Order::Middle)
             .pivot(egui::Align2::CENTER_CENTER)
-            .fixed_pos(rect.center())
+            .fixed_pos(crate::notices::clear_of(&self.canvas, rect).center())
             .movable(false)
             .show(ctx, |ui| {
                 egui::Frame::group(ui.style())

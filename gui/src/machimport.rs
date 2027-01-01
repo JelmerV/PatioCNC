@@ -159,14 +159,14 @@ pub fn window(ctx: &egui::Context, libs: &mut crate::app::Libraries) -> Option<b
                         if ui.add(crate::theme::components::primary(ui, tr_f("Replace \"{name}\"", &[("name", &crate::widgets::elide_text(ui, other, 160.0))]))).clicked() { go = Some(true); }
                         if ui.button(tr("Add as a new machine")).clicked() { go = Some(false); }
                     }
-                    None => { if ui.add(crate::theme::components::primary(ui, tr("Import"))).clicked() { go = Some(false); } }
+                    None => { if ui.add(crate::theme::components::primary(ui, tr("Import"))).clicked() || crate::csd::enter(ui) { go = Some(false); } }
                 }
                 if ui.button(tr("Cancel")).clicked() { cancel = true; }
             });
         });
         ui.add_space(4.0);
     }));
-    if go.is_none() && (cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape))) {
+    if go.is_none() && (cancel || crate::csd::escape(ctx)) {
         libs.mach_import = None;
     }
     go

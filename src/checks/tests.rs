@@ -1,6 +1,6 @@
 use super::*;
 
-/// The checks of the drawing alone (`inspect_drawing`).
+/// The checks of the drawing alone (`drawing`).
 mod drawing;
 use crate::{generate, shapes, Units};
 
@@ -10,6 +10,7 @@ fn clamp_hits_groups_by_clamp_and_skips_non_clamp_findings() {
         (
             0usize,
             Finding {
+                sheet: None,
                 remedy: None,
                 kind,
                 op,
@@ -730,8 +731,9 @@ fn check_ids_and_stages_are_stable() {
             ("contacts", true),
             ("sequence", true),
             ("separation", true),
-            ("zeros", true),
-            ("inlay", true)
+            ("zeros", false),
+            ("inlay", true),
+            ("inlay-sheets", false)
         ]
     );
 }
@@ -767,7 +769,7 @@ fn run_reports_limits_before_contacts_and_drawing_runs_alone() {
     assert_eq!(key(&found), key(&want));
     let drawn = drawing(&d);
     assert!(!drawn.is_empty());
-    assert_eq!(key(&drawn), key(&inspect_drawing(&d)));
+    assert_eq!(key(&drawn), key(&super::drawing::inspect(&d)));
     for f in &drawn {
         assert!(!k.contains(&f.kind), "{:?} also in run: {k:?}", f.kind);
     }

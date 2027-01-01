@@ -233,6 +233,7 @@ impl App {
         let mut goto = None;
         let mut add = false;
         let mut move_to = None;
+        let zero = self.sheet().work_zero();
         let mut instance_delta = None;
         let mut drawn = None;
         let selected_text = self.selected_text();
@@ -252,7 +253,7 @@ impl App {
                         &mut self.canvas,
                         &sel,
                         b,
-                        data.stock.work_zero_xy(),
+                        zero,
                         has_instance,
                         info.fixed,
                         info.keeps_size,

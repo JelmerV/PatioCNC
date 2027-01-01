@@ -1,10 +1,11 @@
-//! Toolpath generation, plug pieces, background check findings, timing memos, and export jobs.
+//! Toolpath generation, the programs of the sheets, background check findings, timing memos, and export jobs.
 
-use super::{Document, ExportDone, ExportSnapshot, PiecePart};
+use super::{Document, ExportDone, ExportSnapshot, SheetPart};
 use crate::jobs::Job;
 use crate::memo::Memo;
-use patiocnc_core::ids::OperationId;
+use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{Operation, ProjectData};
+use patiocnc_core::stale::Stale;
 use patiocnc_core::toolpath::{OpTime, Output, Timing};
 use patiocnc_core::Units;
 use std::collections::BTreeSet;
@@ -12,23 +13,23 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub type GenResult = (
-    Result<Vec<patiocnc_core::pieces::PartOutput>, patiocnc_core::toolpath::GenError>,
+    Result<Vec<patiocnc_core::sheets::SheetOutput>, patiocnc_core::toolpath::GenError>,
     f64,
 );
 /// What "What this will do" lines are read from, and how they are written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SummaryKey {
     pub out_ver: u64,
-    /// The operation of the plug piece whose program it is. `None` for the main one.
-    pub piece: Option<OperationId>,
+    /// The sheet whose program it is.
+    pub sheet: ObjectId,
     pub language: &'static str,
 }
 /// The "What this will do" lines being read, with what they are for.
 pub type SummaryJob = (SummaryKey, Job<Vec<patiocnc_core::summary::Row>>);
 pub type ChecksResult = (u64, Vec<(usize, patiocnc_core::checks::Finding)>);
-pub type StaleMemo = Memo<(u64, u64), Option<BTreeSet<usize>>>;
+pub type StaleMemo = Memo<(u64, u64), Option<Stale>>;
 
-/// The warnings about the toolpath, each with the piece it belongs to (0 the main stock, 1.. a plug piece).
+/// The warnings about the toolpath, each with the program it belongs to (0 the first sheet's, 1.. the others').
 ///
 /// These were two parallel `Vec`s, `checks` and `check_parts`, with an invariant nothing enforced: every writer had to
 /// remember to push to both. Five of the six sites did, the sixth (`poll_checks`) built them from one list and got it
@@ -41,15 +42,15 @@ pub struct Findings {
     /// The operations of the project the checked program was made from. A finding names its operation by the place in it, which can
     /// be another operation's place in every later project.
     ops: Vec<OperationId>,
-    /// The operations whose plug is cut from a piece of its own, in the order of the parts after the first.
-    pieces: Vec<usize>,
+    /// What its sheets are called, in the order of `sheets::all`.
+    sheets: Vec<String>,
 }
 
 impl Findings {
     pub fn clear(&mut self) {
         self.rows.clear();
         self.ops.clear();
-        self.pieces.clear();
+        self.sheets.clear();
     }
 
     pub fn is_empty(&self) -> bool {
@@ -60,7 +61,7 @@ impl Findings {
         self.rows.len()
     }
 
-    /// The warnings with the piece each belongs to.
+    /// The warnings with the program each belongs to.
     pub fn rows(&self) -> impl Iterator<Item = (usize, &patiocnc_core::checks::Finding)> {
         self.rows.iter().map(|(p, f)| (*p, f))
     }
@@ -70,7 +71,7 @@ impl Findings {
         self.rows.iter().map(|(_, f)| f)
     }
 
-    /// The piece of the warning at `i`, if there is one.
+    /// The program of the warning at `i`, if there is one.
     pub fn part(&self, i: usize) -> Option<usize> {
         self.rows.get(i).map(|(p, _)| *p)
     }
@@ -100,18 +101,46 @@ impl Findings {
     pub fn set(&mut self, rows: Vec<(usize, patiocnc_core::checks::Finding)>, made: &ProjectData) {
         self.rows = rows;
         self.ops = made.ops.iter().map(|o| o.id).collect();
-        let ops = made.ops.iter().enumerate();
-        let pieces = ops.filter(|(_, o)| patiocnc_core::pieces::is_piece_op(o));
-        self.pieces = pieces.map(|(k, _)| k).collect();
+        let sheets = 0..patiocnc_core::sheets::all(made).len();
+        self.sheets = sheets
+            .map(|k| patiocnc_core::sheets::label(made, k))
+            .collect();
     }
 
-    /// The separate piece finding `i` is about, by name when there is more than one. `None` for the main stock.
-    pub fn piece(&self, i: usize) -> Option<String> {
-        let part = self.part(i)?.checked_sub(1)?;
-        Some(match self.pieces[..] {
-            [_, _, ..] => patiocnc_core::pieces::piece_name(*self.pieces.get(part)?),
-            _ => patiocnc_core::i18n::tr("plug piece").into(),
-        })
+    /// The sheet finding `i` is about, by name when the project has several. `None` for the whole job.
+    pub fn sheet(&self, i: usize) -> Option<&str> {
+        let k = self.get(i)?.sheet?;
+        self.sheets.get(k).map(String::as_str)
+    }
+}
+
+/// The clamps on one sheet that its toolpath runs into.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClampHits {
+    /// The sheet, by id.
+    pub sheet: ObjectId,
+    /// How many clamps it had for that check. `hits` names them by position, which means another clamp once one is gone.
+    pub clamps: usize,
+    /// Each clamp with the operations that hit it.
+    pub hits: Vec<(usize, Vec<usize>)>,
+}
+
+impl ClampHits {
+    /// Of what was `found` in the programs of `made`: the sheets with such a clamp.
+    pub fn of(found: &[(usize, patiocnc_core::checks::Finding)], made: &ProjectData) -> Vec<Self> {
+        let sheets = patiocnc_core::sheets::all(made);
+        let on = sheets.iter().enumerate().map(|(k, s)| {
+            let here: Vec<_> = (found.iter())
+                .filter(|(_, f)| f.sheet.unwrap_or(0) == k)
+                .cloned()
+                .collect();
+            Self {
+                sheet: s.id,
+                clamps: s.clamps.len(),
+                hits: patiocnc_core::checks::clamp_hits(&here),
+            }
+        });
+        on.filter(|c| !c.hits.is_empty()).collect()
     }
 }
 
@@ -119,15 +148,15 @@ impl Findings {
 #[derive(Default)]
 pub struct ToolpathState {
     pub output: Option<Arc<Output>>,
-    /// The plugs that are cut from a separate piece of stock, each with its own job and toolpath (the main one is `output`).
-    pub pieces: Vec<PiecePart>,
+    /// The first sheet with a program: the one of `output`.
+    pub first: Option<SheetPart>,
+    /// The other sheets with a program, in order. Part `n` of the findings is `others[n - 1]`, and part 0 is `output`.
+    pub others: Vec<SheetPart>,
     pub out_ver: u64,
     /// The "What this will do" lines of the Job summary, with what they were made for.
     pub summary: Option<(SummaryKey, Vec<patiocnc_core::summary::Row>)>,
     /// The G-code line last scrolled to, so the list scrolls only when the preview moves to another line.
     pub gcode_seen: Option<usize>,
-    /// Which G-code the G-code tab shows: 0 the main stock, 1.. the plug pieces.
-    pub gcode_part: usize,
     pub gen_pending: bool,
     /// Per-operation toolpath cache shared across worker runs.
     pub gen_cache: patiocnc_core::toolpath::Cache,
@@ -146,11 +175,9 @@ pub struct ToolpathState {
     /// something go ahead because of them asks [`Toolpaths::checks_current`] first.
     pub checks: Findings,
     pub checks_ver: u64,
-    /// The clamps the toolpath runs into, from the last finished check, with the operations that hit them. It stays on screen while a
-    /// newer toolpath is being worked out, so the red highlights do not blink off and on with every change.
-    pub clamp_hits: Vec<(usize, Vec<usize>)>,
-    /// How many clamps there were for that check. `clamp_hits` names them by position, which means another clamp once one is gone.
-    pub clamps_checked: usize,
+    /// The clamps the toolpath runs into, from the last finished check. It stays on screen while a newer toolpath is being worked out,
+    /// so the red highlights do not blink off and on with every change.
+    pub clamp_hits: Vec<ClampHits>,
 }
 
 impl ToolpathState {
@@ -159,6 +186,37 @@ impl ToolpathState {
             gen_pending: true,
             gen_cache: patiocnc_core::toolpath::Cache::new(),
             ..Self::default()
+        }
+    }
+
+    /// Where the programs of all sheets leave the tabs of operation `k`, in the drawing of `d`: each program counts from the corner of
+    /// its own sheet.
+    pub fn tab_marks(&self, d: &ProjectData, k: usize) -> Vec<[f64; 2]> {
+        let sheets = patiocnc_core::sheets::all(d);
+        (self.first.iter().chain(&self.others))
+            .filter_map(|part| Some((part, sheets.get(part.index)?)))
+            .flat_map(|(part, on)| {
+                let marks = part.output.tab_marks.iter().filter(|m| m.op == k);
+                marks.map(|m| [m.mid[0] + on.x, m.mid[1] + on.y])
+            })
+            .collect()
+    }
+
+    #[cfg(test)]
+    pub fn parts(&self) -> usize {
+        self.first.iter().chain(&self.others).count()
+    }
+
+    /// The program of a sheet. `None` when nothing is cut from it.
+    pub fn of_sheet(&self, id: ObjectId) -> Option<&SheetPart> {
+        (self.first.iter().chain(&self.others)).find(|p| p.id == id)
+    }
+
+    /// Part `n` of the findings: the sheets with a program, in order.
+    pub fn part(&self, n: usize) -> Option<&SheetPart> {
+        match n.checked_sub(1) {
+            Some(i) => self.others.get(i),
+            None => self.first.as_ref(),
         }
     }
 }
@@ -236,7 +294,7 @@ pub struct Toolpaths {
     pub jobs: ToolpathJobs,
     pub stale_memo: StaleMemo,
     pub tool_numbers: Memo<u64, std::collections::HashMap<String, u16>>,
-    pub timing_memo: Memo<(u64, usize), Option<Timing>>,
+    pub timing_memo: Memo<(u64, usize), Option<Timings>>,
     pub export: ExportJobs,
 }
 
@@ -269,50 +327,24 @@ impl Toolpaths {
         self.state.out_from.as_ref().map_or(&now.ops, |d| &d.ops)
     }
 
-    /// The names of the separate pieces, in the order of the parts after the first, each by the number its operation has `now`.
-    pub fn piece_names(&self, now: &ProjectData) -> Vec<String> {
-        let number = |pp: &PiecePart| {
-            let ops = &mut now.ops.iter();
-            let at = ops.position(|o| o.id == pp.job.op_id);
-            patiocnc_core::pieces::piece_name(at.unwrap_or(pp.job.op_index))
-        };
-        self.state.pieces.iter().map(number).collect()
-    }
-
-    /// The program the Job summary and the G-code tab show: the main one, or that of the plug piece picked there.
-    pub fn shown_program(&self) -> Option<&Arc<Output>> {
-        let main = self.state.output.as_ref()?;
-        Some(self.shown_piece().map_or(main, |pp| &pp.output))
-    }
-
-    fn shown_piece(&self) -> Option<&PiecePart> {
-        self.state.pieces.get(self.state.gcode_part.checked_sub(1)?)
-    }
-
-    fn summary_key(&self) -> SummaryKey {
-        SummaryKey {
-            out_ver: self.state.out_ver,
-            piece: self.shown_piece().map(|pp| pp.job.op_id),
-            language: patiocnc_core::i18n::language(),
-        }
-    }
-
-    /// The "What this will do" lines on hand for the piece shown. [`Toolpaths::read_summary`] says whether they are of its program as
-    /// it is now.
-    pub fn summary_lines(&self) -> Option<&[patiocnc_core::summary::Row]> {
+    /// The "What this will do" lines on hand for a sheet. [`Toolpaths::read_summary`] says whether they are of its program as it is now.
+    pub fn summary_lines(&self, sheet: ObjectId) -> Option<&[patiocnc_core::summary::Row]> {
         let (key, rows) = self.state.summary.as_ref()?;
-        let piece = self.shown_piece().map(|pp| pp.job.op_id);
-        (key.piece == piece).then_some(rows.as_slice())
+        (key.sheet == sheet).then_some(rows.as_slice())
     }
 
-    /// Whether the "What this will do" lines on hand are those of the program shown, in the language of now. If not, they
+    /// Whether the "What this will do" lines on hand are those of the program of `sheet`, in the language of now. If not, they
     /// are read from it on a worker thread (it reads every line: seconds for a big program, which froze the window) and this
     /// says false until they are in.
-    pub fn read_summary(&mut self, ctx: &egui::Context, doc: &Document) -> bool {
-        let Some(out) = self.shown_program().cloned() else {
+    pub fn read_summary(&mut self, ctx: &egui::Context, sheet: ObjectId) -> bool {
+        let Some(part) = self.state.of_sheet(sheet).cloned() else {
             return false;
         };
-        let key = self.summary_key();
+        let key = SummaryKey {
+            out_ver: self.state.out_ver,
+            sheet,
+            language: patiocnc_core::i18n::language(),
+        };
         if self.state.summary.as_ref().is_some_and(|s| s.0 == key) {
             return true;
         }
@@ -327,14 +359,12 @@ impl Toolpaths {
             return true;
         }
         let units = self.state.out_units.unwrap_or(Units::Metric);
-        let data = self
-            .state
-            .out_from
-            .clone()
-            .unwrap_or_else(|| Arc::new(doc.data().clone()));
-        let piece = key.piece.is_some();
+        // of one sheet the project itself, of several what is cut from this one
+        let whole = (self.state.out_from.clone()).filter(|d| !patiocnc_core::sheets::several(d));
+        let data = whole.unwrap_or(part.data);
+        let out = part.output;
         let job = crate::jobs::Job::spawn(ctx, "summary", move || {
-            patiocnc_core::summary::describe(&data, &out, units, piece)
+            patiocnc_core::summary::describe(&data, &out, units)
         });
         self.jobs.summary_job = Some((key, job));
         false
@@ -350,7 +380,6 @@ impl Toolpaths {
     pub fn clear_checks(&mut self) {
         self.state.checks.clear();
         self.state.clamp_hits.clear();
-        self.state.clamps_checked = 0;
         self.state.checks_ver = 0;
         self.jobs.checks_job = None;
     }
@@ -360,13 +389,16 @@ impl Toolpaths {
         self.state.checks_ver != 0
     }
 
-    /// The operations of the whole job `now`, by their place in it, that run into clamp `i` by the last finished check. None when a
-    /// clamp was added or removed since: the check's positions may then name other clamps.
-    pub fn clamp_hit_by(&self, i: usize, now: &ProjectData) -> BTreeSet<usize> {
-        if self.state.clamps_checked != now.clamps.len() {
+    /// The operations of the whole job `now`, by their place in it, that run into clamp `i` of `sheet` by the last finished check. None
+    /// when a clamp was added or removed there since: the check's positions may then name other clamps.
+    pub fn clamp_hit_by(&self, sheet: ObjectId, i: usize, now: &ProjectData) -> BTreeSet<usize> {
+        let here = patiocnc_core::sheets::or_first(now, sheet);
+        let known = (self.state.clamp_hits.iter())
+            .find(|c| c.sheet == sheet && here.id == sheet && c.clamps == here.clamps.len());
+        let Some(known) = known else {
             return BTreeSet::new();
-        }
-        let hit = self.state.clamp_hits.iter().filter(|h| h.0 == i);
+        };
+        let hit = known.hits.iter().filter(|h| h.0 == i);
         hit.flat_map(|h| &h.1)
             .filter_map(|&op| {
                 let id = self.state.checks.made_of(op)?;
@@ -375,14 +407,10 @@ impl Toolpaths {
             .collect()
     }
 
-    /// While a newer toolpath is on its way: the operations of the one on screen that the changes since have made out of date (indices
-    /// into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
+    /// While a newer toolpath is on its way: the operations of the one on screen, per sheet, that the changes since have made out of date
+    /// (indices into the project it was made from, like `Move::op`). `None` when the toolpath on screen is current.
     /// (`open`: with a group open, whose document `doc` then is, the whole job.)
-    pub fn stale_ops(
-        &mut self,
-        doc: &Document,
-        open: Option<&ProjectData>,
-    ) -> Option<BTreeSet<usize>> {
+    pub fn stale(&mut self, doc: &Document, open: Option<&ProjectData>) -> Option<&Stale> {
         // both checks below already returned `None`, so past this point the answer is always "there is a stale set";
         // keying the memo on that fact (as it once did) would only make the key look like it carried information.
         if !self.gen_stale() || self.state.output.is_none() {
@@ -392,9 +420,18 @@ impl Toolpaths {
             .get((self.state.out_ver, doc.edit_ver()), || {
                 let from = self.state.out_from.as_ref()?;
                 let now = open.unwrap_or(doc.data());
-                Some(patiocnc_core::stale::stale_ops(from, now))
+                Some(patiocnc_core::stale::by_sheet(from, now))
             })
-            .clone()
+            .as_ref()
+    }
+
+    /// [`Self::stale`] on any sheet.
+    pub fn stale_ops(
+        &mut self,
+        doc: &Document,
+        open: Option<&ProjectData>,
+    ) -> Option<BTreeSet<usize>> {
+        self.stale(doc, open).map(Stale::all)
     }
 
     /// Drops any in-flight toolpath and results when a new project is opened or created.
@@ -412,14 +449,14 @@ impl Toolpaths {
         self.jobs.gen_started = None;
         self.jobs.design_idle = None;
         self.state.output = None;
-        self.state.pieces.clear();
+        self.state.first = None;
+        self.state.others.clear();
         self.state.gen_error = None;
         self.state.out_ver += 1;
         (self.state.gen_from, self.state.out_from) = (None, None);
         (self.state.gen_units, self.state.out_units) = (None, None);
         self.state.summary = None;
         self.jobs.summary_job = None;
-        self.state.gcode_part = 0;
         self.state.gcode_seen = None;
         self.clear_checks();
     }
@@ -430,28 +467,46 @@ impl Toolpaths {
         self.checks_current() && found.any(|f| f.kind == patiocnc_core::checks::Kind::Unchecked)
     }
 
-    /// Estimated time of the main program and plug pieces together, per operation (memoized by `(out_ver, op_count)`).
+    /// Estimated time of every sheet's program together, per operation (memoized by `(out_ver, op_count)`).
     pub fn total_timing(&mut self, op_count: usize) -> Option<Timing> {
-        self.state.output.as_ref()?;
+        self.timings(op_count).map(|t| t.all.clone())
+    }
+
+    /// Estimated time of the program of one sheet, per operation. `None` when nothing is cut from it.
+    pub fn sheet_timing(&mut self, op_count: usize, sheet: ObjectId) -> Option<Timing> {
+        let own = self.timings(op_count)?.own.iter();
+        own.clone().find(|t| t.0 == sheet).map(|t| t.1.clone())
+    }
+
+    fn timings(&mut self, op_count: usize) -> Option<&Timings> {
+        let st = &self.state;
+        st.output.as_ref()?;
         self.timing_memo
-            .get((self.state.out_ver, op_count), || {
-                let out = self.state.output.as_ref()?;
-                let mut t = out.timing(op_count);
-                for pp in &self.state.pieces {
-                    let p = pp.output.timing(op_count);
-                    if p.ops.len() > t.ops.len() {
-                        t.ops.resize(p.ops.len(), OpTime::default());
+            .get((st.out_ver, op_count), || {
+                let parts = st.first.iter().chain(&st.others);
+                let own: Vec<_> = parts.map(|p| (p.id, p.output.timing(op_count))).collect();
+                let mut all = own.first()?.1.clone();
+                for (_, p) in own.iter().skip(1) {
+                    if p.ops.len() > all.ops.len() {
+                        all.ops.resize(p.ops.len(), OpTime::default());
                     }
-                    for (a, b) in t.ops.iter_mut().zip(&p.ops) {
+                    for (a, b) in all.ops.iter_mut().zip(&p.ops) {
                         a.cut += b.cut;
                         a.travel += b.travel;
                     }
-                    t.waits += p.waits;
+                    all.waits += p.waits;
                 }
-                Some(t)
+                Some(Timings { all, own })
             })
-            .clone()
+            .as_ref()
     }
+}
+
+/// The estimated times of the programs on hand, per operation: they all keep the project's operation numbers.
+pub struct Timings {
+    all: Timing,
+    /// Of each sheet that is cut.
+    own: Vec<(ObjectId, Timing)>,
 }
 
 #[cfg(test)]
@@ -542,6 +597,7 @@ mod memo_key_tests {
             f.push(
                 part,
                 patiocnc_core::checks::Finding {
+                    sheet: None,
                     remedy: None,
                     kind: patiocnc_core::checks::Kind::Spoilboard,
                     op: Some(i),
@@ -589,6 +645,7 @@ mod memo_key_tests {
             vec![(
                 1,
                 patiocnc_core::checks::Finding {
+                    sheet: None,
                     remedy: None,
                     kind: patiocnc_core::checks::Kind::Spoilboard,
                     op: None,
@@ -677,6 +734,66 @@ mod setting_warning_tests {
                 String::from_utf8_lossy(&out.stdout),
                 String::from_utf8_lossy(&out.stderr)
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use patiocnc_core::model::Sheet;
+    use patiocnc_core::shapes;
+
+    /// The tabs of a shape on the second sheet are marked on that shape, whichever sheet is the first with a program.
+    #[test]
+    fn tabs_are_marked_where_they_are_on_every_sheet() {
+        for first_too in [true, false] {
+            let mut d = shapes::blank_project().data;
+            d.loops.clear();
+            let on_second = [d.stock.w + 100.0, 30.0];
+            let mut on = vec![on_second];
+            if first_too {
+                on.insert(0, [0.0, 0.0]);
+            }
+            for [x, y] in &on {
+                let (a, b) = ([x + 40.0, y + 40.0], [x + 100.0, y + 90.0]);
+                d.loops.push(shapes::new_rect(a, b, 0.0, None));
+            }
+            d.sheets.push(Sheet {
+                id: ObjectId::NONE,
+                x: on_second[0],
+                y: on_second[1],
+                stock: d.stock.clone(),
+                clamps: None,
+            });
+            let mut p = shapes::default_op_params(&d.tools[0].id);
+            (p.tabs, p.depth) = (true, d.stock.t);
+            let id = OperationId::from_wire(1).unwrap();
+            let name = String::new();
+            d.ops = vec![patiocnc_core::model::Operation { id, name, p }];
+            d.oid = 1;
+            d.loops.iter_mut().for_each(|l| l.ops = vec![id]);
+            patiocnc_core::ids::normalize(&mut d);
+            let made = patiocnc_core::sheets::generate(&d, patiocnc_core::Units::Metric).unwrap();
+            let mut parts = made.into_iter().map(|s| SheetPart {
+                index: s.index,
+                id: s.id,
+                data: s.data,
+                output: Arc::new(s.out),
+            });
+            let state = ToolpathState {
+                first: parts.next(),
+                others: parts.collect(),
+                ..ToolpathState::new()
+            };
+            let marks = state.tab_marks(&d, 0);
+            for l in &d.loops {
+                let near = |m: &&[f64; 2]| {
+                    shapes::nearest_on_loop(l, **m).is_some_and(|(_, by, _)| by < 10.0)
+                };
+                assert_eq!(marks.iter().filter(near).count(), 4, "{marks:?}");
+            }
+            assert_eq!(marks.len(), 4 * d.loops.len());
         }
     }
 }

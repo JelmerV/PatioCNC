@@ -28,6 +28,7 @@ use crate::settings::{
     check_form, same_form, FieldContext, FieldError, FieldSpec, FormError, Values,
 };
 use crate::shapes::keep::{Became, Succession};
+use crate::sheets::{self, SheetView};
 use crate::workflow::StepOf;
 
 pub mod align;
@@ -113,14 +114,20 @@ pub struct Points<'a> {
     pub picked: &'a BTreeSet<usize>,
 }
 
-/// What a tool may read: the project, the selection, the document's edit version and the points picked while a shape's points
-/// are edited, never a way to write.
+/// What a tool may read: the project, the selection, the document's edit version, the points picked while a shape's points
+/// are edited and the active sheet, never a way to write.
 #[derive(Clone, Copy)]
 pub struct ToolContext<'a> {
     pub data: &'a ProjectData,
     pub selection: &'a Selection,
     pub revision: u64,
     pub points: Option<Points<'a>>,
+    /// The active sheet, by id (`ObjectId::NONE`: the first): where a tool puts new shapes, and the stock it reads for what lies on no
+    /// sheet. View state of the app, so it is no part of the document.
+    pub sheet: ObjectId,
+    /// `data` is a group that is opened: its parts stay on the active sheet, and no sheet is added, as closing the group keeps only those that
+    /// a plug lies on.
+    pub in_group: bool,
     /// The document's last lift of the shapes of groups, if there is a document.
     pub lifts: Option<&'a lift::Memo>,
     /// The groups the shapes of `data` were taken out of, inside [`ToolContext::within`].
@@ -134,8 +141,35 @@ impl<'a> ToolContext<'a> {
             selection: doc.selection(),
             revision: doc.edit_ver(),
             points: None,
+            sheet: ObjectId::NONE,
+            in_group: false,
             lifts: Some(doc.lifts()),
             groups: None,
+        }
+    }
+
+    /// The same context with `sheet` the active one.
+    pub fn with_sheet(self, sheet: ObjectId) -> ToolContext<'a> {
+        ToolContext { sheet, ..self }
+    }
+
+    /// The same context for an opened group.
+    pub fn within_group(self, in_group: bool) -> ToolContext<'a> {
+        ToolContext { in_group, ..self }
+    }
+
+    /// The active sheet; the first when it is gone.
+    pub fn board(&self) -> SheetView<'a> {
+        sheets::or_first(self.data, self.sheet)
+    }
+
+    /// How thick the sheets under the drawn `shapes` are, mm: the active sheet's thickness for what lies on none. Every thickness, when
+    /// they differ.
+    pub fn thickness(&self, shapes: &[ObjectId]) -> Result<f64, Vec<f64>> {
+        match sheets::under(self.data, shapes) {
+            sheets::Under::Nothing => Ok(self.board().stock.t),
+            sheets::Under::One(t) => Ok(t),
+            sheets::Under::Mixed(ts) => Err(ts),
         }
     }
 
@@ -259,6 +293,8 @@ impl<'a> ToolContext<'a> {
             tool,
             values: values.fingerprint(),
             doc: self.state(),
+            sheet: self.sheet,
+            in_group: self.in_group,
         }
     }
 }
@@ -278,6 +314,9 @@ pub struct PlanKey {
     pub tool: ToolId,
     values: u64,
     pub doc: DocState,
+    /// The active sheet it was made with, and whether it was for an opened group.
+    sheet: ObjectId,
+    in_group: bool,
 }
 
 /// Why a tool cannot run on the current selection.
@@ -378,6 +417,8 @@ pub enum PlanEdit {
     /// A unit of objects turns about the centre of its box and moves so its box starts at a place, as
     /// `commands::modify::nest` places it.
     Place(crate::commands::modify::Placement),
+    /// The parts go over several sheets, and new ones among them, as `nest::over` planned it.
+    Nest(Box<nest::over::Nested>),
     /// One outside cut `depth` mm deep round the shapes the plan adds, as `commands::generate::add_box` makes it (none when
     /// the tool list has only pens).
     OutsideCut { depth: f64 },
@@ -592,6 +633,13 @@ impl ToolPlan {
                 PlanEdit::Move { ids, dx, dy } => moves.push((ids.clone(), *dx, *dy)),
                 PlanEdit::PlainText { group } => texts.push(*group),
                 PlanEdit::Place(p) => places.push(p.clone()),
+                PlanEdit::Nest(n) => {
+                    let mut after = d.clone();
+                    // that it works was seen when the plan was made
+                    if n.apply(&mut after).is_ok() {
+                        *d = after;
+                    }
+                }
                 PlanEdit::OutsideCut { depth } => cut = Some(*depth),
                 PlanEdit::Record { name, record: r } => record = Some((name.clone(), r.clone())),
                 PlanEdit::Group {

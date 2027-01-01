@@ -267,7 +267,7 @@ fn panel_parts(ui: &mut Ui) {
             ui.label("What the tool does.");
         });
         ui.add_space(space::L);
-        crate::zoomcard::seg2(ui, ["Main stock", "Plug piece"], ["", ""], 0);
+        crate::zoomcard::seg2(ui, ["Main stock", "Plug sheet"], ["", ""], 0);
     });
     crate::panels::summary_tabs_sample(ui);
     for (level, text) in [

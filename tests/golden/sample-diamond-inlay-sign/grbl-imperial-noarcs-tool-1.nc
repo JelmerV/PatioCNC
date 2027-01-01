@@ -1,5 +1,5 @@
 (Summary, written by PatioCNC)
-(Zero:                   XY0 = lower-left corner of stock, Z0 = stock bottom, in G54)
+(Zero:                   XY0 = lower-left corner of the sheet, Z0 = stock bottom, in G54)
 (Start:                  Starts the spindle at 18000 rpm and waits 2 s, then moves to X4.9258)
 (                        Y1.4961.)
 (Tools:                  T1 60 V-bit -1/4in-. No tool change.)
@@ -7,7 +7,7 @@
 (End:                    Lifts to Z 0.6693 in, stops the spindle, goes to X0 Y0.)
 (File 1 of 3: 60 V-bit 1/4in operations 1, 2)
 (PatioCNC - GRBL)
-(Stock 9.8425 x 6.2992 x 0.4724 in; XY0 = lower-left corner of stock, Z0 = stock bottom)
+(Sheet 1: 9.8425 x 6.2992 x 0.4724 in; XY0 = lower-left corner of the sheet, Z0 = stock bottom)
 G20 G90 G17 G94 G54
 G0 Z0.6693
 (Tool: 60 V-bit -1/4in-)

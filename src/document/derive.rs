@@ -28,6 +28,7 @@ pub(crate) fn changes(before: &ProjectData, after: &ProjectData) -> Vec<Change> 
         ops,
         tools,
         clamps,
+        sheets,
         backdrop,
         relief,
         notes,
@@ -83,6 +84,7 @@ pub(crate) fn changes(before: &ProjectData, after: &ProjectData) -> Vec<Change> 
     if b.clamps != *clamps {
         out.push(Change::SetClamps(clamps.clone()));
     }
+    list(&b.sheets, sheets, |s| s.id, &mut out, Change::Sheet);
     if b.notes != *notes {
         out.push(Change::SetNotes(notes.clone()));
     }

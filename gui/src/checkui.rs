@@ -120,19 +120,29 @@ pub fn marker_sized(
     }
 }
 
-/// Goes to the move of warning `i` in the 3D preview; nothing happens when the warnings are of an older program, whose moves are gone.
-pub fn show_in_3d(tp: &crate::app::Toolpaths, chrome: &mut crate::app::Chrome, i: usize) {
-    if !tp.checks_current() {
-        return;
+impl crate::app::App {
+    /// The sheet whose program warning `i` is about.
+    pub fn sheet_of_finding(&self, i: usize) -> Option<patiocnc_core::ids::ObjectId> {
+        let st = &self.tp.state;
+        Some(st.part(st.checks.part(i)?)?.id)
     }
-    let Some(mv) = tp.state.checks.get(i).and_then(|f| f.mv) else {
-        return;
-    };
-    chrome.check_sel = Some(i);
-    chrome.v3.part = tp.state.checks.part(i).unwrap_or(0);
-    chrome.v3.goto_mv = Some(mv);
-    chrome.show_in_3d();
-    chrome.v3.playing = false;
+
+    /// Goes to the move of warning `i` in the 3D preview, on its sheet; nothing happens when the warnings are of an older program, whose
+    /// moves are gone.
+    pub fn show_finding(&mut self, i: usize) {
+        if !self.tp.checks_current() {
+            return;
+        }
+        let mv = self.tp.state.checks.get(i).and_then(|f| f.mv);
+        let (Some(mv), Some(sheet)) = (mv, self.sheet_of_finding(i)) else {
+            return;
+        };
+        self.set_active_sheet(sheet);
+        self.ui.check_sel = Some(i);
+        self.ui.v3.goto_mv = Some(mv);
+        self.ui.show_in_3d();
+        self.ui.v3.playing = false;
+    }
 }
 
 /// Why the findings on hand (or that there are none) say nothing about the program on hand: every place that shows or counts them

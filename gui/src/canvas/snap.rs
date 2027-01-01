@@ -82,7 +82,7 @@ pub(crate) fn resolve_point(app: &App, raw: [f64; 2], bypass: bool) -> Resolved 
     Resolved::raw(app.grid_snap(raw))
 }
 
-/// The point on an edge of a shape or of the stock within reach of `p`, if object snap is on: the nearest one or, with `held` (0 for
+/// The point on an edge of a shape or of a sheet within reach of `p`, if object snap is on: the nearest one or, with `held` (0 for
 /// X, 1 for Y), the one where the line that keeps that coordinate crosses the edge. For the Measure tool, after [`resolve_point`]
 /// found no snap point: drawing onto any point of an edge would take the grid away near every shape.
 pub(crate) fn edge_snap(app: &App, p: [f64; 2], held: Option<usize>) -> Option<Hit> {
@@ -91,11 +91,10 @@ pub(crate) fn edge_snap(app: &App, p: [f64; 2], held: Option<usize>) -> Option<H
         return None;
     }
     let loops = app.snap_shapes([p[0], p[1], p[0], p[1]]).into_iter();
-    let st = &app.doc.data().stock;
-    let stock = (st.w, st.h);
+    let sheets = app.sheet_rects();
     match held {
-        None => crate::osnap::edge(loops, stock, p, snap.tol_mm),
-        Some(held) => crate::osnap::edge_across(loops, stock, p, held, snap.tol_mm),
+        None => crate::osnap::edge(loops, &sheets, p, snap.tol_mm),
+        Some(held) => crate::osnap::edge_across(loops, &sheets, p, held, snap.tol_mm),
     }
 }
 

@@ -6,7 +6,7 @@ use patiocnc_core::commands::arrays::{copy_grid, copy_steps, create_for, Step};
 
 const FOLLOWS: &str = "Copy only the outlines of the pocket";
 const GROUPED: &str = "the group cannot be there twice";
-const LOST: &str = "it would not fit on its blank";
+const LOST: &str = "it would not fit on its sheet";
 
 fn grid_of(cols: u32) -> GridArray {
     GridArray {
@@ -60,9 +60,9 @@ fn roomy(blank: Option<f64>, by_layer: bool) -> ProjectData {
     d.loops
         .retain(|l| kept.contains(&l.id) || l.grp.is_some() || l.id == id(2));
     if let Some(size) = blank {
-        let mut piece = d.ops[2].p.piece.clone().unwrap();
-        (piece.w, piece.h) = (size, size);
-        d.ops[2].p.piece = Some(piece);
+        // clear of the larger stock
+        d.sheets[0].x = d.stock.w + 50.0;
+        (d.sheets[0].stock.w, d.sheets[0].stock.h) = (size, size);
         for g in &mut d.groups {
             if let Some(Feature::InlayPlug { center_mm, .. }) = &mut g.linked {
                 *center_mm = [size / 2.0; 2];

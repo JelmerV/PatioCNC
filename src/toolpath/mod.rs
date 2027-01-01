@@ -60,12 +60,12 @@ pub struct TabMark {
     pub dir: [f64; 2],
 }
 
-/// The note for an operation without shapes, and whether a note is one (in the language in use: `pieces` and `split` drop them).
+/// The note for an operation without shapes, and whether a note is one (in the language in use: `sheets` and `split` drop them).
 pub use note::no_shapes_note;
 
 #[derive(Debug, Clone)]
 pub struct Output {
-    /// The G-code text: the program as the job's post writes it. `summary::add_header`, `split` and `pieces` edit these lines
+    /// The G-code text: the program as the job's post writes it. `summary::add_header`, `split` and `sheets` edit these lines
     /// afterwards (a header, file comments), so for their outputs the lines hold more than `program` renders.
     pub lines: Vec<String>,
     /// The source map, one entry per line of `lines`: the index of the event in `program` that wrote the line (`Rendered.source`), `None`
@@ -173,11 +173,14 @@ impl Output {
 
     /// Writes the program to exactly `path`, atomically, streamed through a buffer ([`Output::stream_program`]).
     pub fn save_program(&self, path: &std::path::Path) -> std::io::Result<()> {
-        crate::persist::write_atomic_with(path, |f| {
-            let mut w = std::io::BufWriter::with_capacity(1 << 20, f);
-            self.stream_program(&mut w)?;
-            std::io::Write::flush(&mut w)
-        })
+        crate::persist::write_atomic_with(path, |f| self.write_to(f))
+    }
+
+    /// Writes the program into `file`, streamed through a buffer.
+    pub fn write_to(&self, file: &mut std::fs::File) -> std::io::Result<()> {
+        let mut w = std::io::BufWriter::with_capacity(1 << 20, file);
+        self.stream_program(&mut w)?;
+        std::io::Write::flush(&mut w)
     }
 
     /// Where the estimated time goes, per operation (the index in the project's list): cutting moves, and moves between cuts.
@@ -225,6 +228,13 @@ pub struct Timing {
     pub ops: Vec<OpTime>,
     /// Minutes waiting for the spindle to come up to speed.
     pub waits: f64,
+}
+
+impl Timing {
+    /// The whole program, minutes.
+    pub fn total(&self) -> f64 {
+        self.ops.iter().map(OpTime::total).sum::<f64>() + self.waits
+    }
 }
 
 // ---------- number formatting identical to JavaScript's +n.toFixed(d) and String(n) ----------

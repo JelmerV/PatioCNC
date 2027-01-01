@@ -110,7 +110,7 @@ impl App {
     }
 
     pub fn finish_picture_import(&mut self, pick: Pick, picture: Picture) {
-        let st = &self.doc.data().stock;
+        let st = self.sheet().stock.clone();
         let result = match pick {
             Pick::Trace => {
                 self.tools
@@ -143,7 +143,8 @@ impl App {
 
     /// Put the picture behind the drawing, as large as fits on the stock and centred.
     fn place_backdrop(&mut self, picture: &Picture) -> Result<(), String> {
-        let st = &self.doc.data().stock;
+        let on = self.sheet();
+        let st = on.stock;
         let mut bd = patiocnc_core::backdrop::Backdrop::from_bytes(
             &picture.name,
             &picture.bytes,
@@ -152,8 +153,8 @@ impl App {
             0.0,
         )?;
         bd.w = (st.w.min(st.h / bd.aspect) * 10.0).floor() / 10.0;
-        bd.x = ((st.w - bd.w) / 2.0 * 10.0).round() / 10.0;
-        bd.y = ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
+        bd.x = on.x + ((st.w - bd.w) / 2.0 * 10.0).round() / 10.0;
+        bd.y = on.y + ((st.h - bd.h()) / 2.0 * 10.0).round() / 10.0;
         let r = patiocnc_core::commands::set_backdrop(
             &mut self.doc,
             Some(tr("Place backdrop picture")),
@@ -208,14 +209,15 @@ impl App {
                 ("z", &format!("{:.1}", rel.zmax)),
             ],
         )];
-        let st = self.doc.data().stock.clone();
+        let on = self.sheet();
+        let (st, corner) = (on.stock.clone(), [on.x, on.y]);
         if mw > st.w || mh > st.h {
             rel.scale = (st.w / mw).min(st.h / mh);
             note.push(tr_f("Scaled down to {pct}% to fit the stock ({w} × {h} mm); change the size with Width in the Imported section.", &[("pct", &format!("{:.0}", rel.scale * 100.0)), ("w", &format!("{:.1}", rel.size().0)), ("h", &format!("{:.1}", rel.size().1))]));
         }
         let (mw, mh) = rel.size();
-        rel.x = (st.w - mw) / 2.0;
-        rel.y = (st.h - mh) / 2.0;
+        rel.x = corner[0] + (st.w - mw) / 2.0;
+        rel.y = corner[1] + (st.h - mh) / 2.0;
         let r = patiocnc_core::commands::set_relief(
             &mut self.doc,
             Some(tr("Import 3D model")),
@@ -326,13 +328,17 @@ impl App {
             return;
         };
         let (bw, bh) = (b[2] - b[0], b[3] - b[1]);
-        let st = self.doc.data().stock.clone();
+        let on = self.sheet();
+        let (st, corner) = (on.stock.clone(), [on.x, on.y]);
         let (ox, oy) = if let Some(o) = self.tools.place_origin.take() {
             (o[0], o[1])
         } else if bw <= st.w && bh <= st.h {
-            ((st.w - bw) / 2.0 - b[0], (st.h - bh) / 2.0 - b[1])
+            (
+                corner[0] + (st.w - bw) / 2.0 - b[0],
+                corner[1] + (st.h - bh) / 2.0 - b[1],
+            )
         } else {
-            (-b[0], -b[1])
+            (corner[0] - b[0], corner[1] - b[1])
         };
         let mut note = imp.warnings.clone();
         type Until = fn(Selection) -> super::NoteUntil;

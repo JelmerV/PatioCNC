@@ -64,6 +64,8 @@ fn finding_codes_are_pinned() {
         (Kind::PlugReach, "check.plug-reach"),
         (Kind::PlugMismatch, "check.plug-mismatch"),
         (Kind::OutsideStock, "check.outside-stock"),
+        (Kind::BesideSheets, "check.beside-sheets"),
+        (Kind::OnTwoSheets, "check.on-two-sheets"),
         (Kind::StockExceedsMachine, "check.stock-exceeds-machine"),
         (Kind::NoOperation, "check.no-operation"),
         (Kind::OpenContour, "check.open-contour"),
@@ -119,11 +121,13 @@ fn findings_have_the_level_the_app_signs_them_with() {
         (Kind::NoOperation, "info"),
         (Kind::EmptyOperation, "info"),
         (Kind::OutsideStock, "warning"),
+        (Kind::BesideSheets, "warning"),
         (Kind::TooDeep, "warning"),
         (Kind::Clamp, "error"),
         (Kind::Holder, "error"),
     ] {
         let f = Finding {
+            sheet: None,
             remedy: None,
             kind,
             op: None,
@@ -196,22 +200,22 @@ fn a_fault_in_the_checks_is_an_error_in_the_report() {
         let report = run(&req);
         crate::checks::job::FAULT.set(None);
         let programs = report.programs.as_ref().expect("the programs are made");
-        let pieces: Vec<_> = programs.iter().map(|p| p.piece).collect();
+        let sheets: Vec<_> = programs.iter().map(|p| p.sheet).collect();
         let said = report.problems.iter();
         let said = said.filter(|p| p.code() == "check.unchecked");
-        let said: Vec<_> = said.map(|p| (p.stage, p.piece, p.level())).collect();
-        (said, pieces, report.exit_code())
+        let said: Vec<_> = said.map(|p| (p.stage, p.sheet, p.level())).collect();
+        (said, sheets, report.exit_code())
     };
-    let (said, pieces, _) = unchecked(None);
+    let (said, sheets, _) = unchecked(None);
     assert_eq!(said, []);
-    assert!(pieces.len() > 1 && pieces[1].is_some(), "{pieces:?}");
+    assert!(sheets.len() > 1 && sheets[1] == 2, "{sheets:?}");
     let (said, _, code) = unchecked(Some(Of::Drawing));
     assert_eq!(said, [(Stage::Drawing, None, "error")]);
     assert_eq!(code, 3);
     let (said, _, code) = unchecked(Some(Of::Programs));
-    let each: Vec<_> = pieces
+    let each: Vec<_> = sheets
         .iter()
-        .map(|p| (Stage::Toolpath, *p, "error"))
+        .map(|p| (Stage::Toolpath, Some(*p), "error"))
         .collect();
     assert_eq!((said, code), (each, 3));
     std::fs::remove_file(&file).unwrap();

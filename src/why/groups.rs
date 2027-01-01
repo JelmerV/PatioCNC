@@ -33,7 +33,7 @@ const PLUG: &str = n_("The plug of a linked inlay is made for one pocket, and a 
 /// What the commands that copy next to the original say: there the plug follows copies of its pocket.
 const PLUG_FOLLOWS: &str = n_("The plug of a linked inlay is made for one pocket, and a copy would be the second one. Copy only the outlines of the pocket: the plug follows them and gets the copies too.");
 /// What a command says whose copies of a pocket leave its plug unmade.
-pub(crate) const PLUG_LOST: &str = n_("The plug of a linked inlay follows its pocket, and it cannot be made for these copies: it would not fit on its blank, or it holds tabs placed by hand. Make the blank larger or remove those tabs first, or give the shapes an operation of their own.");
+pub(crate) const PLUG_LOST: &str = n_("The plug of a linked inlay follows its pocket, and it cannot be made for these copies: it would not fit on its sheet, or it holds tabs placed by hand. Make the sheet larger or remove those tabs first, or give the shapes an operation of their own.");
 
 /// The place all of `sel` is in.
 pub(crate) fn scope(d: &ProjectData, sel: &Selection) -> Result<Scope, &'static str> {
@@ -489,11 +489,13 @@ pub fn resize(d: &ProjectData, sel: &Selection) -> Reason {
     None
 }
 
-/// Fit to stock: anything that may be resized. The command also takes a linked group that is small enough and only has to move.
+/// Fit to stock (`commands::groups::fit_to_stock`): anything that may be resized. The command also takes a linked group that is small enough and only has to move.
 pub fn fit_to_stock(d: &ProjectData, sel: &Selection) -> Reason {
     resize(d, sel).filter(|_| {
-        let small = parts::selection_bbox(d, sel)
-            .is_none_or(|b| b[2] - b[0] <= d.stock.w && b[3] - b[1] <= d.stock.h);
+        let small = parts::selection_bbox(d, sel).is_none_or(|b| {
+            let s = crate::sheets::at(d, b).stock;
+            b[2] - b[0] <= s.w && b[3] - b[1] <= s.h
+        });
         !small || !only_moves(d, sel)
     })
 }

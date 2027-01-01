@@ -191,12 +191,12 @@ fn seg_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<[f64;
 }
 
 /// The snap point nearest to `p` within `tol` mm, ignoring the shapes listed in `skip`
-/// (the ones being moved or edited). `stock` is the stock's width and height.
+/// (the ones being moved or edited). `sheets` are the boxes of the sheets.
 #[cfg(test)]
 pub fn find(
     loops: &[LoopData],
     skip: &[usize],
-    stock: (f64, f64),
+    sheets: &[[f64; 4]],
     p: [f64; 2],
     tol: f64,
 ) -> Option<Hit> {
@@ -206,7 +206,7 @@ pub fn find(
             .enumerate()
             .filter(|(i, _)| !skip.contains(i))
             .map(|(_, l)| l),
-        stock,
+        sheets,
         p,
         tol,
     )
@@ -221,33 +221,23 @@ pub fn reaches(l: &LoopData, b: [f64; 4], tol: f64) -> bool {
         })
 }
 
-/// The snap point near `p` among `loops` (the shapes that may be snapped to) and the stock.
+/// The snap point near `p` among `loops` (the shapes that may be snapped to) and the sheets.
 pub fn find_in<'a>(
     loops: impl Iterator<Item = &'a LoopData>,
-    stock: (f64, f64),
+    sheets: &[[f64; 4]],
     p: [f64; 2],
     tol: f64,
 ) -> Option<Hit> {
     let near = |q: [f64; 2]| (q[0] - p[0]).hypot(q[1] - p[1]);
     let mut cand: Vec<Hit> = Vec::new();
-    let (w, h) = stock;
-    for q in [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]] {
-        cand.push(Hit {
-            p: q,
+    for r in sheets {
+        let (cx, cy) = ((r[0] + r[2]) / 2.0, (r[1] + r[3]) / 2.0);
+        let middles = [[cx, r[1]], [r[2], cy], [cx, r[3]], [r[0], cy], [cx, cy]];
+        let points = sheet_corners(*r).into_iter().chain(middles);
+        cand.extend(points.map(|p| Hit {
+            p,
             kind: Kind::Stock,
-        });
-    }
-    for q in [
-        [w / 2.0, 0.0],
-        [w, h / 2.0],
-        [w / 2.0, h],
-        [0.0, h / 2.0],
-        [w / 2.0, h / 2.0],
-    ] {
-        cand.push(Hit {
-            p: q,
-            kind: Kind::Stock,
-        });
+        }));
     }
     // segments close enough to the pointer, for crossings
     let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
@@ -320,8 +310,8 @@ pub fn find_in<'a>(
         })
 }
 
-fn stock_corners((w, h): (f64, f64)) -> [[f64; 2]; 4] {
-    [[0.0, 0.0], [w, 0.0], [w, h], [0.0, h]]
+fn sheet_corners([x0, y0, x1, y1]: [f64; 4]) -> [[f64; 2]; 4] {
+    [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]
 }
 
 /// The segments of a closed or open outline.
@@ -331,21 +321,22 @@ fn segments(v: &[[f64; 2]], closed: bool) -> impl Iterator<Item = ([f64; 2], [f6
     (0..m).map(move |k| (v[k], v[(k + 1) % n]))
 }
 
-/// The point on an edge nearest to `p`, within `tol` mm: the outline of a shape of `loops` or the border of the stock. A curve
+/// The point on an edge nearest to `p`, within `tol` mm: the outline of a shape of `loops` or the border of a sheet. A curve
 /// shape gives the point on its curve, not on its flattened outline.
 pub fn edge<'a>(
     loops: impl Iterator<Item = &'a LoopData>,
-    stock: (f64, f64),
+    sheets: &[[f64; 4]],
     p: [f64; 2],
     tol: f64,
 ) -> Option<Hit> {
-    let border = segments(&stock_corners(stock), true)
-        .map(|(a, b)| {
+    let mut border = vec![];
+    for r in sheets {
+        border.extend(segments(&sheet_corners(*r), true).map(|(a, b)| {
             // the border runs along the axes, so its nearest point is the pointer held between the ends
             let q = [0, 1].map(|i| p[i].clamp(a[i].min(b[i]), a[i].max(b[i])));
             (q, (q[0] - p[0]).hypot(q[1] - p[1]))
-        })
-        .collect::<Vec<_>>();
+        }));
+    }
     loops
         .filter(|l| l.pt.is_none())
         .filter_map(|l| match l.native() {
@@ -365,7 +356,7 @@ pub fn edge<'a>(
 /// lies along the line is not crossed. The crossing with a curve shape is found on its outline, like [`Kind::Crossing`].
 pub fn edge_across<'a>(
     loops: impl Iterator<Item = &'a LoopData>,
-    stock: (f64, f64),
+    sheets: &[[f64; 4]],
     p: [f64; 2],
     held: usize,
     tol: f64,
@@ -385,7 +376,9 @@ pub fn edge_across<'a>(
             }
         }
     };
-    cross(&stock_corners(stock), true);
+    for r in sheets {
+        cross(&sheet_corners(*r), true);
+    }
     for l in loops.filter(|l| l.pt.is_none()) {
         cross(&pts(l), l.closed());
     }
@@ -404,7 +397,7 @@ mod tests {
     use super::*;
     use patiocnc_core::shapes::{new_ellipse, new_poly, new_rect};
 
-    const ST: (f64, f64) = (200.0, 150.0);
+    const ST: &[[f64; 4]] = &[[0.0, 0.0, 200.0, 150.0]];
 
     #[test]
     fn corners_midpoints_and_centres() {

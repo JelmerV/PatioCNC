@@ -27,6 +27,7 @@ pub(super) const GUI_TEST_ONLY: &[&str] = &[
     "usage_perf.rs",
     "walkthrough.rs",
     "walkthrough/panel_intents.rs",
+    "walkthrough/sheets.rs",
 ];
 
 pub(super) const CORE_TEST_ONLY: &[&str] = &[];
@@ -449,6 +450,9 @@ fn mut_app_functions_allowlist() {
         ("canvas/overlays/mod.rs", "flip"),
         ("canvas/palette.rs", "selection_menu"),
         ("canvas/palette.rs", "tool_options_bar"),
+        ("canvas/sheets.rs", "menu"),
+        ("canvas/sheets.rs", "menu_items"),
+        ("canvas/sheets.rs", "move_to"),
         ("canvas/snap.rs", "read"),
         ("canvas/tabs.rs", "tab_bar"),
         ("canvas/tools/curve_nodes.rs", "event"),
@@ -503,6 +507,7 @@ fn mut_app_functions_allowlist() {
         ("machmgr.rs", "machine_manager"),
         ("panels/dialogs.rs", "confirm_dialog"),
         ("panels/menu.rs", "menu_bar"),
+        ("panels/menu.rs", "move_to_sheet"),
         ("panels/mod.rs", "right_panel"),
         ("panels/project/mod.rs", "left_panel"),
         ("panels/project/mod.rs", "project_panel"),
@@ -734,6 +739,7 @@ fn every_part_constructor_sets_the_fields_it_names() {
         "recent_files", // which recent projects are gone, looked up when the File menu opens
         "v3",           // the 3D view state, default until the tab is shown
         "export_split", // the split choice, set from preferences
+        "export_ticks", // every sheet is ticked
         "commands",     // the command palette, closed
         "setup",        // the setup wizard, not started
         "tour",         // the first-run tour, not started
@@ -765,11 +771,11 @@ fn the_toolpath_groups_are_built_field_by_field() {
             "ToolpathState",
             &[
                 "output",
-                "pieces",
+                "first",
+                "others",
                 "out_ver",
                 "summary",
                 "gcode_seen",
-                "gcode_part",
                 "gen_pending",
                 "gen_cache",
                 "gen_error",
@@ -781,7 +787,6 @@ fn the_toolpath_groups_are_built_field_by_field() {
                 "checks",
                 "checks_ver",
                 "clamp_hits",
-                "clamps_checked",
             ],
         ),
         (
@@ -982,10 +987,10 @@ fn undo_and_redo_are_buttons_of_the_header_only() {
 #[test]
 fn menus_and_the_palette_are_built_from_actions() {
     let menu = prod_code(&std::fs::read_to_string(gui_src().join("panels/menu.rs")).unwrap());
-    // the recent projects (each file, and "Clear list") and the greyed row of a submenu that does not apply
+    // the recent projects (each file, and "Clear list") and the sheets the selection can go to
     assert_eq!(
         find_pattern(&menu, "ui.button(").len(),
-        2,
+        3,
         "panels/menu.rs: a menu row that is not an action"
     );
     assert_eq!(
@@ -995,7 +1000,7 @@ fn menus_and_the_palette_are_built_from_actions() {
     );
     for pat in ["shortcut_text(", "widgets::check(", ".clicked()"] {
         let lines = find_pattern(&menu, pat);
-        let allowed = if pat == ".clicked()" { 2 } else { 0 };
+        let allowed = if pat == ".clicked()" { 3 } else { 0 };
         assert_eq!(
             lines.len(),
             allowed,

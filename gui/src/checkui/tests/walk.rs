@@ -55,8 +55,8 @@ fn open(a: &mut App, inlays: usize) {
         shapes::add_inlay(d, &[shape].into_iter().collect());
         let n = d.ops.len();
         let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
-        let piece = patiocnc_core::pieces::default_piece(&d.stock);
-        shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+        let own = patiocnc_core::sheets::PlugPlace::OwnBoard;
+        shapes::put_plug_on_sheet(d, pocket, plug, &own).unwrap();
     }
     a.doc.replace(file, String::new());
     a.reset_after_load();
@@ -68,17 +68,13 @@ fn open(a: &mut App, inlays: usize) {
     assert_eq!(a.doc.data().instances.len(), 1, "{:?}", a.ui.error);
 }
 
-/// The programs on hand with the jobs they cut, as the generator made them.
-fn programs(a: &App) -> Vec<(ProjectData, std::sync::Arc<Output>)> {
+/// The programs on hand with the jobs they cut, as the generator made them, and the place of their sheet.
+fn programs(a: &App) -> Vec<(usize, ProjectData, std::sync::Arc<Output>)> {
     let st = &a.tp.state;
-    let made = st.out_from.as_ref().unwrap();
-    let main = (
-        patiocnc_core::pieces::split(made).0,
-        st.output.clone().unwrap(),
-    );
-    let pieces = st.pieces.iter();
-    let pieces = pieces.map(|p| (p.job.data.clone(), p.output.clone()));
-    std::iter::once(main).chain(pieces).collect()
+    let parts = st.first.iter().chain(&st.others);
+    parts
+        .map(|p| (p.index, (*p.data).clone(), p.output.clone()))
+        .collect()
 }
 
 /// Every warning there is, worked out from its source: its operation, how it is counted, and its words.
@@ -96,11 +92,11 @@ fn sources(a: &App) -> (Vec<Warning>, Vec<Result<Note, Note>>) {
         .collect();
     let mut found: Vec<_> = drawn.iter().map(of).collect();
     let mut notes = vec![];
-    for (i, (data, out)) in programs(a).iter().enumerate() {
+    for (i, (sheet, data, out)) in programs(a).iter().enumerate() {
         // what the checks find is not known when they did not run
         let ran = match a.tp.checks_failed() {
             true => vec![],
-            false => checks::run(data, out),
+            false => checks::run_sheet(made, *sheet, data, out),
         };
         for f in &ran {
             // an operation that cuts nothing because its tool does not fit says so once, in the words of its note or in these
@@ -161,7 +157,7 @@ fn sources(a: &App) -> (Vec<Warning>, Vec<Result<Note, Note>>) {
 fn idle(a: &App) -> Vec<usize> {
     let cut: std::collections::BTreeSet<usize> = programs(a)
         .iter()
-        .flat_map(|(_, out)| out.moves.iter().filter(|m| m.cut).map(|m| m.op))
+        .flat_map(|(_, _, out)| out.moves.iter().filter(|m| m.cut).map(|m| m.op))
         .collect();
     let made = a.tp.state.out_from.as_ref().unwrap();
     let whole = patiocnc_core::expand::cutting(made);
@@ -431,9 +427,9 @@ impl Walk {
                 }
             }),
             10 => a.edit(None, |d| {
-                // a blank that is thinner than its plug, or thick enough
-                for piece in d.ops.iter_mut().filter_map(|o| o.p.piece.as_mut()) {
-                    piece.t = if piece.t > 1. { 1. } else { 18. };
+                // a sheet that is thinner than its plug, or thick enough
+                for sheet in &mut d.sheets {
+                    sheet.stock.t = if sheet.stock.t > 1. { 1. } else { 18. };
                 }
             }),
             13 => self.act(ActionId::Undo),
@@ -648,9 +644,12 @@ impl Walk {
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
         if snap.split == Split::One {
-            let text = std::fs::read_to_string(&path).unwrap();
             let lines = |t: &str| t.lines().map(str::to_owned).collect::<Vec<_>>();
-            assert_eq!(lines(&text), lines(&snap.output.program_text()));
+            for part in &snap.parts {
+                let suffix = patiocnc_core::sheets::file_suffix(&snap.data, part.index);
+                let text = std::fs::read_to_string(App::split_path(&path, &suffix)).unwrap();
+                assert_eq!(lines(&text), lines(&part.output.program_text()));
+            }
         }
         // the answer is used up: the same dialog does not write what came after
         a.finish_dialog(crate::app::DlgKind::ExportGcode, path);

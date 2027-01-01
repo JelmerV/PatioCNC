@@ -176,7 +176,7 @@ impl DynGenerator for Square {
                 });
                 side
             }
-            None => Self::saved_side(g).unwrap_or(d.stock.t),
+            None => Self::saved_side(g).unwrap_or(ctx.thickness(d.stock.t)),
         };
         if side > 100.0 {
             return Err(RegenError::Unfit(format!("{side} mm is too thick")));

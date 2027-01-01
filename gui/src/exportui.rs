@@ -5,12 +5,22 @@ use eframe::egui;
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::split::{self, Split};
 
+pub mod ticks;
+
 /// The ways to split the program, each with its name and what it means.
 pub const OPTIONS: [(Split, &str, &str); 3] = [
     (Split::One, n_("One file"), n_("The whole program, as it is shown in the G-code tab.")),
     (Split::PerTool, n_("One file per tool"), n_("A file for each run of operations with the same tool: change the tool between files, not in the middle.")),
     (Split::PerOperation, n_("One file per operation"), n_("Run each operation on its own, check the result, then start the next.")),
 ];
+
+/// What way `split` of [`OPTIONS`] means for project `d`: with several sheets each has a program of its own.
+pub fn about(d: &patiocnc_core::model::ProjectData, split: Split) -> &'static str {
+    if split == Split::One && patiocnc_core::sheets::several(d) {
+        return tr("The whole program of each sheet, in a file of its own.");
+    }
+    (OPTIONS.iter().find(|o| o.0 == split)).map_or("", |o| tr(o.2))
+}
 
 /// What the export window says about the post (its name, extension and line ending, and the warnings its capabilities call for:
 /// `post::describe::export_info`), for the program as it is now and the split chosen; worked out once per output, project and split.
@@ -26,6 +36,7 @@ pub fn post_info(
         split,
         stale,
         app.doc.edit_ver(),
+        &app.ui.export_ticks,
         patiocnc_core::i18n::language(),
     ));
     if let Some(v) =
@@ -35,8 +46,9 @@ pub fn post_info(
     }
     let mut outs = Vec::new();
     if !stale {
-        outs.extend(app.tp.state.output.as_deref());
-        outs.extend(app.tp.state.pieces.iter().map(|pp| &*pp.output));
+        let parts = app.tp.state.first.iter().chain(&app.tp.state.others);
+        let parts = parts.filter(|p| !app.ui.export_ticks.skips(app.doc.data(), p.id));
+        outs.extend(parts.map(|p| &*p.output));
     }
     let v = patiocnc_core::post::describe::export_info(app.doc.data(), &outs, split);
     ctx.data_mut(|d| d.insert_temp(key, v.clone()));
@@ -53,55 +65,51 @@ fn current_times(
         .flatten()
 }
 
-/// The names and times of the files a split would write for `name` (the project name), without generating anything. No times while
-/// the toolpath is not of the project as it is now.
+/// One file an export writes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct File {
+    pub name: String,
+    /// Minutes. `None` while the toolpath is not of the project as it is now.
+    pub time: Option<f64>,
+    /// The place of its sheet in `sheets::all`.
+    pub sheet: usize,
+}
+
+/// The files a split would write for `name` (the project name), without generating anything.
 pub fn file_list(
     doc: &crate::app::Document,
     tp: &mut crate::app::Toolpaths,
     mode: Split,
     name: &str,
-) -> Vec<(String, Option<f64>)> {
+) -> Vec<File> {
     let ext = patiocnc_core::post::for_machine(&doc.data().machine_or_default())
         .map(|p| p.extension().to_string())
         .unwrap_or_else(|_| "nc".into());
-    let times = current_times(doc, tp);
-    let t = |ops: &[usize]| {
-        times.as_ref().map(|t| {
-            ops.iter()
-                .filter_map(|&i| t.ops.get(i))
-                .map(|o| o.total())
-                .sum()
-        })
-    };
-    let whole = |out: &patiocnc_core::toolpath::Output| {
-        let t = out.timing(doc.data().ops.len());
-        t.ops.iter().map(|o| o.total()).sum::<f64>() + t.waits
-    };
+    let n_ops = doc.data().ops.len();
+    let current = !tp.gen_stale();
+    let parts = (tp.state.first.iter().chain(&tp.state.others)).filter(|_| current);
+    let times: Vec<_> = parts.map(|p| (p.index, p.output.timing(n_ops))).collect();
     let mut v = vec![];
-    if mode == Split::One {
-        // the plug pieces are files of their own, below
-        let main = tp.state.output.iter().filter(|_| times.is_some());
-        v.push((format!("{name}.{ext}"), main.map(|out| whole(out)).next()));
-    } else {
-        for (ops, suffix, _) in split::plan(doc.data(), mode) {
-            v.push((format!("{name}{suffix}.{ext}"), t(&ops)));
-        }
+    for f in split::plan(doc.data(), mode) {
+        let own = times.iter().find(|(sheet, _)| *sheet == f.sheet);
+        let time = own.map(|(_, t)| match mode {
+            Split::One => t.total(),
+            _ => (f.ops.iter().filter_map(|&i| t.ops.get(i)))
+                .map(|o| o.total())
+                .sum(),
+        });
+        v.push(File {
+            name: format!("{name}{}.{ext}", f.suffix),
+            time,
+            sheet: f.sheet,
+        });
     }
-    let ops = &doc.data().ops;
-    let plugs: Vec<usize> = (0..ops.len())
-        .filter(|&i| patiocnc_core::pieces::is_piece_op(&ops[i]))
-        .collect();
-    for &i in &plugs {
-        let suffix = if plugs.len() == 1 {
-            "-plug".to_string()
-        } else {
-            format!("-plug-{}", i + 1)
-        };
-        let mut made = tp.state.pieces.iter().filter(|_| times.is_some());
-        let own = made
-            .find(|pp| pp.job.op_id == ops[i].id)
-            .map(|pp| whole(&pp.output));
-        v.push((format!("{name}{suffix}.{ext}"), own));
+    if v.is_empty() {
+        v.push(File {
+            name: format!("{name}.{ext}"),
+            time: None,
+            sheet: 0,
+        });
     }
     v
 }
@@ -128,35 +136,92 @@ fn review(
     doc: &crate::app::Document,
     tp: &mut crate::app::Toolpaths,
     drawn: &crate::checkui::Drawn,
+    cuts: &patiocnc_core::sheets::Cuts,
 ) -> bool {
     // before the operations, which can be more than there is room for
     let fix = crate::checkui::counts::line(ui, tp, drawn);
     ui.add_space(4.0);
-    egui::CollapsingHeader::new(tr("Review job")).default_open(true).show(ui,|ui|{
-        egui::ScrollArea::vertical().id_salt("export_review").max_height(220.0).show(ui,|ui|{
-            let d=doc.data();let s=&d.stock;
-            ui.label(format!("{}: {} × {} × {}",tr("Stock"),crate::widgets::fmt_len(ui,s.w),crate::widgets::fmt_len(ui,s.h),crate::widgets::fmt_len(ui,s.t)));
-            let xy=crate::panels::xy_zero_label(s);
-            let z=crate::panels::z_zero_label(ui,s);
-            ui.label(tr_f("Work zero: {xy} · Z: {z} · {wcs}",&[("xy",&xy),("z",&z),("wcs",&d.wcs_name())]));
-            ui.label(tr_f("Operations: {n}",&[("n",&d.ops.len())]));
-            let times=current_times(doc,tp);
-            let numbers = (!tp.gen_stale()).then(|| tp.tool_numbers.get(tp.state.out_ver, || {
-                tp.state.output.iter().flat_map(|out| out.program.tools_used())
-                    .map(|used| (used.tool.id.clone(), used.tool.number)).collect()
-            }));
-            for(i,o)in d.ops.iter().enumerate(){
-                let tool=o.p.roles().ids().filter_map(|id|d.tools.iter().find(|t|t.id==id)).map(|t|{
-                    let prefix = numbers.and_then(|m| m.get(&t.id)).map_or_else(String::new, |n| format!("T{n} "));
-                    format!("{prefix}{} (Ø{})",t.name,crate::widgets::fmt_len(ui,t.dia))
-                }).collect::<Vec<_>>().join(", ");
-                let t=times.as_ref().and_then(|t|t.ops.get(i)).map(|t|fmt_time(t.total())).unwrap_or_else(||"…".into());
-                let eff_d=o.p.effective_depth(patiocnc_core::pieces::cut_thickness(o,s));
-                ui.label(format!("{}. {} · {} · {} · {}",i+1,crate::panels::operation_name(o),tool,crate::widgets::fmt_len(ui,eff_d),t));
-            }
-            if d.ops.iter().any(patiocnc_core::pieces::is_piece_op){ui.weak(tr("Separate plug stock and work zeros are included in the additional files below."));}
+    egui::CollapsingHeader::new(tr("Review job"))
+        .default_open(true)
+        .show(ui, |ui| {
+            egui::ScrollArea::vertical()
+                .id_salt("export_review")
+                .max_height(220.0)
+                .show(ui, |ui| {
+                    let d = doc.data();
+                    let several = patiocnc_core::sheets::several(d);
+                    for (k, on) in patiocnc_core::sheets::all(d).iter().enumerate() {
+                        let s = on.stock;
+                        let what = match several {
+                            true => patiocnc_core::sheets::numbered(d, k),
+                            false => tr("Stock").to_owned(),
+                        };
+                        ui.label(format!(
+                            "{what}: {} × {} × {}",
+                            crate::widgets::fmt_len(ui, s.w),
+                            crate::widgets::fmt_len(ui, s.h),
+                            crate::widgets::fmt_len(ui, s.t)
+                        ));
+                        let xy = crate::panels::xy_zero_label(s);
+                        let z = crate::panels::z_zero_label(ui, s);
+                        ui.label(tr_f(
+                            "Work zero: {xy} · Z: {z} · {wcs}",
+                            &[("xy", &xy), ("z", &z), ("wcs", &d.wcs_name())],
+                        ));
+                    }
+                    ui.label(tr_f("Operations: {n}", &[("n", &d.ops.len())]));
+                    let times = current_times(doc, tp);
+                    let numbers = (!tp.gen_stale()).then(|| {
+                        tp.tool_numbers.get(tp.state.out_ver, || {
+                            tp.state
+                                .first
+                                .iter()
+                                .chain(&tp.state.others)
+                                .flat_map(|p| p.output.program.tools_used())
+                                .map(|used| (used.tool.id.clone(), used.tool.number))
+                                .collect()
+                        })
+                    });
+                    for (i, o) in d.ops.iter().enumerate() {
+                        let tool =
+                            o.p.roles()
+                                .ids()
+                                .filter_map(|id| d.tools.iter().find(|t| t.id == id))
+                                .map(|t| {
+                                    let prefix = numbers
+                                        .and_then(|m| m.get(&t.id))
+                                        .map_or_else(String::new, |n| format!("T{n} "));
+                                    format!(
+                                        "{prefix}{} (Ø{})",
+                                        t.name,
+                                        crate::widgets::fmt_len(ui, t.dia)
+                                    )
+                                })
+                                .collect::<Vec<_>>()
+                                .join(", ");
+                        let t = times
+                            .as_ref()
+                            .and_then(|t| t.ops.get(i))
+                            .map(|t| fmt_time(t.total()))
+                            .unwrap_or_else(|| "…".into());
+                        let mut depths: Vec<String> = Vec::new();
+                        for t in cuts.thicknesses(d, i) {
+                            let text = crate::widgets::fmt_len(ui, o.p.effective_depth(t));
+                            if !depths.contains(&text) {
+                                depths.push(text);
+                            }
+                        }
+                        ui.label(format!(
+                            "{}. {} · {} · {} · {}",
+                            i + 1,
+                            crate::panels::operation_name(o),
+                            tool,
+                            depths.join(", "),
+                            t
+                        ));
+                    }
+                });
         });
-    });
     fix
 }
 
@@ -220,12 +285,90 @@ fn progress_card(ctx: &egui::Context, app: &App) -> bool {
     cancel
 }
 
+fn time_of(t: Option<f64>) -> egui::RichText {
+    egui::RichText::new(t.map_or_else(|| "…".into(), fmt_time)).monospace()
+}
+
+/// The files, with several sheets each under its own with a tick to leave it out.
+fn files_section(
+    ui: &mut egui::Ui,
+    d: &patiocnc_core::ProjectData,
+    ticks: &mut ticks::Ticks,
+    files: &[File],
+) {
+    let several = patiocnc_core::sheets::several(d);
+    let sheets: Vec<_> = (patiocnc_core::sheets::all(d).iter().enumerate())
+        .map(|(k, s)| (s.id, patiocnc_core::sheets::numbered(d, k)))
+        .collect();
+    let skipped = |f: &File| (sheets.get(f.sheet)).is_some_and(|s| ticks.skips(d, s.0));
+    let written: Vec<&File> = files.iter().filter(|f| !skipped(f)).collect();
+    let title = match written.len() {
+        1 => tr("File").to_owned(),
+        n => tr_f("{n} files", &[("n", &n)]),
+    };
+    let total: Option<f64> = written.iter().map(|f| f.time).sum();
+    let lines = written.len();
+    ui.label(egui::RichText::new(title).strong());
+    ui.add_space(4.0);
+    if several && ticks.again() {
+        let say = tr("The sheets changed, so all of them are ticked again.");
+        crate::msg::line(ui, crate::app::Level::Warning, say);
+        ui.add_space(4.0);
+    }
+    let wide = ui.available_width() - 130.0 * crate::theme::text_scale(ui.ctx());
+    egui::Grid::new("export_files")
+        .num_columns(2)
+        .spacing([16.0, 4.0])
+        .show(ui, |ui| {
+            let line = |ui: &mut egui::Ui, f: &File| {
+                ui.label(egui::RichText::new(&f.name).monospace());
+                ui.label(time_of(f.time));
+                ui.end_row();
+            };
+            if !several {
+                files.iter().for_each(|f| line(ui, f));
+            }
+            for (k, (id, name)) in sheets.iter().enumerate().filter(|_| several) {
+                let text = crate::panels::elide(ui, name, wide);
+                let own: Vec<_> = files.iter().filter(|f| f.sheet == k).collect();
+                if own.is_empty() {
+                    ui.weak(text).on_hover_text(name);
+                    ui.weak(tr("nothing is cut"));
+                    ui.end_row();
+                    continue;
+                }
+                let mut on = !ticks.skips(d, *id);
+                let tick = crate::theme::components::input_scope(ui, |ui| {
+                    ui.checkbox(&mut on, text).on_hover_text(name)
+                });
+                if tick.changed() {
+                    ticks.set(d, *id, on);
+                }
+                if !on {
+                    ui.weak(tr("not exported"));
+                }
+                ui.end_row();
+                if on {
+                    own.into_iter().for_each(|f| line(ui, f));
+                }
+            }
+            if lines > 1 {
+                ui.label(egui::RichText::new(tr("Total")).strong());
+                ui.label(time_of(total).strong());
+                ui.end_row();
+            }
+        });
+}
+
 pub fn window(ctx: &egui::Context, app: &mut App) {
     // an export being written: its Job wakes the window as soon as the files are written, and its card shows how far it has got
     if app.tp.export.export_job.is_some() && app.poll_export() && progress_card(ctx, app) {
         app.cancel_export();
     }
     // the question before the export stands in its place
+    if app.ui.win.export {
+        app.ui.export_ticks.renew(app.doc.data());
+    }
     if !app.ui.win.export || app.ui.win.export_warn {
         return;
     }
@@ -242,9 +385,10 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         crate::csd::scroll(ui, 96.0 + 60.0, |ui| {
             ui.add_space(8.0);
             let drawn=app.drawing_checks();
-            if review(ui,&app.doc,&mut app.tp,&drawn){app.ui.open_checks();close=true;}
+            let cuts=app.cuts();
+            if review(ui,&app.doc,&mut app.tp,&drawn,&cuts){app.ui.open_checks();close=true;}
             // the post that writes the file, and what to know about it before saving
-            let can_split = app.can_split();
+            let can_split = can_split(ui.ctx(), app);
             let split = can_split && app.ui.export_split != Split::One;
             match post_info(ui.ctx(), app, split) {
                 Ok(info) => {
@@ -267,33 +411,23 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             if can_split {
                 ui.label(egui::RichText::new(tr("Split into")).strong());
                 ui.add_space(4.0);
-                for (mode, label, sub) in OPTIONS {
+                for (mode, label, _) in OPTIONS {
+                    let sub = about(app.doc.data(), mode);
                     crate::theme::components::input_scope(ui, |ui| ui.radio_value(&mut app.ui.export_split, mode, tr(label)));
-                    ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(tr(sub)).color(ui.visuals().weak_text_color()).small())); });
+                    ui.indent(label, |ui| { ui.add(egui::Label::new(egui::RichText::new(sub).color(ui.visuals().weak_text_color()).small())); });
                     ui.add_space(3.0);
                 }
                 ui.add_space(10.0);
             }
-            let files = file_list(&app.doc, &mut app.tp, if can_split { app.ui.export_split } else { Split::One }, &name);
-            ui.label(egui::RichText::new(if files.len() == 1 { tr("File").to_string() } else { tr_f("{n} files", &[("n", &files.len())]) }).strong());
-            ui.add_space(4.0);
-            let total: Option<f64> = files.iter().map(|f| f.1).sum();
-            let time = |t: Option<f64>| egui::RichText::new(t.map_or_else(|| "…".into(), fmt_time)).monospace();
-            egui::Grid::new("export_files").num_columns(2).spacing([16.0, 4.0]).show(ui, |ui| {
-                for (n, t) in &files {
-                    ui.label(egui::RichText::new(n).monospace());
-                    ui.label(time(*t));
-                    ui.end_row();
-                }
-                if files.len() > 1 {
-                    ui.label(egui::RichText::new(tr("Total")).strong());
-                    ui.label(time(total).strong());
-                    ui.end_row();
-                }
-            });
+            let mode = if can_split { app.ui.export_split } else { Split::One };
+            let files = file_list(&app.doc, &mut app.tp, mode, &name);
+            files_section(ui, app.doc.data(), &mut app.ui.export_ticks, &files);
             if split {
                 ui.add_space(6.0);
                 ui.add(egui::Label::new(egui::RichText::new(tr("Each file starts the spindle, goes to the safe height and ends safely on its own. Files after the first say at the top what to do before you start them. A tool change or pause between files is the end of a file, not an M0.")).color(ui.visuals().weak_text_color()).small()));
+                if patiocnc_core::sheets::several(app.doc.data()) {
+                    ui.add(egui::Label::new(egui::RichText::new(tr("The first file of each sheet names that sheet at the top: put it on the machine, set the zero again and fit the file's first tool.")).color(ui.visuals().weak_text_color()).small()));
+                }
             }
         });
         ui.add_space(10.0);
@@ -302,7 +436,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         let exporting = app.tp.export.export_job.is_some();
         // the window may stay open while the drawing is edited: a relief that went out of date since holds the export
         let relief_why = crate::reliefgen::out_of_date(ui.ctx(), app.doc.edit_ver(), app.doc.data());
-        let ready = have && !waiting && !exporting && relief_why.is_none();
+        let none = app.none_ticked();
+        let ready = have && !waiting && !exporting && !none && relief_why.is_none();
         let why_not = if exporting {
             tr("An export is still being written").to_owned()
         } else if let Some(why) = relief_why {
@@ -311,6 +446,8 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             tr("The toolpath is still being worked out").to_owned()
         } else if waiting {
             tr("Toolpath checks are still running").to_owned()
+        } else if none {
+            tr(crate::app::NONE_TICKED).to_owned()
         } else {
             // a refused generation (an outdated linked feature, say) says what to fix. The check makes every linked
             // feature again, so its answer is kept until the project changes

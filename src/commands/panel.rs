@@ -10,6 +10,7 @@
 use crate::backdrop::Backdrop;
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
+use crate::generators::Remade;
 use crate::i18n::tr_f;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Clamp, Layer, Operation, ProjectData, Relief, Stock};
@@ -26,8 +27,12 @@ use super::{outcome, update_operations, Outcome};
 pub enum Intent {
     /// The stock becomes this; finger joints follow a new thickness in the same step.
     Stock(Stock),
-    /// The clamp list becomes this.
-    Clamps(Vec<Clamp>),
+    /// The board of the sheet with this id becomes this (`commands::sheets::set_stock`).
+    Sheet(ObjectId, Stock),
+    /// The clamps the sheet with this id is cut with become these: its own, or those it shares with the other sheets.
+    Clamps(ObjectId, Vec<Clamp>),
+    /// The sheet with this id gets clamps of its own, which start as the shared ones, or shares them again.
+    OwnClamps(ObjectId, bool),
     /// A new operation of this kind for the selection (Inlay adds its pair).
     AddOperation(Selection, OpKind),
     /// A new operation of this kind for everything on the layer, also what is drawn on it later.
@@ -77,7 +82,8 @@ impl Intent {
     pub fn is_gesture(&self) -> bool {
         match self {
             Intent::Stock(_)
-            | Intent::Clamps(_)
+            | Intent::Sheet(..)
+            | Intent::Clamps(..)
             | Intent::Operation(_)
             | Intent::Operations(..)
             | Intent::Layer(_)
@@ -85,7 +91,8 @@ impl Intent {
             | Intent::RenamePart(..)
             | Intent::Backdrop(_)
             | Intent::Relief(_) => true,
-            Intent::AddOperation(..)
+            Intent::OwnClamps(..)
+            | Intent::AddOperation(..)
             | Intent::AddLayerOperation(..)
             | Intent::ActivateOperation(_)
             | Intent::ReorderOperation(..)
@@ -110,6 +117,10 @@ pub enum Note {
     /// The finger joints (or other generated shapes) do not fit the new stock, or could not follow it at all: the sentence
     /// that says so.
     Fingers(String),
+    /// Why the sheet stays as it was.
+    Sheet(String),
+    /// One of several sheets has another board now.
+    Reboard(super::sheets::Reboard),
     /// The new operation reuses geometry other operations cut; they keep their links.
     GeometryReused,
 }
@@ -145,19 +156,34 @@ impl Intent {
         self.making(d).0
     }
 
-    /// [`Intent::apply_to`] with the shapes that are not made any more ([`super::project::stock_following`]).
-    fn making(&self, d: &mut ProjectData) -> (Option<Note>, Vec<(ObjectId, ObjectId)>) {
-        if let Intent::Stock(s) = self {
-            let (note, taken) = super::project::stock_following(d, s.clone());
-            return (note.map(Note::Fingers), taken);
+    /// [`Intent::apply_to`], with what was made again, for `Document::remaking`.
+    fn making(&self, d: &mut ProjectData) -> (Option<Note>, Remade) {
+        match self {
+            Intent::Stock(s) => Self::reboard(d, ObjectId::NONE, s),
+            Intent::Sheet(id, s) => Self::reboard(d, *id, s),
+            _ => (self.carry_out(d), Remade::default()),
         }
-        (self.carry_out(d), vec![])
     }
 
     fn carry_out(&self, d: &mut ProjectData) -> Option<Note> {
         match self {
-            Intent::Stock(_) => {}
-            Intent::Clamps(v) => d.clamps = v.clone(),
+            // (`making`)
+            Intent::Stock(_) | Intent::Sheet(..) => {}
+            Intent::Clamps(id, v) => {
+                let own = (d.sheets.iter_mut()).find(|s| id.is_real() && s.id == *id);
+                match own {
+                    Some(s) if s.clamps.is_some() => s.clamps = Some(v.clone()),
+                    None if id.is_real() => {}
+                    _ => d.clamps = v.clone(),
+                }
+            }
+            Intent::OwnClamps(id, own) => {
+                let shared = d.clamps.clone();
+                let sheet = (d.sheets.iter_mut()).find(|s| id.is_real() && s.id == *id);
+                if let Some(s) = sheet.filter(|s| s.clamps.is_some() != *own) {
+                    s.clamps = own.then_some(shared);
+                }
+            }
             Intent::AddOperation(sel, kind) => {
                 if shapes::tool_missing(d, *kind).is_some() {
                     return None;
@@ -264,23 +290,49 @@ impl Intent {
         None
     }
 
+    fn reboard(d: &mut ProjectData, id: ObjectId, stock: &Stock) -> (Option<Note>, Remade) {
+        let several = !d.sheets.is_empty();
+        let (done, remade) = match super::sheets::restock(d, id, stock.clone()) {
+            Ok((done, remade)) => (Ok(done), remade),
+            Err(e) => (Err(e), Remade::default()),
+        };
+        let note = match done {
+            // what is made for its thickness could not follow, so it stays as it was
+            Ok(done) if several && crate::sheets::or_first(d, id).stock.t != stock.t => {
+                done.note.map(Note::Sheet)
+            }
+            Ok(done) if several => Some(Note::Reboard(done)),
+            Ok(done) => done.note.map(Note::Fingers),
+            Err(e) => Some(Note::Sheet(e.to_string())),
+        };
+        (note, remade)
+    }
+
     /// The typed batch that makes the intent on `d`, with its note, for the intents that have one: those that set a value
     /// on entities they name. Empty when the project already is as asked. `None`: the intent restructures the project and
     /// its helper decides ([`Intent::apply_to`]).
     pub fn changes(&self, d: &ProjectData) -> Option<(Vec<Change>, Option<Note>)> {
         let one = |differs: bool, change: Change| if differs { vec![change] } else { vec![] };
         let batch = match self {
-            // a new thickness refits the finger joints, which is the helper's to decide
-            Intent::Stock(s) if (s.t - d.stock.t).abs() > 1e-12 => return None,
-            // a new Z zero takes the plug pieces along
+            // a new thickness refits the finger joints, and other sheets may have to make room or take the new Z zero: the helper decides
             Intent::Stock(s)
-                if (&s.zm, s.zh) != (&d.stock.zm, d.stock.zh)
-                    && d.ops.iter().any(|o| o.p.piece.is_some()) =>
+                if *s != d.stock && (!d.sheets.is_empty() || crate::sheets::keep_size(d)) =>
             {
                 return None
             }
+            Intent::Stock(s) if (s.t - d.stock.t).abs() > 1e-12 => return None,
             Intent::Stock(s) => one(*s != d.stock, Change::SetStock(s.clone())),
-            Intent::Clamps(v) => one(*v != d.clamps, Change::SetClamps(v.clone())),
+            Intent::Sheet(id, s) => {
+                let k = crate::sheets::index_of(d, *id);
+                let same = k.is_some_and(|k| *crate::sheets::all(d)[k].stock == *s);
+                if same {
+                    vec![]
+                } else {
+                    // the other sheets may have to make room
+                    return None;
+                }
+            }
+            Intent::Clamps(id, v) => super::sheets::clamp_changes(d, *id, v.clone()),
             Intent::AddOperation(sel, kind) => {
                 if shapes::tool_missing(d, *kind).is_some() {
                     return Some((vec![], None));
@@ -346,7 +398,8 @@ impl Intent {
                 d.relief.as_ref().is_some_and(|x| x != r),
                 Change::SetRelief(Some(r.clone())),
             ),
-            Intent::ReorderOperation(..)
+            Intent::OwnClamps(..)
+            | Intent::ReorderOperation(..)
             | Intent::ShiftOperation(..)
             | Intent::RemoveOperation(_)
             | Intent::UseShapes(..)

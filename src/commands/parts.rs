@@ -1,6 +1,7 @@
 //! Linked-Part commands (Ext 2b-2): `make_part`, `make_unique`, `break_into_shapes`, Skip cutting and committing a group editor
 //! session. Each makes one step.
 
+use crate::generators::Remade;
 use crate::ids::{ObjectId, OperationId};
 use crate::selection::Selection;
 use std::collections::HashSet;
@@ -102,7 +103,7 @@ fn kept<R: Default>(
         let mut wanted = before.clone();
         asked(&mut wanted);
         let kept = linked::keep_outlines(&wanted, d, &memo, |w| {
-            super::follow(&before, w);
+            super::follow(&before, w, false);
             crate::ids::normalize(w);
             crate::shapes::repair_refs(w);
         });
@@ -162,25 +163,26 @@ pub fn commit_session_with(
     let label = tr_f("Edit group {name}", &[("name", &name)]);
     let opened = parts::edit_session(doc.data(), instance);
     let outside = TabsOutside::of(doc.data(), instance, sub, tabs);
-    let mut stock = None;
+    let mut boards = vec![];
     // what a shape in the group lost while that was open was asked for or said there
     let shapes = (sub.loops.iter()).chain(sub.parts.iter().flat_map(|p| &p.loops));
     let plain: HashSet<ObjectId> = (shapes.filter(|l| l.primitive().is_none()))
         .map(|l| l.id)
         .collect();
     let write = |d: &mut ProjectData| {
-        let mut taken = vec![];
-        let done = parts::write_back(d, instance, sub, tabs).is_some();
-        if done && opened.as_ref().is_some_and(|o| o.stock != sub.stock) {
-            (stock, taken) = super::project::stock_following(d, sub.stock.clone());
+        if parts::instance(d, instance).is_none() {
+            return (false, Remade::default());
         }
-        (done, taken)
+        // before the shapes: what lies on or beyond a sheet that grew moves here as it did there
+        let (said, remade) = crate::sheets::plugs::boards_from_session(d, sub);
+        boards = said;
+        (parts::write_back(d, instance, sub, tabs).is_some(), remade)
     };
     let out = doc.on_purpose_for(
         |id| plain.contains(&id),
         |doc| doc.told_there(|doc| super::on_working_copy(doc, Some(&label), false, write)),
     )?;
-    if let Some(note) = stock {
+    for note in boards {
         doc.add_note(note);
     }
     if out.value && !sub.arrays.is_empty() {

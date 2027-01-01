@@ -514,7 +514,9 @@ pub fn text_edited(s: &mut Stage) -> Option<Did> {
     }
     let new: Vec<Vec<i64>> = loops.iter().map(|l| l.pts.to_vec()).collect();
     generate::place_text(&mut s.doc, loops, spec, "Text".into(), Some(g.id), None).ok()?;
-    for (id, to) in stay {
+    // (of a letter that was copied within the text one stays)
+    let copied = own.len() > olds.len();
+    for (id, to) in stay.into_iter().filter(|_| !copied) {
         let now = s.doc.data().loops.iter().find(|l| l.id == id);
         let now = now.map(|l| l.pts.to_vec());
         assert_eq!(
@@ -580,7 +582,7 @@ pub fn fingers(s: &mut Stage) -> Option<Did> {
 
 pub fn box_edited(s: &mut Stage) -> Option<Did> {
     use patiocnc_core::tools::boxes;
-    let is = |g: &&ShapeGroup| g.generated.is_some();
+    let is = |g: &&ShapeGroup| matches!(g.generated, Some(Generated::Box(_)));
     let g = s.doc.data().groups.iter().find(is)?.id;
     let ids: Selection = (s.doc.data().loops.iter())
         .filter(|l| l.grp == Some(g))

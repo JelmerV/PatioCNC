@@ -1,11 +1,13 @@
 //! What the frames of an open gesture (`Document::apply_continuous`) count from, for the commands that work each frame out from where
 //! an edit began, and how a gesture ended, for the app to report and count.
-use super::edit::EditError;
+use super::edit::{Change, EditError};
 use super::Document;
 use crate::curve::primitive::PrimitiveValue;
+use crate::generators::Remade;
 use crate::ids::ObjectId;
 use crate::model::ProjectData;
 use crate::selection::Selection;
+use crate::sheets::Boards;
 use std::mem::Discriminant;
 use std::sync::Arc;
 
@@ -94,5 +96,33 @@ impl Document {
     /// How many gestures closed since the last call, and how: the usage recorder counts each as one edit. Empties it.
     pub fn take_gestures_ended(&mut self) -> GesturesEnded {
         std::mem::take(&mut self.gestures_ended)
+    }
+}
+
+/// The changes, the note and what was made again, that make the generated sets of a project for the sheets they lie on now, given where the shapes lay before.
+pub(super) type FollowMoves = fn(&Boards, &ProjectData) -> (Vec<Change>, Option<String>, Remade);
+
+impl Document {
+    /// With several sheets: when the gesture the next frame belongs to ends, `make` says what becomes of the sets it moved over them. That is
+    /// the gesture's last frame, so a set is made for the sheet it ends on and never for one it only passes: that could undo what a
+    /// person changed by hand in it.
+    pub(crate) fn follow_moves_at_end(&mut self, make: FollowMoves) {
+        if self.moves.is_none() && crate::sheets::several(&self.file.data) {
+            self.moves = Some((Boards::new(&self.file.data), make));
+        }
+    }
+
+    /// The last frame of the open gesture ([`Document::follow_moves_at_end`]). A refused one leaves the sets as they are.
+    pub(super) fn follow_moves(&mut self) {
+        let Some((was, make)) = self.moves.take().filter(|_| self.gesture.is_some()) else {
+            return;
+        };
+        let (changes, note, remade) = make(&was, &self.file.data);
+        let last = self.remaking(remade, |doc| doc.apply_continuous(None, changes));
+        if last.is_ok() {
+            if let Some(note) = note {
+                self.add_note(note);
+            }
+        }
     }
 }

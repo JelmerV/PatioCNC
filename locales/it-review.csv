@@ -41,3 +41,4 @@ src/tools/fit_joints/found.rs,Finger edge,,Lato a pettine,,Unsure: 'Lato a petti
 src/tools/fit_joints/found.rs,Slot,,Cava,,"Unsure: 'Cava' for the slot that takes the edge of another panel; 'incastro' is the whole joint. Alternatives: fessura, scanalatura."
 src/tools/fit_joints/found.rs,Tab edge,,Lato con linguetta,,"Unsure: 'linguetta' for the tab that goes into a slot or a mortise. Alternatives: tenone, dente."
 src/tools/offset.rs,Keep outer corners sharp (mitered),,Mantieni vivi gli angoli esterni (a spigolo),,Unsure: 'a spigolo' for mitered corners. Alternative: a quartabuono.
+src/sheets/names.rs,Sheet,,Lastra,,"Unsure: 'lastra' for a sheet of wood in the project. 'Pannello' is the word at the timber yard, but it is already used for the plates of a box and for the side panels. Alternatives: pannello, foglio."

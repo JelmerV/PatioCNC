@@ -1,7 +1,7 @@
 //! The Checks list on the whole window: what it shows for the program on hand and an older one, where it stands, how it is left and
 //! where a finding leads.
 use crate::app::{App, ExportTab, Step};
-use crate::checkui::{counts::Counts, list, show_in_3d, unavailable, ORANGE, RED};
+use crate::checkui::{counts::Counts, list, unavailable, ORANGE, RED};
 use crate::frame::Side;
 use eframe::egui::{self, vec2, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2};
 use patiocnc_core::checks::{Finding, Kind};
@@ -27,6 +27,7 @@ fn flat(s: egui::Shape, clip: Rect, out: &mut Vec<(egui::Shape, Rect)>) {
 
 pub fn found(kind: Kind, msg: &str) -> Finding {
     Finding {
+        sheet: None,
         remedy: None,
         kind,
         op: Some(0),
@@ -248,7 +249,7 @@ fn findings_stay_until_the_new_check_replaces_them_and_never_count_as_current() 
     assert!(!a.tp.checks_current());
     assert_eq!(a.op_states()[0], OpState::Updating);
     assert!(unavailable(&a.tp).is_some());
-    show_in_3d(&a.tp, &mut a.ui, 0);
+    a.show_finding(0);
     assert_eq!((a.ui.v3.goto_mv, a.ui.check_sel), (None, None));
     assert_eq!(a.ui.step, Step::Operations);
     a.export_gcode_dialog();
@@ -288,7 +289,10 @@ fn findings_stay_until_the_new_check_replaces_them_and_never_count_as_current() 
 fn findings_go_when_there_is_no_program_and_with_the_project() {
     let gone = |a: &mut App| {
         assert!(a.tp.state.checks.is_empty() && a.tp.state.clamp_hits.is_empty());
-        assert_eq!(a.tp.clamp_hit_by(0, a.doc.data()), [].into());
+        assert_eq!(
+            a.tp.clamp_hit_by(patiocnc_core::ids::ObjectId::NONE, 0, a.doc.data()),
+            [].into()
+        );
         assert!(a.tp.jobs.checks_job.is_none() && !a.tp.checks_current());
         assert_eq!(counts(a), None);
     };
@@ -351,7 +355,8 @@ fn a_clamp_that_took_the_place_of_a_hit_one_is_not_marked() {
     rig.app.regenerate();
     rig.app.finish_checks();
     let tp = |rig: &Rig, i| {
-        let hit = rig.app.tp.clamp_hit_by(i, rig.app.doc.data());
+        let hit =
+            (rig.app.tp).clamp_hit_by(patiocnc_core::ids::ObjectId::NONE, i, rig.app.doc.data());
         hit.into_iter().collect::<Vec<_>>()
     };
     assert_eq!((tp(&rig, 0), tp(&rig, 1)), (vec![0], vec![]));
@@ -814,7 +819,7 @@ fn the_other_remedies_reach_their_rows() {
         (OpKind::VCarve, S::Tool2, "tool2"),
         (OpKind::VCarve, S::Flat, ""),
         (OpKind::Plug, S::Fit, ""),
-        (OpKind::Plug, S::Piece, "piece"),
+        (OpKind::Plug, S::Sheet, "sheet"),
     ] {
         let mut rig = Rig::new(vec2(1354., 900.), 1.);
         rig.app.edit(None, |d| {
@@ -915,4 +920,35 @@ fn the_checks_list_opens_whatever_the_state_and_counts_only_a_finished_check_as_
         None,
         "checks that did not run found nothing out"
     );
+}
+
+/// "Show in 3D" of a warning about another sheet makes that sheet the active one, where its move is.
+#[test]
+fn a_warning_of_another_sheet_is_shown_on_that_sheet() {
+    let mut rig = Rig::new(WINDOW, 1.);
+    let a = &mut rig.app;
+    let on = patiocnc_core::commands::sheets::duplicate(&mut a.doc, Default::default());
+    let on = on.unwrap().value.id;
+    a.edit(None, |d| {
+        let clamp = patiocnc_core::model::Clamp {
+            x: 0.0,
+            y: 0.0,
+            w: d.stock.w,
+            h: d.stock.h,
+            height: 15.0,
+        };
+        d.sheets[0].clamps = Some(vec![clamp]);
+    });
+    a.regenerate();
+    a.finish_checks();
+    a.set_active_sheet(Default::default());
+    let found = (0..a.tp.state.checks.len()).find(|i| {
+        a.sheet_of_finding(*i) == Some(on) && a.tp.state.checks.get(*i).unwrap().mv.is_some()
+    });
+    a.show_finding(found.expect("a collision on the second sheet"));
+    assert_eq!(a.active_sheet(), on);
+    rig.settle();
+    let v3 = &rig.app.ui.v3;
+    assert_eq!((v3.built, v3.goto_mv), (Some(on), None));
+    assert!(v3.t > 0.0 && rig.app.ui.step == Step::Export);
 }

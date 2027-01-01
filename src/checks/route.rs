@@ -37,6 +37,7 @@ pub fn obstructions(data: &ProjectData, out: &Output) -> Vec<Finding> {
         let holder = holder_of(data, m.op, m.role);
         clamps::hits(data, out, i, r, holder, |kind, mv, at, clamp| {
             let mut f = Finding {
+                sheet: None,
                 remedy: None,
                 clamps: vec![clamp],
                 kind,

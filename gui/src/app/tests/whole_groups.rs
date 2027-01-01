@@ -237,7 +237,7 @@ fn no_action_leaves_a_group_behind() {
         }
     }
     assert!(ran > 100, "{ran}");
-    // what changes shapes without moving them works on a shape in a group, and nothing else does
+    // what changes shapes without moving them works on a shape in a group, and so does a copy of the sheet they all lie on
     assert_eq!(
         Vec::from_iter(&through),
         [
@@ -245,6 +245,7 @@ fn no_action_leaves_a_group_behind() {
             "Corners",
             "CurveFromPolyline",
             "CurveToPath",
+            "DuplicateSheet",
             "Offset"
         ]
     );

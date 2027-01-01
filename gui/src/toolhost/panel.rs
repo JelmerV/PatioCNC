@@ -2,7 +2,7 @@
 //! bottom, always in the same spot, what it has to say, Apply, Close and the Preview switch. It comes before every other subject
 //! of the inspector and never touches which one that is, so the one that was there is back when the tool ends. Where the
 //! inspector does not dock it lies over the drawing: a click on the drawing puts it away, and the tool goes on without it.
-use super::{extras, lead, search, status, task, Reopen, ToolHost};
+use super::{above, extras, lead, search, status, task, Reopen, ToolHost};
 use crate::app::{App, Level, Step, ToolWin};
 use crate::csd::ShowFollowing;
 use crate::frame::Side;
@@ -172,7 +172,8 @@ impl App {
         let edge = ui.visuals().widgets.noninteractive.bg_stroke;
         ui.painter().hline(all.x_range(), rule, edge);
         let (apply, close) = self.tool_footer(&mut part(ui, foot, "task_foot"), d, why, &edit);
-        let crossed = header(&mut part(ui, head, "task_head"), d);
+        let title = tr(super::nest::title(self, d));
+        let crossed = header(&mut part(ui, head, "task_head"), d, title);
         ui.allocate_rect(all, egui::Sense::hover());
         crate::csd::card_end(ui, trap);
 
@@ -211,6 +212,9 @@ impl App {
             None => ui.label(line),
         };
         ui.add_space(space::S);
+        if let Some(f) = above(d.id) {
+            f(ui, self);
+        }
         let fctx = FieldContext {
             tools: &self.doc.data().tools,
         };
@@ -259,7 +263,7 @@ impl App {
 }
 
 /// The tool's name, its help and the cross, which is reported.
-fn header(ui: &mut Ui, d: &ToolDescriptor) -> bool {
+fn header(ui: &mut Ui, d: &ToolDescriptor, title: &str) -> bool {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let crossed = crate::icons::small_icon_button(ui, Icon::Close, true, tr("Close")).clicked();
         let size = egui::Vec2::splat(crate::theme::button::MEDIUM);
@@ -268,7 +272,7 @@ fn header(ui: &mut Ui, d: &ToolDescriptor) -> bool {
             ui.label(tr(d.help));
         });
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.add(egui::Label::new(egui::RichText::new(tr(d.title)).heading()).truncate());
+            ui.add(egui::Label::new(egui::RichText::new(title).heading()).truncate());
         });
         crossed
     })

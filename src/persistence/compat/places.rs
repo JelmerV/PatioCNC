@@ -18,7 +18,7 @@ fn on(l: Option<&LoopData>, p: impl Fn(&LoopData) -> Option<[f64; 2]>) -> Option
     l.and_then(|l| places::nearest(l, p(l)?))
 }
 
-/// compat(L-PROJ-06): see docs/legacy.md. A manual tab was a point of its shape's box, or of its Part, and stood on the place of the
+/// compat(L-PROJ-07): see docs/legacy.md. A manual tab was a point of its shape's box, or of its Part, and stood on the place of the
 /// outline nearest to it; a chosen start was the part of the way round. Each goes onto the edge it was on, once, here. Runs before
 /// anything changes the lists the file has.
 pub(crate) fn places_of_tabs_and_starts(

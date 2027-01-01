@@ -1,6 +1,6 @@
 //! The one place that picks a machine's post: its built-in (`"post": "builtin:<name>"`), or its own package
 //! (`"post": "local"`), which the machine copy carries (`Machine.post_package`: the files and their hash). `toolpath::generate` asks
-//! here, so the whole program, the split files, the plug pieces, the GUI's generator and the checks all write with the same post.
+//! here, so the whole program, the split files, every sheet, the GUI's generator and the checks all write with the same post.
 //!
 //! A machine whose own post is missing or does not load cannot export: the error names the machine, the folder and the problem.
 //! A `post` value that is neither (none at all, or a dialect name as versions before 0.8.0 wrote it: "", "mach") is refused the same

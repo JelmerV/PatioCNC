@@ -62,6 +62,14 @@ impl Line {
         Self::new(pts, c.closed, nodes)
     }
 
+    /// The middle of its box.
+    pub fn middle(&self) -> P {
+        [0, 1].map(|k| {
+            let of = |f: fn(f64, f64) -> f64, from| self.pts.iter().map(|p| p[k]).fold(from, f);
+            (of(f64::min, f64::INFINITY) + of(f64::max, f64::NEG_INFINITY)) / 2.0
+        })
+    }
+
     pub fn len(&self) -> f64 {
         self.along[self.along.len() - 1]
     }

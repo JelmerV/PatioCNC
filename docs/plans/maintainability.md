@@ -59,7 +59,7 @@ Verify: shared contract
 
 ## M3 — Diagnostics and public boundaries
 
-Trace [GenError](../../src/toolpath/oppath.rs) from post load, rendering and verification through [parts](../../src/pieces.rs) and split generation to inspection, GUI and CLI. Locate callers that lose actionable codes or locations. Preserve structured data until those callers finish using it. Keep existing text-only entry points where they serve consumers. Classify touched exports by GUI, binary, example, test or external use. Narrow visibility only with evidence. No global API rewrite.
+Trace [GenError](../../src/toolpath/oppath.rs) from post load, rendering and verification through [sheets](../../src/sheets/jobs.rs) and split generation to inspection, GUI and CLI. Locate callers that lose actionable codes or locations. Preserve structured data until those callers finish using it. Keep existing text-only entry points where they serve consumers. Classify touched exports by GUI, binary, example, test or external use. Narrow visibility only with evidence. No global API rewrite.
 
 ```text
 Target: main

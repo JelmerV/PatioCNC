@@ -16,6 +16,7 @@ pub(crate) mod placed;
 mod press;
 mod rulers;
 mod shapes_mesh;
+pub(crate) mod sheets;
 mod snap;
 #[cfg(test)]
 mod snap_curve_tests;
@@ -31,7 +32,7 @@ mod interact;
 pub(crate) mod overlays;
 mod render;
 mod tabs;
-mod tools;
+pub(crate) mod tools;
 use self::handles::*;
 pub use self::hint::{tool_hint, tool_running, view3d_hint, HINTS};
 use self::interact::CanvasFrame;
@@ -171,17 +172,32 @@ pub(super) fn arrow_step(app: &App, x: i8, y: i8, shift: bool) -> [f64; 2] {
     [x as f64 * step, y as f64 * step]
 }
 
+/// A clamp as it lies on a sheet.
+pub(super) struct ClampAt {
+    pub sheet: patiocnc_core::ids::ObjectId,
+    /// Its place among the clamps the sheet uses.
+    pub idx: usize,
+    /// Its lower-left corner in the drawing.
+    pub at: [f64; 2],
+}
+
 /// The clamp under `w`, unless a press there takes a shape or Part (their edge, or the inside of a selected one).
-pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<usize> {
+pub(super) fn clamp_at(app: &App, w: [f64; 2], tol: f64) -> Option<ClampAt> {
     if !app.canvas.overlays.clamps {
         return None;
     }
-    app.doc
-        .data()
-        .clamps
-        .iter()
-        .rposition(|c| w[0] >= c.x && w[0] <= c.x + c.w && w[1] >= c.y && w[1] <= c.y + c.h)
-        .filter(|_| app.pick_target(w, tol).is_none())
+    let all = patiocnc_core::sheets::all(app.doc.data());
+    let hit = all.iter().rev().find_map(|s| {
+        let p = [w[0] - s.x, w[1] - s.y];
+        let idx = (s.clamps.iter())
+            .rposition(|c| p[0] >= c.x && p[0] <= c.x + c.w && p[1] >= c.y && p[1] <= c.y + c.h)?;
+        Some(ClampAt {
+            sheet: s.id,
+            idx,
+            at: [s.x + s.clamps[idx].x, s.y + s.clamps[idx].y],
+        })
+    });
+    hit.filter(|_| app.pick_target(w, tol).is_none())
 }
 
 /// Whether the drawing shows the toolpath, so that it can be clicked.
@@ -206,15 +222,33 @@ pub(crate) fn set_central_rect(ctx: &egui::Context, rect: Rect) {
     ctx.data_mut(|d| d.insert_temp(egui::Id::unique("central_rect"), rect));
 }
 
-pub(super) fn fit_view(app: &App, rect: Rect) -> (f32, Vec2) {
-    let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
-    let (mut bw, mut bh) = (sw, sh);
-    if app.canvas.overlays.machine_area {
-        if let Some(m) = &app.doc.data().machine {
-            bw = bw.max(m.x);
-            bh = bh.max(m.y);
-        }
+/// What *Fit to stock* frames: every sheet, those a tool would add, and the machine's work area on the active one when it is shown.
+fn fit_box(app: &App) -> [f64; 4] {
+    let d = app.doc.data();
+    let mut all = app.sheet_rects();
+    all.extend(&app.canvas.ghost.sheets);
+    if let Some(m) = (d.machine.as_ref()).filter(|_| app.canvas.overlays.machine_area) {
+        let on = app.sheet();
+        all.push([on.x, on.y, on.x + m.x, on.y + m.y]);
     }
+    let join = |a: [f64; 4], b: [f64; 4]| {
+        [
+            a[0].min(b[0]),
+            a[1].min(b[1]),
+            a[2].max(b[2]),
+            a[3].max(b[3]),
+        ]
+    };
+    all.into_iter().reduce(join).unwrap_or_default()
+}
+
+pub(super) fn fit_view(app: &App, rect: Rect) -> (f32, Vec2) {
+    frame_box(fit_box(app), rect)
+}
+
+/// The scale and offset that show the box `b` of the drawing (mm) in `rect`, with room round it.
+fn frame_box(b: [f64; 4], rect: Rect) -> (f32, Vec2) {
+    let (bw, bh) = (b[2] - b[0], b[3] - b[1]);
     // Clear the rulers and leave room for the bottom of the stock.
     let (top, bottom) = (RULER, 12.0);
     let avail = rect.height() - top - bottom;
@@ -225,15 +259,20 @@ pub(super) fn fit_view(app: &App, rect: Rect) -> (f32, Vec2) {
     };
     let sx = rect.width() / (bw as f32 * 1.12);
     let sy = band / (bh as f32 * 1.12);
-    let scale = sx.min(sy).max(0.01);
+    let scale = sx.min(sy).max(MIN_FIT);
     (
         scale,
         Vec2::new(
-            rect.width() / 2.0 - bw as f32 * scale / 2.0,
-            top + band / 2.0 + bh as f32 * scale / 2.0,
+            rect.width() / 2.0 - (b[0] + b[2]) as f32 * scale / 2.0,
+            top + band / 2.0 + (b[1] + b[3]) as f32 * scale / 2.0,
         ),
     )
 }
+
+/// The smallest scale the drawing is fitted at, and zoomed out to by hand. Many sheets are fitted smaller than that; from there it
+/// goes only in.
+const MIN_FIT: f32 = 0.01;
+const MIN_SCALE: f32 = 0.05;
 
 /// Zoom the drawing by `f` about the middle of the canvas (the buttons and keys; the wheel and pinch zoom about the pointer).
 pub(super) fn zoom_centre(canvas: &mut crate::app::CanvasState, rect: Rect, f: f32) {
@@ -242,7 +281,7 @@ pub(super) fn zoom_centre(canvas: &mut crate::app::CanvasState, rect: Rect, f: f
         canvas.offset,
         rect.size() / 2.0,
         f,
-        0.05,
+        canvas.scale.min(MIN_SCALE),
         500.0,
     );
     canvas.scale = s;
@@ -271,8 +310,8 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     let (resp, painter) = ui.allocate_painter(ui.available_size(), Sense::click_and_drag());
     press::note_widget(&ctx, &resp);
     let rect = resp.rect;
-    let (sw, sh) = (app.doc.data().stock.w, app.doc.data().stock.h);
-    let zero = app.doc.data().stock.work_zero_xy();
+    let zoomed = app.canvas.zoom_sheet.take();
+    let (sheet, zero) = (app.sheet().rect(), app.sheet().work_zero());
 
     app.canvas.canvas_right = rect.right();
     app.canvas.canvas_left = rect.left();
@@ -285,6 +324,16 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     } else {
         None
     };
+    if std::mem::take(&mut app.canvas.ghost.sheets_unseen) {
+        let view = View {
+            origin: rect.min,
+            offset: app.canvas.offset,
+            scale: app.canvas.scale,
+        };
+        let at = |x: f64, y: f64| view.w2s([x, y]);
+        let seen = |b: &[f64; 4]| rect.contains(at(b[0], b[1])) && rect.contains(at(b[2], b[3]));
+        app.canvas.fit_pending |= !app.canvas.ghost.sheets.iter().all(seen);
+    }
     // The footer can grow after its first layout pass, especially at large text sizes.
     // Follow the available area while fitted. Manual and restored views own their transform.
     if app.canvas.fit_pending
@@ -300,6 +349,11 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         app.canvas.fit_pending = false;
         app.canvas.fitted_size = Some(rect.size());
         app.canvas.view_touched = false;
+    }
+    if let Some(id) = zoomed {
+        let sheet = patiocnc_core::sheets::or_first(app.doc.data(), id).rect();
+        (app.canvas.scale, app.canvas.offset) = frame_box(sheet, rect);
+        app.canvas.view_touched = true;
     }
     if let Some(crate::zoomcard::Act::By(f)) = key_act {
         zoom_centre(&mut app.canvas, rect, f);
@@ -333,7 +387,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
                 app.canvas.offset,
                 m - rect.min,
                 nav.zoom,
-                0.05,
+                app.canvas.scale.min(MIN_SCALE),
                 500.0,
             );
             app.canvas.view_touched = true;
@@ -413,9 +467,9 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
     let frame = CanvasFrame {
         policy,
         rect,
-        sw,
-        sh,
+        sheet,
         zero,
+        labels: sheets::labels(ui, app, &view, rect),
         view,
         hover_w,
         input,
@@ -459,7 +513,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         sel_info: app.sel_info(),
         placed: app.placed_shapes(),
         part_ghosts: app.part_edit_ghosts(),
-        stale_ops: app.stale_ops(),
+        stale: app.stale(),
         open_job: app.open_job(),
         drawing_findings: overlays::CHECKS.shown(app).then(|| app.drawing_findings()),
         loose_ends: overlays::LOOSE_ENDS
@@ -470,6 +524,7 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
             .then(|| app.simplify_marks()),
         joints: overlays::JOINTS.shown(app).then(|| app.joint_marks()),
         flute_paths: overlays::FLUTE.shown(app).then(|| app.flute_paths()),
+        waiting: overlays::WAITING.shown(app).then(|| app.waiting_parts()),
     };
     render::paint(ui, &painter, &resp, app, &frame, &inter, &prep);
 

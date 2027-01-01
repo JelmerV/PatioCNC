@@ -55,14 +55,14 @@ fn a_tool_change_tells_you_to_touch_off_z_again() {
         .find(|l| l.starts_with("M0 ; Change tool"))
         .expect("a pause for the change");
     assert!(m0.contains("touch off Z0"), "{m0}");
-    let rows = summary::describe(&p.data, &o, Units::Metric, false);
+    let rows = summary::describe(&p.data, &o, Units::Metric);
     assert!(rows
         .iter()
         .any(|r| r.label == "At a tool change" && r.warn && r.text.contains("Touch off Z0")));
     // a program with one tool has no such row
     let one = project("outside_holes");
     let o = generate(&one.data, Units::Metric).unwrap();
-    assert!(!summary::describe(&one.data, &o, Units::Metric, false)
+    assert!(!summary::describe(&one.data, &o, Units::Metric)
         .iter()
         .any(|r| r.label == "At a tool change"));
 }

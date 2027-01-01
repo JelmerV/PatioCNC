@@ -1,7 +1,7 @@
-//! Builds a sample project with an inlay whose plug is cut from a separate piece of stock (for screenshots and tests).
+//! Builds a sample project with an inlay whose plug is cut from another sheet (for screenshots and tests).
 //! Usage: cargo run --release --example inlaypiece -- <out.json>
-use patiocnc_core::model::{PlugPiece, ProjectFile};
-use patiocnc_core::{pieces, save_project, shapes};
+use patiocnc_core::model::ProjectFile;
+use patiocnc_core::{save_project, shapes};
 
 fn main() {
     let Some(out) = std::env::args().nth(1) else {
@@ -22,12 +22,18 @@ fn main() {
     let sel: patiocnc_core::selection::Selection = d.loops.iter().map(|l| l.id).collect();
     shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Inlay);
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-    let piece = PlugPiece {
+    let board = patiocnc_core::model::Stock {
         t: 8.0,
         mat: "darkwood".into(),
-        ..pieces::default_piece(&d.stock)
+        ..patiocnc_core::sheets::plug_stock(&d.stock)
     };
-    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+    shapes::put_plug_on_sheet(
+        d,
+        pocket,
+        plug,
+        &patiocnc_core::sheets::PlugPlace::New(board),
+    )
+    .unwrap();
     std::fs::write(&out, save_project(&f).unwrap()).unwrap();
     println!("wrote {out}");
 }

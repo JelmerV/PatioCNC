@@ -62,7 +62,8 @@ fn state_w(ui: &Ui) -> f32 {
 /// shows round it), so a small machine does not reserve room for a large one.
 fn widest_point(ui: &Ui, app: &App) -> f64 {
     let d = app.doc.data();
-    let mut extent = d.stock.w.max(d.stock.h);
+    // the pointer reads from the active sheet to the far end of the others
+    let mut extent = (app.sheet_rects().iter().flatten()).fold(0.0_f64, |m, v| m.max(v.abs()));
     if let Some(m) = &d.machine {
         extent = extent.max(m.x).max(m.y);
     }
@@ -70,6 +71,25 @@ fn widest_point(ui: &Ui, app: &App) -> f64 {
     let figures = (2.0 * extent / k).max(1.0).log10().floor() + 1.0;
     let dec = if crate::widgets::inches(ui) { 4 } else { 2 };
     -(10f64.powf(figures) - 10f64.powi(-dec)) * k
+}
+
+/// "Sheet 2 " before the position with several sheets: X and Y count from the active one.
+fn sheet_of(app: &App) -> String {
+    let d = app.doc.data();
+    let k = patiocnc_core::sheets::index_of(d, app.active_sheet()).unwrap_or(0);
+    match patiocnc_core::sheets::several(d) {
+        true => format!("{}  ", tr_f("Sheet {n}", &[("n", &(k + 1))])),
+        false => String::new(),
+    }
+}
+
+/// The widest [`sheet_of`] in this project.
+fn widest_sheet(app: &App) -> String {
+    let n = patiocnc_core::sheets::all(app.doc.data()).len();
+    match n {
+        0 | 1 => String::new(),
+        n => format!("{}  ", tr_f("Sheet {n}", &[("n", &n)])),
+    }
 }
 
 /// What the middle and right zones need in `ui`'s style, language and units, in a bar of `lines` lines. On one line: the readout, and
@@ -90,12 +110,13 @@ pub fn needs(ui: &Ui, app: &App, lines: usize) -> Needs {
     let (state, save) = (state_w(ui), save_w(ui));
     if lines == 1 {
         Needs {
-            middle: mono(format!("{x}  {y}")),
+            middle: mono(format!("{}{x}  {y}", widest_sheet(app))),
             right: state + gap + sep + time + sep + save + 2.0,
         }
     } else {
         Needs {
-            middle: mono(x).max(mono(y)),
+            middle: mono(format!("{}{x}", widest_sheet(app)))
+                .max(mono(format!("{}{y}", widest_sheet(app)))),
             right: time.max(state + gap + sep + save) + 2.0,
         }
     }
@@ -334,10 +355,10 @@ fn time_label(ui: &mut Ui, app: &App, slow: bool) -> bool {
     let Some(o) = &app.tp.state.output else {
         return false;
     };
-    // the plug pieces are cut too: they count towards the totals
+    // the other sheets are cut too: they count towards the totals
     let (mut tm, mut ct, mut cl, mut ln) =
         (o.time_min, o.cut_time_min, o.cut_len_mm, o.lines.len());
-    for pp in &app.tp.state.pieces {
+    for pp in &app.tp.state.others {
         tm += pp.output.time_min;
         ct += pp.output.cut_time_min;
         cl += pp.output.cut_len_mm;
@@ -478,6 +499,13 @@ pub fn fill(ctx: &egui::Context, app: &mut App) {
         // (the middle zone is as wide as the widest readout within twice this machine's and stock's extent; a point farther out, or
         // a bar too narrow for it, is cut short with the whole of it on hover)
         let [tx, ty] = readout(&ui, [x, y]);
+        let on = sheet_of(app);
+        // over two lines Y stands under X
+        let ty = match z.lines != 1 {
+            true => format!("{}{ty}", " ".repeat(on.chars().count())),
+            false => ty,
+        };
+        let tx = on + tx.as_str();
         let label = if z.lines == 1 {
             egui::Label::new(egui::RichText::new(format!("{tx}  {ty}")).monospace()).truncate()
         } else {

@@ -18,7 +18,7 @@ fn refused(v: &Value) -> String {
 
 #[test]
 fn one_format_is_written_and_read() {
-    assert_eq!(CURRENT_VERSION, 7);
+    assert_eq!(CURRENT_VERSION, 8);
     let mut f = shapes::blank_project();
     assert_eq!(f.v, CURRENT_VERSION);
     // whatever number the project has in memory, also without `project_for_save`
@@ -46,22 +46,22 @@ fn one_format_is_written_and_read() {
 fn other_patiocnc_formats_are_refused_by_name() {
     let earlier = |v: &str| {
         format!(
-            "This project was saved by an earlier version of PatioCNC (project format {v}; this version reads only format 7). \
+            "This project was saved by an earlier version of PatioCNC (project format {v}; this version reads only format 8). \
              Projects of earlier PatioCNC versions are not supported."
         )
     };
     let newer = |v: u32| {
         format!(
-            "This project was saved by a newer version of PatioCNC (project format {v}; this version reads only format 7). \
+            "This project was saved by a newer version of PatioCNC (project format {v}; this version reads only format 8). \
              Open it with that version or a newer one."
         )
     };
     let mut none = plain();
     none.as_object_mut().unwrap().remove("v");
     assert_eq!(refused(&none), earlier("none"));
-    for (version, want) in (0..7)
+    for (version, want) in (0..8)
         .map(|v| (v, earlier(&v.to_string())))
-        .chain([8, 99].map(|v| (v, newer(v))))
+        .chain([9, 99].map(|v| (v, newer(v))))
     {
         let mut v = plain();
         v["v"] = json!(version);
@@ -72,7 +72,7 @@ fn other_patiocnc_formats_are_refused_by_name() {
         v["data"] = json!("no longer an object");
         assert_eq!(refused(&v), want);
     }
-    for bad in [json!(-1), json!("7"), json!(7.5)] {
+    for bad in [json!(-1), json!("8"), json!(8.5)] {
         let mut v = plain();
         v["v"] = bad;
         let said = refused(&v);
@@ -124,6 +124,13 @@ fn keys_only_putiacnc_wrote_are_refused_in_a_patiocnc_file() {
             }),
         ),
         ("loops.ug", set(&|d| d["loops"][0]["ug"] = json!(3))),
+        (
+            "piece",
+            set(&|d| {
+                d["ops"][0]["p"]["piece"] =
+                    json!({"x": 200.0, "y": 0.0, "w": 60.0, "h": 40.0, "t": 6.0})
+            }),
+        ),
     ];
     for (key, mut v) in cases {
         let e = refused(&v);
@@ -168,8 +175,20 @@ fn a_putiacnc_file_with_what_it_never_had_is_refused() {
         };
         linked::put(d, None, Feature::Offset { offset }, None).unwrap();
     });
+    let sheets = file(&|d| {
+        let mut board = d.stock.clone();
+        board.name = "Oak".into();
+        d.sheets.push(patiocnc_core::model::Sheet {
+            id: id(9),
+            x: d.stock.w + 50.0,
+            y: 0.0,
+            stock: board,
+            clamps: None,
+        });
+    });
     for (what, v) in [
         ("curves", curve),
+        ("several sheets", sheets),
         ("groups in groups", nested),
         ("linked or generated shapes", linked),
     ] {

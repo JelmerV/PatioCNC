@@ -68,7 +68,7 @@ pub(crate) fn run_following<R>(
     }
     super::repair(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
-    let changed = doc.taking_copies(report.taken().into_iter(), |doc| match continuous {
+    let changed = doc.remaking(report.remade.clone(), |doc| match continuous {
         true => doc.apply_continuous(label, changes),
         false => doc.apply(label, changes),
     })?;
@@ -372,8 +372,8 @@ pub fn commit_plan(
             revision: now,
         });
     }
-    let taken = plan.report.taken().into_iter();
-    let changed = doc.taking_copies(taken, |doc| doc.apply(label, plan.changes))?;
+    let remade = plan.report.remade.clone();
+    let changed = doc.remaking(remade, |doc| doc.apply(label, plan.changes))?;
     Ok(Outcome {
         value: Ok(plan.report),
         changed,

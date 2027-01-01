@@ -38,22 +38,33 @@ enum Packer {
     Boxes(Rule),
 }
 
-/// How good a layout is: how many parts it places and how large those are, the share of the sheet's height it uses, and how low
+/// How good a layout is: how many parts it places and how large those are (the other way round for a search that
+/// [fills](Search::filling) the sheet), the share of the sheet's height it uses, and how low
 /// the parts lie in it.
 #[derive(Clone, Copy, Debug)]
 struct Score {
     placed: usize,
     area: f64,
+    by_area: bool,
     used: f64,
     weight: f64,
 }
 
 impl Score {
+    /// Whether what it places is better, or worse; `None`: as good.
+    fn places_better(&self, o: &Score) -> Option<bool> {
+        let number = (self.placed != o.placed).then_some(self.placed > o.placed);
+        let area = ((self.area - o.area).abs() > o.area * 1e-9).then_some(self.area > o.area);
+        if self.by_area {
+            area.or(number)
+        } else {
+            number.or(area)
+        }
+    }
+
     fn better_than(&self, o: &Score) -> bool {
-        if self.placed != o.placed {
-            self.placed > o.placed
-        } else if (self.area - o.area).abs() > o.area * 1e-9 {
-            self.area > o.area
+        if let Some(better) = self.places_better(o) {
+            better
         } else if (self.used - o.used).abs() > 1e-6 {
             self.used < o.used
         } else {
@@ -65,13 +76,7 @@ impl Score {
 impl Score {
     /// Better by more than which parts lie lower: more parts, larger ones, or less of the sheet by `margin`.
     fn clearly_better_than(&self, o: &Score, margin: f64) -> bool {
-        if self.placed != o.placed {
-            self.placed > o.placed
-        } else if (self.area - o.area).abs() > o.area * 1e-9 {
-            self.area > o.area
-        } else {
-            self.used < o.used - margin
-        }
+        self.places_better(o).unwrap_or(self.used < o.used - margin)
     }
 }
 
@@ -97,10 +102,20 @@ pub struct Search {
 impl Search {
     /// A search for the layout of `p`. Once `stop` is set a round ends early and the search is of no more use.
     pub fn new(p: &Problem, stop: Arc<AtomicBool>) -> Search {
+        Search::with(p, stop, false)
+    }
+
+    /// The same for one of several sheets: it looks for the most area of parts on the sheet and not for the most parts, so that the large
+    /// ones are not left for a sheet of their own.
+    pub fn filling(p: &Problem, stop: Arc<AtomicBool>) -> Search {
+        Search::with(p, stop, true)
+    }
+
+    fn with(p: &Problem, stop: Arc<AtomicBool>, by_area: bool) -> Search {
         let sheet = p.sheet[2] > p.sheet[0] && p.sheet[3] > p.sheet[1];
         Search {
             parts: p.parts.len(),
-            sides: sheet.then(|| Search::sides(p, &stop)),
+            sides: sheet.then(|| Search::sides(p, &stop, by_area)),
             best: None,
             rounds: 0,
             work: 0,
@@ -108,7 +123,7 @@ impl Search {
         }
     }
 
-    fn sides(p: &Problem, stop: &Arc<AtomicBool>) -> [Side; 2] {
+    fn sides(p: &Problem, stop: &Arc<AtomicBool>, by_area: bool) -> [Side; 2] {
         let sound = |ps: &[Part]| ps.iter().map(sound).collect::<Vec<Part>>();
         let parts = sound(p.parts);
         let gap = p.gap.max(0.0);
@@ -142,8 +157,8 @@ impl Search {
             gap,
         };
         let (below, left) = rayon::join(
-            || Side::new(&below, stop.clone()),
-            || Side::new(&left, stop.clone()),
+            || Side::new(&below, stop.clone(), by_area),
+            || Side::new(&left, stop.clone(), by_area),
         );
         [below, left]
     }
@@ -264,7 +279,7 @@ fn sound(part: &Part) -> Part {
     out
 }
 
-fn area(p: &Poly) -> f64 {
+pub(super) fn area(p: &Poly) -> f64 {
     let n = p.len();
     let twice: f64 = (0..n)
         .map(|i| p[i][0] * p[(i + 1) % n][1] - p[(i + 1) % n][0] * p[i][1])
@@ -323,13 +338,14 @@ struct Side {
 }
 
 impl Side {
-    fn new(p: &Problem, stop: Arc<AtomicBool>) -> Side {
+    fn new(p: &Problem, stop: Arc<AtomicBool>, by_area: bool) -> Side {
         let corner = [p.sheet[0], p.sheet[1]];
         let shop = Shop::new(p, stop);
         let mut bench = Bench {
             shop,
             fits: vec![],
             gap: p.gap,
+            by_area,
             blocked: (p.blocked.iter())
                 .filter_map(|b| bounds(&b.outline))
                 .map(|b| [0, 1, 2, 3].map(|k| b[k] - corner[k % 2]))
@@ -411,6 +427,7 @@ struct Bench {
     /// in the search: that would go on for ever over layouts with nothing in them.
     fits: Vec<usize>,
     gap: f64,
+    by_area: bool,
     /// The boxes of what is on the sheet already.
     blocked: Vec<[f64; 4]>,
 }
@@ -490,6 +507,7 @@ impl Bench {
         let mut score = Score {
             placed: 0,
             area: 0.0,
+            by_area: self.by_area,
             used: 0.0,
             weight: 0.0,
         };

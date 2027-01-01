@@ -31,11 +31,12 @@ pub(super) fn paint(f: &OverlayFrame) {
     };
     let (d, dark) = (f.app.doc.data(), f.app.ui.theme.dark);
     let view = f.frame.rect.expand(4.0);
+    let stale = f.prep.stale.as_ref().map(|s| s.all());
     for lines in ops.iter() {
         let Some(op) = d.ops.get(lines.op) else {
             continue;
         };
-        if !has_toolpath(f.app, op, f.prep.stale_ops.as_ref()) {
+        if !has_toolpath(f.app, op, stale.as_ref()) {
             let solo = f.app.canvas.solo_op.is_none_or(|id| id == op.id);
             let ink = op_color(lines.op, dark).gamma_multiply(if solo { 1.0 } else { 0.12 });
             for l in &lines.woven {

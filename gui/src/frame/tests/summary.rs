@@ -2,9 +2,10 @@
 //! the lines there are can be of the program before or in another language, and never of another project or piece.
 use super::*;
 use crate::app::actions::ActionId;
-use patiocnc_core::{i18n::tr, shapes, summary::Row};
+use patiocnc_core::{i18n::tr, ids::ObjectId, shapes, summary::Row};
 
 const READING: &str = "Reading the program…";
+const NOTHING: &str = "Nothing is cut from this sheet.";
 /// What only the program of the first project says.
 const FIRST: &str = "T2 6 mm flat end mill";
 
@@ -19,7 +20,8 @@ impl Rig {
     /// Shows the summary while its lines are still being read.
     fn reading(&mut self) -> std::sync::mpsc::Sender<Vec<Row>> {
         let app = &mut self.app;
-        assert!(!(app.tp).read_summary(&app.ctx, &app.doc));
+        let sheet = app.active_sheet();
+        assert!(!(app.tp).read_summary(&app.ctx, sheet));
         let (tx, held) = crate::jobs::Job::pending();
         app.tp.jobs.summary_job.as_mut().unwrap().1 = held;
         self.settle();
@@ -121,7 +123,7 @@ fn other_units_are_read_from_their_own_program() {
     assert!(!rig.has(READING));
 }
 
-/// Two inlays, each with its plug on a piece of its own.
+/// Two inlays, each with its plug on a sheet of its own.
 fn plugs(rig: &mut Rig) -> [patiocnc_core::ids::OperationId; 2] {
     let mut plugs = vec![];
     rig.app.edit(None, |d| {
@@ -135,14 +137,14 @@ fn plugs(rig: &mut Rig) -> [patiocnc_core::ids::OperationId; 2] {
             shapes::add_inlay(d, &[shape].into_iter().collect());
             let n = d.ops.len();
             let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
-            let piece = patiocnc_core::pieces::default_piece(&d.stock);
-            shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+            let own = patiocnc_core::sheets::PlugPlace::OwnBoard;
+            shapes::put_plug_on_sheet(d, pocket, plug, &own).unwrap();
             plugs.push(plug);
         }
     });
     rig.made();
     assert_eq!(
-        rig.app.tp.state.pieces.len(),
+        rig.app.tp.state.others.len(),
         2,
         "{:?}",
         rig.app.tp.state.gen_error
@@ -151,53 +153,88 @@ fn plugs(rig: &mut Rig) -> [patiocnc_core::ids::OperationId; 2] {
 }
 
 #[test]
-fn a_piece_never_shows_the_lines_of_another() {
+fn a_sheet_never_shows_the_lines_of_another() {
     let mut rig = Rig::summary();
     plugs(&mut rig);
     rig.read();
     let main = |rig: &Rig| rig.has(FIRST);
     assert!(main(&rig));
-    rig.app.tp.state.gcode_part = 1;
+    let other = rig.app.tp.state.others[0].id;
+    rig.app.set_active_sheet(other);
     let _held = rig.reading();
     assert!(!main(&rig) && rig.has(READING) && !rig.title_says(READING));
     rig.read();
     assert!(!main(&rig) && !rig.has(READING) && rig.has("Starts the spindle"));
 }
 
-/// The piece picked is the same one after its place in the list changed, in the summary, the G-code and the 3D view.
+/// The active sheet decides whose program the summary and the G-code are of. One that nothing is cut from any more says so, and
+/// the lines of another sheet do not take their place.
 #[test]
-fn the_piece_picked_stays_when_one_before_it_goes() {
+fn the_active_sheet_stays_when_a_program_goes() {
     let mut rig = Rig::summary();
     let [first, second] = plugs(&mut rig);
-    rig.app.tp.state.gcode_part = 2;
-    rig.app.ui.v3.part = 2;
+    let on = rig.app.tp.state.others[1].id;
+    rig.app.set_active_sheet(on);
+    rig.read();
+    assert!(rig.has("Starts the spindle") && !rig.has(FIRST));
+    rig.app.edit(None, |d| {
+        shapes::remove_operation(d, first);
+    });
+    rig.made();
+    rig.read();
+    assert_eq!(rig.app.active_sheet(), on);
+    assert!(rig.has("Starts the spindle") && !rig.has(NOTHING));
+    rig.app.edit(None, |d| {
+        // one that is still called "Plug" goes with its plug
+        let sheet = d.sheets.iter_mut().find(|s| s.id == on).unwrap();
+        sheet.stock.name = "Oak".into();
+        shapes::remove_operation(d, second);
+    });
+    rig.made();
     rig.settle();
-    for (gone, part) in [(first, 1), (second, 0)] {
-        rig.app.edit(None, |d| {
-            shapes::remove_operation(d, gone);
-        });
-        rig.made();
-        rig.settle();
-        assert_eq!(
-            (rig.app.tp.state.gcode_part, rig.app.ui.v3.part),
-            (part, part)
-        );
+    assert_eq!(rig.app.active_sheet(), on);
+    assert!(rig.has(NOTHING) && !rig.has("Starts the spindle") && !rig.has(FIRST));
+    rig.app.ui.export_tab = crate::app::ExportTab::Gcode;
+    rig.settle();
+    assert!(rig.has(NOTHING) && !rig.has("G-code ("));
+    rig.app.set_active_sheet(ObjectId::NONE);
+    rig.settle();
+    assert!(!rig.has(NOTHING) && rig.has("G-code ("));
+}
+
+/// With several sheets the summary has the time of each and of them all.
+#[test]
+fn the_summary_adds_up_the_sheets() {
+    let mut rig = Rig::summary();
+    assert!(!rig.has("All sheets"));
+    plugs(&mut rig);
+    rig.read();
+    assert!(rig.has("All sheets") && rig.has("Total"));
+    let n = rig.app.doc.data().ops.len();
+    let mut sum = 0.0;
+    let ids: Vec<_> = patiocnc_core::sheets::all(rig.app.doc.data())
+        .iter()
+        .map(|s| s.id)
+        .collect();
+    for id in ids {
+        let time = rig.app.tp.sheet_timing(n, id).unwrap().total();
+        assert!(rig.has(&crate::app::fmt_time(time)));
+        sum += time;
     }
+    let all = rig.app.tp.total_timing(n).unwrap().total();
+    assert!((all - sum).abs() < 1e-9 && rig.has(&crate::app::fmt_time(all)));
 }
 
 #[test]
-fn another_project_starts_at_its_main_piece() {
+fn another_project_starts_at_its_first_sheet() {
     let mut rig = Rig::summary();
     plugs(&mut rig);
-    rig.app.tp.state.gcode_part = 1;
-    rig.app.ui.v3.part = 1;
+    let on = rig.app.tp.state.others[0].id;
+    rig.app.set_active_sheet(on);
     rig.app.ui.v3.goto_line = Some(5);
     rig.open_file("outside_holes.project.json");
-    let v3 = &rig.app.ui.v3;
-    assert_eq!(
-        (rig.app.tp.state.gcode_part, v3.part, v3.goto_line),
-        (0, 0, None)
-    );
+    assert!(rig.app.active_sheet().is_none());
+    assert_eq!(rig.app.ui.v3.goto_line, None);
 }
 
 /// The language is the whole program's, so this runs in a process of its own.
@@ -312,22 +349,6 @@ fn the_tabs_have_a_name_and_show_the_keyboard() {
     );
 }
 
-/// A plug piece is called by the number its operation has now, also while the new toolpath is made.
-#[test]
-fn a_piece_is_named_by_the_place_its_operation_has_now() {
-    let mut rig = Rig::summary();
-    plugs(&mut rig);
-    let names = |rig: &Rig| rig.app.tp.piece_names(rig.app.doc.data());
-    let two = |a, b| [a, b].map(patiocnc_core::pieces::piece_name);
-    assert_eq!(names(&rig), two(3, 5));
-    rig.app.edit(None, |d| {
-        let first = d.ops[0].id;
-        shapes::remove_operation(d, first);
-    });
-    assert!(rig.app.gen_stale());
-    assert_eq!(names(&rig), two(2, 4));
-}
-
 /// *Copy* is one click, and the message says what is wrong with the program that is now on the clipboard.
 #[test]
 fn a_copy_says_how_many_warnings_the_program_has() {
@@ -397,7 +418,15 @@ fn tab_does_not_stop_at_the_lines_of_the_gcode() {
     }
     assert!(stops > 0, "Tab goes somewhere");
     rig.click(line);
-    assert!(rig.app.ui.v3.goto_line.is_some() || rig.app.ui.v3.gcode_lines(&rig.app.tp).is_some());
+    assert!(
+        rig.app.ui.v3.goto_line.is_some()
+            || rig
+                .app
+                .ui
+                .v3
+                .gcode_lines(&rig.app.tp, ObjectId::NONE)
+                .is_some()
+    );
 }
 
 /// A message about the program on screen names the cutters it was made with: their names stay as they are in inches, though the

@@ -107,7 +107,8 @@ impl App {
 
     fn job_card(&mut self, ui: &mut Ui, compact: bool) {
         let d = self.doc.data();
-        let st = &d.stock;
+        // of the one sheet: of several the list under the card has them
+        let st = self.sheet().stock;
         let name = match &d.machine {
             Some(_) if patiocnc_core::machines::old_machine_note(d).is_some() => {
                 tr("Choose a machine")
@@ -124,8 +125,13 @@ impl App {
         let z = super::z_zero_label(ui, st);
         let zero = format!("XY {} · Z0 {z}", super::xy_zero_label(st));
         let w = ui.available_width();
+        let several = patiocnc_core::sheets::several(d);
         let name = super::elide(ui, name, w - ui.spacing().button_padding.x * 2.);
-        let label = format!("{}\n{name}\n{size}\n{zero}", tr("Job setup"));
+        // with several sheets the list under it has the size, and the inspector the zero, of each
+        let label = match several {
+            true => format!("{}\n{name} · {}", tr("Job setup"), d.wcs_name()),
+            false => format!("{}\n{name}\n{size}\n{zero}", tr("Job setup")),
+        };
         let (card, tip) = if compact {
             (egui::Button::new(tr("Job setup")).truncate(), label)
         } else {
@@ -145,6 +151,31 @@ impl App {
         if job.clicked() {
             self.run_action(ui.ctx(), ActionId::Stock);
         }
+        self.add_sheet_button(ui, job.rect);
+    }
+
+    /// *+ Sheet*, on the first line of the job card `card`: all there is about sheets while there is one, and over the list of them after that.
+    fn add_sheet_button(&mut self, ui: &mut Ui, card: egui::Rect) {
+        let pad = ui.spacing().button_padding;
+        let high = ui.text_style_height(&egui::TextStyle::Button) + pad.y * 2.;
+        // the title stands in the middle of the card
+        let beside = (card.width() - super::tw(ui, tr("Job setup"))) / 2. - pad.x;
+        let words = format!("+ {}", tr("Sheet"));
+        let wide = super::tw(ui, &words) + pad.x * 2.;
+        let (words, wide) = match wide <= beside {
+            true => (words.as_str(), wide),
+            false => ("+", high),
+        };
+        let at = egui::Rect::from_min_size(
+            card.right_top() - egui::vec2(wide, 0.),
+            egui::vec2(wide, high),
+        );
+        let text = egui::RichText::new(words).color(ui.visuals().weak_text_color());
+        let mut on_card = ui.new_child(egui::UiBuilder::new().max_rect(at));
+        let button = egui::Button::new(text)
+            .frame_when_inactive(false)
+            .min_size(at.size());
+        self.action_button(&mut on_card, ActionId::AddSheet, button);
     }
 
     /// Returns true for the object tree.
@@ -154,6 +185,9 @@ impl App {
         // when larger fonts make the four-line job summary wrap.
         let compact = ui.available_height() < 10. * ui.spacing().interact_size.y;
         self.job_card(ui, compact);
+        if patiocnc_core::sheets::several(self.doc.data()) {
+            self.sheet_list(ui);
+        }
         let step = self.ui.step;
         let mut objects = showing_objects(ui.ctx(), step);
         ui.horizontal_wrapped(|ui| {
@@ -293,26 +327,22 @@ impl App {
     fn cut_at(&self, p: [f64; 2], tol: f64) -> Option<(OperationId, f64)> {
         let tp = &self.tp.state;
         let d = self.doc.data();
-        let made = self.tp.made_ops(d);
+        // the project as it was when the toolpath was made: it may have changed since
+        let from = tp.out_from.as_deref().unwrap_or(d);
         let shown = |id: OperationId| {
             self.canvas.solo_op.is_none_or(|solo| solo == id) && d.ops.iter().any(|o| o.id == id)
         };
-        let seen: Vec<bool> = made.iter().map(|o| shown(o.id)).collect();
+        let seen: Vec<bool> = from.ops.iter().map(|o| shown(o.id)).collect();
         let seen = |op: usize| seen.get(op).is_some_and(|&s| s);
-        let main = tp.output.iter().filter_map(|o| {
-            let (op, dist) = patiocnc_core::selection::pick_cut(&o.moves, p, tol, seen)?;
-            Some((made.get(op)?.id, dist))
+        // each sheet's toolpath is drawn where the sheet lies
+        let parts = (tp.first.iter().chain(&tp.others)).zip(self.part_places());
+        let near = parts.filter_map(|(part, at)| {
+            let at = at?;
+            let q = [p[0] - at[0], p[1] - at[1]];
+            let (op, dist) = patiocnc_core::selection::pick_cut(&part.output.moves, q, tol, seen)?;
+            Some((from.ops.get(op)?.id, dist))
         });
-        // each separate piece's toolpath is drawn where the piece sits
-        let pieces = tp.pieces.iter().filter_map(|pp| {
-            let op = d.ops.iter().find(|op| op.id == pp.job.op_id)?;
-            let seen = shown(op.id);
-            let at = op.p.piece.as_ref()?;
-            let q = [p[0] - at.x, p[1] - at.y];
-            let (_, dist) = patiocnc_core::selection::pick_cut(&pp.output.moves, q, tol, |_| seen)?;
-            Some((op.id, dist))
-        });
-        main.chain(pieces).min_by(|a, b| a.1.total_cmp(&b.1))
+        near.min_by(|a, b| a.1.total_cmp(&b.1))
     }
 
     pub(crate) fn save_operation_preset(

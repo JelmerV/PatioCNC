@@ -12,7 +12,7 @@ For an assembly, reconcile the component list with placed instances across all b
 
 ## Check the cut
 
-For each stock piece, use current project settings and regenerate after edits. Treat stale, cancelled or missing results as unchecked. In the app, review generation notes and toolpath findings, then inspect the [3D replay](../../../../docs/features/preview.md) and toolpath view. With core access use [piece generation](../../../../src/pieces.rs) and [checks](../../../../src/checks.rs) with the matching piece data. Inspect each result even if generation returned successfully.
+For each stock piece, use current project settings and regenerate after edits. Treat stale, cancelled or missing results as unchecked. In the app, review generation notes and toolpath findings, then inspect the [3D replay](../../../../docs/features/preview.md) and toolpath view. With core access use [piece generation](../../../../src/sheets/jobs.rs) and [checks](../../../../src/checks.rs) with the matching piece data. Inspect each result even if generation returned successfully.
 
 - Compare the cut side, XY extents, deepest cut and remaining stock against the design. Look for an omitted feature, accidental cut, untouched corner or release before the last dependent operation.
 - For fitted features, [measure the opening](joinery.md#check-the-machined-opening) against the mate and intended clearance. Record whether the result comes from contours, calculated cutter sweep or a physical test.

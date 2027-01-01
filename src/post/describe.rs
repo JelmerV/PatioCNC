@@ -99,7 +99,7 @@ fn slots(tools: &[&ToolRef], with_h: bool) -> String {
 /// capabilities make worth knowing (no arcs; a tool changer: check the rack and the measured offsets, with the slots the program uses; a spindle run
 /// by hand; no comments), and, for a tool changer whose tools are numbered by first use, a warning that the files of a split program
 /// are numbered individually.
-/// `outs`: the main program and the plug pieces' (as they are exported); `split`: the program is written as several files.
+/// `outs`: the program of each sheet (as they are exported); `split`: the program is written as several files.
 pub fn export_info(
     data: &ProjectData,
     outs: &[&Output],
@@ -264,7 +264,7 @@ mod tests {
             .find(|t| t.number == 11)
             .unwrap();
         slot.length_offset = Some(21);
-        let parts = crate::pieces::generate_parts(&d, Units::Metric).unwrap();
+        let parts = crate::sheets::generate(&d, Units::Metric).unwrap();
         let i = export_info(&d, &[&parts[0].out], false).unwrap();
         assert_eq!(
             (i.post_name.as_str(), i.extension.as_str(), i.line_ending),

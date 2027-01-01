@@ -13,6 +13,7 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::tools::REGISTRY;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod boards;
 mod drawing;
 mod follow;
 mod judge;
@@ -268,7 +269,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::duplicate_operation_why", Other("reads")),
     ("project::link_preset", Other("the name of a preset")),
     ("project::move_to_layer", Runs(&[whole::layers])),
-    ("project::put_plug_on_piece", Runs(&[whole::inlay])),
+    ("project::put_plug_on_sheet", Runs(&[whole::inlay])),
     ("project::reassign_missing_tools", Other("the cutters")),
     ("project::replace_tools", Other("the cutters")),
     ("project::set_machine", Other("the machine")),
@@ -298,6 +299,15 @@ const COMMANDS: &[(&str, Does)] = &[
     ("regen::selected_box", Other("reads")),
     ("regen::selected_box_at", Other("reads")),
     ("regen::shapes_relief", Other("reads")),
+    ("sheets::add", Runs(&[boards::added])),
+    ("sheets::add_here", Runs(&[boards::added])),
+    ("sheets::duplicate", Runs(&[boards::duplicated])),
+    ("sheets::move_to_sheet", Runs(&[boards::moved_to])),
+    ("sheets::remove", Runs(&[boards::removed])),
+    ("sheets::rename", Other("the name of a sheet")),
+    ("sheets::set_clamps", Other("the clamps")),
+    ("sheets::set_nest_lock", Other("a mark that Nest reads")),
+    ("sheets::set_stock", Runs(&[boards::larger])),
     ("tabs::add", Runs(&[whole::tab])),
     ("tabs::add_part_tab", Runs(&[whole::group_tab])),
     ("tabs::drag", Runs(&[whole::tab])),
@@ -327,7 +337,7 @@ const TOOLS: &[(&str, Does)] = &[
     ("offset", Runs(&[outlines::offsets])),
     ("clean", Runs(&[outlines::clean_up])),
     ("to_curve", Runs(&[outlines::tool_to_curve])),
-    ("nest", Runs(&[whole::nested])),
+    ("nest", Runs(&[whole::nested, boards::nested_over])),
     ("fingers", Runs(&[outlines::fingers])),
     ("fit_joints", Runs(&[outlines::joints_fitted])),
     ("box", Runs(&[outlines::box_edited])),
@@ -407,6 +417,7 @@ fn commands() -> BTreeSet<String> {
 fn runs(i: &Intent) -> bool {
     match i {
         Intent::Stock(_)
+        | Intent::Sheet(..)
         | Intent::AddOperation(..)
         | Intent::AddLayerOperation(..)
         | Intent::Operation(_)
@@ -421,7 +432,8 @@ fn runs(i: &Intent) -> bool {
         // the tabs go, or are set, with the operation
         Intent::RemoveOperation(_) | Intent::PartTabs(..) => false,
         // nothing on an outline
-        Intent::Clamps(_)
+        Intent::Clamps(..)
+        | Intent::OwnClamps(..)
         | Intent::ReapplyPreset(..)
         | Intent::UnlinkPreset(_)
         | Intent::Layer(_)
@@ -474,9 +486,14 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
     let often: Vec<_> = (edits.iter())
         .filter(|e| often.as_ref().is_some_and(|o| e.0.contains(o)))
         .collect();
+    // a drawing with a box and other sets over two sheets
+    let sets = seed % 8 == 4;
     for n in 0..steps {
         let (name, edit) = match s.r.of(&often).filter(|_| n % 2 == 1) {
             Some(e) => *e,
+            None if sets && n % 5 == 2 => {
+                ("a set brought to another sheet", boards::set_over as Edit)
+            }
             None => edits[s.r.below(edits.len())],
         };
         s.said = false;
@@ -509,10 +526,11 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         for f in &faults {
             // an offset in the place of what it is made from takes a set linked to that with it
             let taken = f.wrong == Wrong::Lost && name == "offset (without the originals)";
-            let by = f
-                .made
-                .filter(|_| !taken)
-                .map_or(name.to_string(), |m| format!("{m:?} made again"));
+            let made = f.made.filter(|_| !taken);
+            let by = match made {
+                Some(m) => format!("{m:?} made again"),
+                None => name.to_string(),
+            };
             if !show.is_empty() && (show == "all" || by.contains(&show)) {
                 let (what, wrong) = (f.what, f.wrong);
                 println!("{seed}.{n} {by} ({name}): {what:?} {wrong:?}: {}", f.text);

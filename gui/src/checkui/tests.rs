@@ -41,6 +41,7 @@ fn app() -> App {
 
 fn finding(op: usize, msg: &str) -> Finding {
     Finding {
+        sheet: None,
         remedy: None,
         kind: Kind::OutOfArea,
         op: Some(op),

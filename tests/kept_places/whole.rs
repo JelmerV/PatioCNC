@@ -4,7 +4,7 @@ use super::boards;
 use super::drawing::{self, assign, mark};
 use super::judge::{Did, To};
 use super::made;
-use super::seen::{self, Seen, P};
+use super::seen::{self, Line, Seen, P};
 use super::Stage;
 use patiocnc_core::commands::arrays::{self, Step};
 use patiocnc_core::commands::{
@@ -23,6 +23,7 @@ use patiocnc_core::sheets::all;
 use patiocnc_core::tools::align;
 use patiocnc_core::tools::nest::{self, on_sheets};
 use patiocnc_core::{load_project, multiop, parts, save_project};
+use std::rc::Rc;
 
 /// Whether `s` goes along when `sel` is moved: it is selected, is in a group that is, or follows only shapes that are.
 fn goes(sel: &Selection, s: &Seen) -> bool {
@@ -127,7 +128,32 @@ pub fn mirror_these(s: &mut Stage, sel: &Selection) -> Option<Did> {
     let c = s.centre(sel)?;
     let left_right = s.r.chance(2);
     modify::mirror(&mut s.doc, sel, left_right).ok()?;
-    Some(moved(sel, mirrored(c, left_right)))
+    Some(on_its_sheet(s, moved(sel, mirrored(c, left_right))))
+}
+
+/// The same where a set came to lie on another sheet by it, and was made again for that one.
+fn on_its_sheet(s: &Stage, did: Did) -> Did {
+    let other = boards::made_otherwise(s.before(), s.doc.data());
+    let Some((of, cut)) = cut_again(s, |id| other.contains(&id), false).again else {
+        return did;
+    };
+    let to = Rc::new(did.to);
+    let there = to.clone();
+    // (the sides are those of the plate where it lies now)
+    let how = move |old: &Seen, new: &Line| {
+        let mut old = old.clone();
+        old.line = old.line.moved(|p| there(&old, p));
+        cut(&old, new)
+    };
+    let to = move |s: &Seen, p| to(s, p);
+    let did = Did {
+        to: Box::new(to),
+        ..Did::edit()
+    };
+    match of.is_empty() {
+        true => did,
+        false => did.again(of, how).fewer(),
+    }
 }
 
 pub fn rotate(s: &mut Stage) -> Option<Did> {
@@ -149,7 +175,7 @@ pub fn rotate(s: &mut Stage) -> Option<Did> {
         }
     }
     doc.end_continuous();
-    Some(moved(&sel, turned(c, deg)))
+    Some(on_its_sheet(s, moved(&sel, turned(c, deg))))
 }
 
 pub fn resize(s: &mut Stage) -> Option<Did> {

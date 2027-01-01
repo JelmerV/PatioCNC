@@ -246,9 +246,31 @@ fn a_shape_the_plug_shares_is_cut_from_both() {
     d.loops[0].add_operation(plug);
     let p = json!({"x": 0.0, "y": 0.0, "w": 180.0, "h": 120.0, "t": 8.0, "zr": "ll"});
     let (want, _) = cut_before(&d, plug, &p);
-    let (new, notes) = open(&d, &[p]);
+    let (new, notes) = open(&d, std::slice::from_ref(&p));
     assert_eq!(notes, []);
     assert_eq!(now(&new), [(1, main_before(&d)), (2, want)]);
+
+    // the plug's manual tab is on the plug's own shape then, where it was on the edge, and the pocket's on the pocket
+    let tab = |at: f64| patiocnc_core::model::TabPt {
+        s: d.loops[0].id,
+        place: patiocnc_core::model::Place { node: 3, at },
+    };
+    let mut held = d.clone();
+    for o in &mut held.ops {
+        o.p.tab_pts = Some(vec![tab(if o.id == plug { 0.25 } else { 0.5 })]);
+    }
+    let (new, notes) = open(&held, &[p]);
+    assert_eq!(notes, []);
+    let on = |cut: OperationId| {
+        let l = new.loops.iter().find(|l| l.uses_operation(cut));
+        l.unwrap().id
+    };
+    for o in &new.ops {
+        let t = o.p.tab_pts.as_ref().unwrap()[0];
+        let at = if o.id == plug { 0.25 } else { 0.5 };
+        assert_eq!(t.s, on(o.id));
+        assert_eq!((t.place.node, t.place.at), (3, at));
+    }
 }
 
 #[test]

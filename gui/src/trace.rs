@@ -262,10 +262,10 @@ pub fn dialog(ctx: &egui::Context, t: &mut TraceTool) -> Option<Action> {
             _ => {}
         }
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(count > 0 && !t.working(), egui::Button::new(tr("Import"))).on_disabled_hover_text(if t.working() { tr("Still tracing the picture") } else { tr("Nothing traced: change the settings above") }).clicked() { place = true; }
-            if ui.button(tr("Cancel")).clicked() { cancel = true; }
-        });
+        let why = if t.working() { Some(tr("Still tracing the picture")) } else { (count == 0).then(|| tr("Nothing traced: change the settings above")) };
+        let pressed = crate::csd::footer(ui, crate::theme::components::primary(ui, tr("Import")), why, tr("Cancel"));
+        place = pressed.go;
+        cancel |= pressed.leave;
         });
     }));
     if place {

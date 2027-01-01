@@ -103,7 +103,7 @@ fn a_drawing_is_placed_in_a_group_that_refuses_to_close() {
         let said = a.ui.error.clone().unwrap_or_default();
         assert!(said.contains("The group was not changed"), "{said}");
         assert!(said.ends_with("choose Done again."), "{said}");
-        assert_eq!(said.contains("1 open contour"), svg == OPEN, "{said}");
+        assert_eq!(said.contains("1 open outline"), svg == OPEN, "{said}");
         assert_eq!(a.banner_level_now(), crate::app::Level::Error);
     }
     std::fs::remove_dir_all(&dir).unwrap();

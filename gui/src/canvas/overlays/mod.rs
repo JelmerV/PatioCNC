@@ -357,7 +357,7 @@ pub(crate) const LOOSE_ENDS: Overlay = Overlay {
     visible: |a| a.canvas.overlays.open_ends || cleanup::cleaning(a),
     switch: shown!(
         ShowOpenEnds,
-        n_("Loose ends of open contours"),
+        n_("Loose ends of open outlines"),
         "show hide view toggle",
         open_ends
     ),

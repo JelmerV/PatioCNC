@@ -183,20 +183,12 @@ pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
                         _ => {}
                     }
                     ui.add_space(8.0);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(t.err.is_none(), egui::Button::new(tr("Import")))
-                            .on_disabled_hover_text(tr(
-                                "The file could not be read: see the message above",
-                            ))
-                            .clicked()
-                        {
-                            place = true;
-                        }
-                        if ui.button(tr("Cancel")).clicked() {
-                            cancel = true;
-                        }
-                    });
+                    let why = (t.err.is_some())
+                        .then(|| tr("The file could not be read: see the message above"));
+                    let import = crate::theme::components::primary(ui, tr("Import"));
+                    let pressed = crate::csd::footer(ui, import, why, tr("Cancel"));
+                    place = pressed.go;
+                    cancel |= pressed.leave;
                 });
             }),
         );

@@ -472,6 +472,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 // On-screen spinner animation while Export waits for generation or checks.
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
+            go = ready && crate::csd::enter(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add_enabled(ready, crate::theme::components::primary(ui, tr("Export…"))).on_disabled_hover_text(why_not).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
@@ -481,7 +482,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }));
     if go {
         app.export_from_window();
-    } else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    } else if close || crate::csd::escape(ctx) {
         app.ui.win.export = false;
     }
 }

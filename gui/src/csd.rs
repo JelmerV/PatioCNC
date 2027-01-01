@@ -948,6 +948,59 @@ pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
     egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::symmetric(12, 6))
 }
 
+/// What was pressed in the row of buttons under a dialog.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Footer {
+    pub go: bool,
+    pub leave: bool,
+}
+
+/// The row of buttons under a dialog, from the right: `go`, which does what the dialog is for, and `leave`. `why` says why it cannot
+/// be done yet. Enter presses `go` ([`enter`]); Esc is the dialog's own.
+pub fn footer(ui: &mut Ui, go: egui::Button, why: Option<&str>, leave: &str) -> Footer {
+    let enter = enter(ui);
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let pressed = ui
+                .add_enabled(why.is_none(), go)
+                .on_disabled_hover_text(why.unwrap_or_default())
+                .clicked();
+            Footer {
+                go: pressed || (enter && why.is_none()),
+                leave: ui.button(leave).clicked(),
+            }
+        },
+    )
+    .inner
+}
+
+/// Whether Esc leaves the dialog that asks, which then is the only one it leaves.
+pub fn escape(ctx: &egui::Context) -> bool {
+    !crate::widgets::any_popup_open(ctx)
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+}
+
+/// Whether Enter confirms the dialog `ui` is in. Not while one of its controls has the keyboard: there it ends the typing or presses
+/// that control. And not in its first frame, when it is the Enter that opened it.
+pub fn enter(ui: &Ui) -> bool {
+    let (ctx, layer) = (ui.ctx(), ui.layer_id());
+    let inside = (ctx.memory(|m| m.focused()))
+        .and_then(|id| ctx.read_response(id))
+        .is_some_and(|r| r.layer_id == layer);
+    let (key, now) = (
+        egui::Id::unique(("dialog_enter", layer.id)),
+        ctx.cumulative_frame_nr(),
+    );
+    let before: Option<(u64, bool)> = ctx.data(|d| d.get_temp(key));
+    ctx.data_mut(|d| d.insert_temp(key, (now, inside)));
+    !inside
+        && before.is_some_and(|(frame, inside)| frame + 1 >= now && !inside)
+        && !crate::widgets::any_popup_open(ctx)
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+}
+
 /// The body of a dialog below its pinned header: it scrolls when the window is too short to show all of it.
 /// `reserve` is the height taken by everything else in the dialog (header, padding, any pinned footer). A dialog with only the
 /// header reserves 96: the program's header bar (36) and the dialog's header, frame margins and border (60; egui counts the

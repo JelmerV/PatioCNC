@@ -168,7 +168,7 @@ fn what_is_wrong_with_an_import_stays_when_the_summary_goes() {
     press(&mut a, "");
     let said = a.ui.error.clone().unwrap_or_default();
     assert!(!said.contains("Imported"), "{said}");
-    assert!(said.contains("open contour"), "{said}");
+    assert!(said.contains("open outline"), "{said}");
 }
 
 #[test]

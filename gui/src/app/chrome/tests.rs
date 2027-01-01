@@ -30,8 +30,11 @@ impl Screen {
         }
     }
     fn esc(&mut self) {
+        self.press(Key::Escape);
+    }
+    fn press(&mut self, key: Key) {
         let key = Event::Key {
-            key: Key::Escape,
+            key,
             physical_key: None,
             pressed: true,
             repeat: false,
@@ -119,4 +122,44 @@ fn every_window_stays_whole_below_the_header() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// Enter does what the window is for, once it is there; while one of its controls has the keyboard it is for that control.
+#[test]
+fn enter_confirms_a_window_unless_a_control_has_the_keyboard() {
+    let run = |focus: Option<&str>, frames: usize| {
+        let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+        let mut seen = crate::csd::Footer::default();
+        let mut text = String::new();
+        for i in 0..=frames {
+            let key = Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            let input = egui::RawInput {
+                time: Some(i as f64 * 0.1),
+                events: if i == frames { vec![key] } else { vec![] },
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                egui::Window::new("d").show(ui.ctx(), |ui| {
+                    let field = ui.text_edit_singleline(&mut text);
+                    if focus == Some("field") && i < frames {
+                        field.request_focus();
+                    }
+                    let go = egui::Button::new("Go");
+                    let now = crate::csd::footer(ui, go, None, "Cancel");
+                    seen.go |= now.go;
+                    seen.leave |= now.leave;
+                });
+            });
+        }
+        seen.go
+    };
+    assert!(run(None, 3));
+    assert!(!run(None, 0), "the Enter that opened it");
+    assert!(!run(Some("field"), 3), "it ends the typing");
 }

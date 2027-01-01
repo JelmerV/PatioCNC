@@ -200,10 +200,10 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         if let Some(e) = &t.err { ui.colored_label(ui.visuals().error_fg_color, e.as_str()); }
         else { ui.weak(crate::widgets::localize(ui, &tr_f("{w} × {h} mm.", &[("w", &format!("{:.1}", t.p.width_mm)), ("h", &format!("{:.1}", t.p.width_mm * t.aspect))]))); }
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(t.err.is_none(), egui::Button::new(tr("Import"))).on_disabled_hover_text(tr("The picture could not be read: see the message above")).clicked() { place = true; }
-            if ui.button(tr("Cancel")).clicked() { cancel = true; }
-        });
+        let why = t.err.is_some().then(|| tr("The picture could not be read: see the message above"));
+        let pressed = crate::csd::footer(ui, crate::theme::components::primary(ui, tr("Import")), why, tr("Cancel"));
+        place = pressed.go;
+        cancel |= pressed.leave;
         });
     }));
     if place {

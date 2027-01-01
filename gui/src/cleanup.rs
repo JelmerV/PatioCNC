@@ -54,7 +54,7 @@ pub fn extras(ui: &mut egui::Ui, app: &mut App) {
     let joinable = ends.iter().filter(|e| e.3).count();
     ui.add_space(4.0);
     if open == 0 {
-        ui.label(tr("No open contours."));
+        ui.label(tr("No open outlines."));
     } else {
         crate::msg::line(
             ui,
@@ -64,7 +64,7 @@ pub fn extras(ui: &mut egui::Ui, app: &mut App) {
                 &[
                     (
                         "contours",
-                        &tr_n(open as u64, "{n} open contour", "{n} open contours"),
+                        &tr_n(open as u64, "{n} open outline", "{n} open outlines"),
                     ),
                     (
                         "ends",

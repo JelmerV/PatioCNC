@@ -920,7 +920,7 @@ fn failed_machine_imports_leave_existing_machines_and_folders_untouched() {
                 .import_replacing(&mut l.machines, &zip, "shop")
                 .unwrap_err(),
         ] {
-            assert!(e.contains("no safe Z"), "{safe}: {e}");
+            assert!(e.contains("no safe height"), "{safe}: {e}");
         }
         assert_eq!(l.machines.list, before_list, "{safe}");
     }

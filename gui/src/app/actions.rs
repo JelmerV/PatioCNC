@@ -471,7 +471,7 @@ pub static ACTIONS: &[Action] = &[
     act!(AddProfile, n_("Add profile operation"), Operations, Operations, keys: [], palette: Some("outline outside cut"), why: |a| some(patiocnc_core::why::add_operation(a.doc.data(), a.doc.selection(), patiocnc_core::opkind::OpKind::Outside)), run: |a, _| a.add_operation_for_selection(patiocnc_core::opkind::OpKind::Outside)),
     act!(Generate, n_("Generate"), Operations, Any, keys: [], palette: Some("toolpaths update calculate"), why: |a| a.doc.data().ops.is_empty().then(|| tr("Add an operation to generate G-code.").into()), run: |a, _| a.start_generation(), tip: n_("Work out the toolpaths now")),
     // View
-    act!(Fit, n_("Fit to stock"), View, Any, keys: [plain(Key::F)], palette: Some("zoom view bed"), why: ok, run: |a, _| a.fit_view()),
+    act!(Fit, n_("Zoom to fit"), View, Any, keys: [plain(Key::F)], palette: Some("fit stock view bed"), why: ok, run: |a, _| a.fit_view()),
     overlay_act!(TOOLPATH),
     toggle!(
         ShowRapids,

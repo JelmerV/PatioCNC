@@ -696,7 +696,7 @@ impl Strategy for VCarve {
                 ),
             };
             let mut n = Note::of_op(k, tr_f(
-                "Op {n}: {what}, so the V-carve retracts to safe Z between cuts without checking machine travel, and uses no stay-down links.",
+                "Op {n}: {what}, so the V-carve retracts to the safe height between cuts without checking machine travel, and uses no stay-down links.",
                 &[("n", &(k + 1)), ("what", &what)],
             ))
             .code(code);

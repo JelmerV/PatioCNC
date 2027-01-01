@@ -97,13 +97,13 @@ pub fn confirm_dialog(ctx: &egui::Context, app: &mut App) {
             ui.add_space(18.0);
             ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                if dlg_button(ui, Icon::Save, tr("Save"), Some(accent), Some(ui.visuals().selection.stroke.color), true).clicked() { choice = 1; }
+                if dlg_button(ui, Icon::Save, tr("Save"), Some(accent), Some(ui.visuals().selection.stroke.color), true).clicked() || crate::csd::enter(ui) { choice = 1; }
                 if dlg_button(ui, Icon::Trash, tr("Discard"), Some(red), Some(red), false).clicked() { choice = 2; }
                 if dlg_button(ui, Icon::Close, tr("Cancel"), None, None, false).clicked() { choice = 3; }
             });
             ui.add_space(8.0);
         }));
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if crate::csd::escape(ctx) {
         choice = 3;
     }
     match choice {

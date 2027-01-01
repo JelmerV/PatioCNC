@@ -90,7 +90,7 @@ pub(super) fn export_tip(a: &App) -> String {
 }
 pub(super) fn drawing_export_why(a: &App) -> Option<String> {
     (!drawing_export::can_export(a.doc.data(), None))
-        .then(|| tr("There are no visible contours to export").into())
+        .then(|| tr("There are no visible outlines to export").into())
 }
 pub(super) fn selection_export_why(a: &App) -> Option<String> {
     let (d, sel) = (a.doc.data(), a.doc.selection());

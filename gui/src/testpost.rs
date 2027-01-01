@@ -127,7 +127,7 @@ pub fn window(ctx: &egui::Context, libs: &Libraries, open: &mut bool) {
         });
         ui.add_space(4.0);
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if close || crate::csd::escape(ctx) {
         *open = false;
     }
 }

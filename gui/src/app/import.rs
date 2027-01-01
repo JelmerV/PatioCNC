@@ -372,8 +372,8 @@ impl App {
                 Finding::OpenContours(open) => {
                     note.push(patiocnc_core::i18n::tr_n(
                         open as u64,
-                        "{n} open contour: its loose ends are marked.",
-                        "{n} open contours: their loose ends are marked.",
+                        "{n} open outline: its loose ends are marked.",
+                        "{n} open outlines: their loose ends are marked.",
                     ));
                     sentences.push((
                         super::NoteUntil::Closed,

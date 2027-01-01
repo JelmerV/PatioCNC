@@ -60,9 +60,7 @@ pub fn window(ctx: &egui::Context, libs: &Libraries) -> Option<Answer> {
         });
         ui.add_space(4.0);
     }));
-    if answer.is_none()
-        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
-    {
+    if answer.is_none() && crate::csd::escape(ctx) {
         answer = Some(Answer::Dismissed);
     }
     answer

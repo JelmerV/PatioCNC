@@ -431,7 +431,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
       }));
     });
     ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, dialog_id));
-    if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if crate::csd::escape(ctx) {
         later = true;
     }
     if later {

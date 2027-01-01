@@ -497,6 +497,39 @@ fn pieces_of_one_cubic_share_their_common_stretch() {
     assert_eq!((h[0].ta, h[0].tb), (1.0, 0.0));
 }
 
+/// Two cubics a hair apart are one all along, or where the one is a piece of the other, and soon found. Farther apart they are two.
+#[test]
+fn cubics_a_hair_apart_share_their_stretch() {
+    let p = [[0.0, 0.0], [10.0, 30.0], [30.0, 30.0], [40.0, 0.0]];
+    for off in [2e-9, 1e-8, 1e-7, 5e-7] {
+        for (t0, t1) in [(0.0, 1.0), (0.2, 0.7)] {
+            let moved = [
+                add(p[0], [0.0, off]),
+                add(p[1], [off, 0.0]),
+                add(p[2], [0.0, -off]),
+                add(p[3], [-off, off]),
+            ];
+            let ((af, a), (bf, b)) = (piece_of(p, 0.0, 1.0), piece_of(moved, t0, t1));
+            let few = CrossLimits { max_work: 40_000 };
+            let h = seg_crossings(af, &a, bf, &b, few, NO).unwrap();
+            let ends = |kind| h.iter().filter(move |x| x.kind == kind);
+            let (from, to) = (ends(Meet::OverlapStart), ends(Meet::OverlapEnd));
+            let (from, to): (Vec<_>, Vec<_>) = (from.collect(), to.collect());
+            assert_eq!((from.len(), to.len()), (1, 1), "{off} {t0}: {h:?}");
+            assert!((from[0].ta - t0).abs() < 1e-6 && (to[0].ta - t1).abs() < 1e-6);
+            for x in &h {
+                let of = |from: Pt, s: &Seg, t: f64| dist(seg_eval(from, s, t), x.p);
+                assert!(of(af, &a, x.ta) < 1e-6 && of(bf, &b, x.tb) < 1e-6);
+            }
+        }
+    }
+    // (0.001 mm up: they do not meet)
+    let up = p.map(|q| add(q, [0.0, 1e-3]));
+    let ((af, a), (bf, b)) = (piece_of(p, 0.0, 1.0), piece_of(up, 0.0, 1.0));
+    let h = meet(af, &a, bf, &b);
+    assert!(h.iter().all(|x| x.kind == Meet::Cross), "{h:?}");
+}
+
 #[test]
 fn pieces_of_a_looped_cubic_also_cross_at_its_double_point() {
     // this cubic crosses itself at (10, 120/7), at the parameters (1 ∓ sqrt(3/7)) / 2

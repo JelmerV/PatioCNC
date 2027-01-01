@@ -13,7 +13,8 @@
 //!   not decided. Two crossings so close that the curves stay within the tolerance between them are one touch.
 //! - `OverlapStart`, `OverlapEnd`: the two ends, in the first curve's direction, of a stretch the curves share: lines
 //!   on one line, arcs of one circle, or cubics that are pieces of one cubic. Curves that merely run within the tolerance
-//!   of each other for a while without being one line, circle or cubic give a touch, or [`CrossError::TooMuchWork`].
+//!   of each other for a while without being one line, circle or cubic give a touch, or [`CrossError::TooMuchWork`]. Two
+//!   cubics that take much work and stay within 1e-6 mm of each other along a stretch share it: its two ends are that near both.
 //!
 //! A reported point lies within the tolerance of both curves at the parameters given: [`HIT_TOL_MM`], or 64 ε times the
 //! largest coordinate when that is more (beyond about 70 m). A parameter whose point is within the tolerance of its

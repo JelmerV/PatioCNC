@@ -382,6 +382,12 @@ fn shared(ga: &Geo, gb: &Geo, tol: f64) -> Option<[(f64, f64); 2]> {
     together.then_some([lo, hi])
 }
 
+/// Pairs of pieces after which two cubics are looked at for being nearly one: those that only cross take far fewer.
+const NEARLY_WORK: usize = 20_000;
+/// How near (mm) two cubics are all along a stretch that they then share. Curves this near each other, but farther than the tolerance,
+/// can't be told apart by pieces within any reasonable work.
+const NEARLY_MM: f64 = 1e-6;
+
 /// Two cubics: the stretch they share, if they are pieces of one cubic, and every meeting outside it.
 pub(super) fn cubic_cubic(
     ga: &Geo,
@@ -389,9 +395,26 @@ pub(super) fn cubic_cubic(
     ctx: &mut Ctx,
     out: &mut Vec<Raw>,
 ) -> Result<(), CrossError> {
-    let Some([lo, hi]) = shared(ga, gb, ctx.tol) else {
-        return hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, out);
+    let both = match shared(ga, gb, ctx.tol) {
+        Some(both) => both,
+        None => {
+            let (work, max_work, found) = (ctx.work, ctx.max_work, out.len());
+            ctx.max_work = max_work.min(work + NEARLY_WORK);
+            let first = hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, out);
+            ctx.max_work = max_work;
+            if first != Err(CrossError::TooMuchWork) || ctx.work > max_work {
+                return first;
+            }
+            out.truncate(found);
+            let Some(both) = shared(ga, gb, ctx.tol.max(NEARLY_MM)) else {
+                // (from the beginning, with all the work there is)
+                ctx.work = work;
+                return hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, out);
+            };
+            both
+        }
     };
+    let [lo, hi] = both;
     out.push(Raw::at(ga, gb, lo.0, lo.1, Meet::OverlapStart));
     out.push(Raw::at(ga, gb, hi.0, hi.1, Meet::OverlapEnd));
     let (b0, b1) = (lo.1.min(hi.1), lo.1.max(hi.1));

@@ -16,8 +16,6 @@ use crate::toolpath::Output;
 const SKIN: f64 = 0.1;
 /// Pieces narrower than this (mm) are chips.
 const CHIP: f64 = 2.0;
-/// About how many places of a piece say whether an outline goes round all of it.
-const SPOTS: usize = 200;
 /// The most grid points of the finer grid, and the most of them that all the cuts together may visit.
 const FINE_CELLS: usize = 12_000_000;
 const FINE_WORK: f64 = 4e8;
@@ -70,13 +68,7 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     };
     // the piece of each point, from 2 up for those that hold on to nothing
     let mut of = held(sim);
-    let mut pieces: Vec<Vec<u32>> = Vec::new();
-    for i in 0..nx * ny {
-        let piece = flood(&mut of, nx, [i], 0, pieces.len() as u32 + 2);
-        if !piece.is_empty() {
-            pieces.push(piece);
-        }
-    }
+    let pieces = loose_wood(&mut of, nx);
     if pieces.is_empty() {
         return vec![];
     }
@@ -84,17 +76,28 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     // the other checks do not look at open lines
     let along: Vec<bool> = along_lines(d, sim, &cuts);
     let mut by_lines = vec![false; pieces.len()];
+    // what the outlines cut out by themselves, once their tabs are gone
+    let mut drawn = None;
     if along.contains(&true) {
-        let others: Vec<_> = (cuts.iter().zip(&along))
+        let mut others: Vec<_> = (cuts.iter().zip(&along))
             .filter(|(_, line)| !**line)
             .map(|(m, _)| m.clone())
             .collect();
         let mut without = sim.uncut();
         without.skip = vec![false; n_ops];
         without.advance(&others, others.len());
-        let without = held(&without);
+        let joined = held(&without);
         for (by, piece) in by_lines.iter_mut().zip(&pieces) {
-            *by = without[piece[0] as usize] == 1;
+            *by = joined[piece[0] as usize] == 1;
+        }
+        if by_lines.contains(&true) {
+            // where a tab lifts the cutter, its own path as deep as the rest
+            others.extend(over_tabs(d, out, &without, &others, bottom));
+            without.advance(&others, others.len());
+            let mut of = held(&without);
+            let pieces = loose_wood(&mut of, nx);
+            let round = rounds(&mut of, nx, pieces.iter());
+            drawn = Some(Drawn { of, round });
         }
     }
     // else only what a profile cuts out is a part, and what stands in a pocket: the scraps between parts are not
@@ -126,9 +129,9 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         }
     }
     let half = ((CHIP / sim.cell / 2.0).ceil() as usize).max(1);
-    // the pieces that are parts, with a place in each, and of those that lines free some more places
+    // the pieces that are parts, with a place in each, and of those that lines free what the outlines cut out in them
     let mut parts: Vec<(u32, [f64; 2])> = Vec::new();
-    let mut spots: Vec<Vec<[f64; 2]>> = Vec::new();
+    let mut in_them: Vec<Option<Vec<u32>>> = Vec::new();
     for (k, piece) in pieces.iter().enumerate() {
         let id = k as u32 + 2;
         // a point of a part with wood all round it, in a grid of its own: the piece can have scrap round the part
@@ -155,15 +158,13 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         });
         if by_lines[k] {
             let inner: Vec<usize> = inner.collect();
-            let few = inner.iter().step_by(inner.len() / SPOTS + 1);
-            let few: Vec<[f64; 2]> = few.map(|i| place(*i)).collect();
-            if let Some(at) = few.first() {
-                parts.push((id, *at));
-                spots.push(few);
+            if let (Some(at), Some(drawn)) = (inner.first(), &drawn) {
+                parts.push((id, place(*at)));
+                in_them.push(Some(drawn.rounds(&inner)));
             }
         } else if let Some(i) = inner.find(|i| wanted[*i]) {
             parts.push((id, place(i)));
-            spots.push(vec![]);
+            in_them.push(None);
         }
     }
     if parts.is_empty() {
@@ -173,21 +174,16 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     for (k, (id, _)) in parts.iter().enumerate() {
         part_of[*id as usize] = Some(k);
     }
-    // the area cut away round each part. The first point of a piece is in its lowest row, so the one below it is not in a hole of it
-    let mut round: Vec<u32> = Vec::with_capacity(parts.len());
-    for (k, (id, _)) in parts.iter().enumerate() {
-        let first = pieces[*id as usize - 2].iter().min().copied();
-        let below = first.unwrap_or_default() as usize - nx;
-        flood(&mut of, nx, [below], CUT, KERF + k as u32);
-        round.push(of[below]);
-    }
-    // whether a cut through `p` is round part `k`, not in a hole of it
-    let outside = |p: [f64; 2], k: usize| {
-        let x = (p[0] - sim.ox) / sim.cell;
-        let y = (p[1] - sim.oy) / sim.cell;
-        let on = x >= 0.0 && y >= 0.0 && x.round() < nx as f64 && y.round() < ny as f64;
-        !on || of[y.round() as usize * nx + x.round() as usize] == round[k]
+    let firsts = parts.iter().map(|p| &pieces[p.0 as usize - 2]);
+    let round = rounds(&mut of, nx, firsts);
+    let index = |p: [f64; 2]| {
+        let x = ((p[0] - sim.ox) / sim.cell).round();
+        let y = ((p[1] - sim.oy) / sim.cell).round();
+        let on = x >= 0.0 && y >= 0.0 && x < nx as f64 && y < ny as f64;
+        on.then(|| y as usize * nx + x as usize)
     };
+    // whether a cut through `p` is round part `k`, not in a hole of it
+    let outside = |p: [f64; 2], k: usize| index(p).is_none_or(|i| of[i] == round[k]);
     // the parts whose wood is `reach` from a place
     let beside = |p: [f64; 2], reach: f64| {
         let part_of = &part_of;
@@ -207,9 +203,10 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     // when no other one is known they all count
     let mut by: Vec<Vec<usize>> = vec![Vec::new(); parts.len()];
     let mut in_hole = by.clone();
-    // of a part that lines free: the operations whose open lines go round it, and where other cuts do
+    // of a part that lines free: the operations whose open lines go round it, and whether no outline draws it, which would go round
+    // some of the wood in it that the outlines cut out by themselves
     let mut lined = by.clone();
-    let mut rims: Vec<Vec<Cut>> = vec![Vec::new(); parts.len()];
+    let mut undrawn: Vec<bool> = in_them.iter().map(Option::is_some).collect();
     for (m, line) in cuts.iter().zip(&along).rev() {
         let reach = radius(m) + 1.5 * sim.cell;
         let l = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]);
@@ -221,12 +218,15 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
                 if !ops[k].contains(&m.op) {
                     ops[k].push(m.op);
                 }
-                if !spots[k].is_empty() && outside(p, k) {
-                    if !line {
-                        rims[k].push((m.op, p));
-                    } else if !lined[k].contains(&m.op) {
+                let (Some(rounds), true) = (&in_them[k], outside(p, k)) else {
+                    continue;
+                };
+                if *line {
+                    if !lined[k].contains(&m.op) {
                         lined[k].push(m.op);
                     }
+                } else if let (Some(drawn), Some(i)) = (&drawn, index(p)) {
+                    undrawn[k] &= !rounds.contains(&drawn.of[i]);
                 }
             }
         }
@@ -237,7 +237,6 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
         }
     }
     // a part that lines free and that no outline draws is up to the operations with the lines, not to an outline it also touches
-    let undrawn = undrawn(d, sim, &spots, &rims);
     for ((ops, undrawn), lined) in by.iter_mut().zip(&undrawn).zip(lined) {
         if *undrawn && !lined.is_empty() {
             *ops = lined;
@@ -271,10 +270,9 @@ pub(super) fn loose(d: &ProjectData, out: &Output, sim: &Sim) -> Vec<Finding> {
     (by.iter_mut()).for_each(|ops| ops.sort_by_key(|op| only_lines[*op]));
     // what the other checks have said already: of the parts with no tab at all, and of the tabs that are cut away. Nobody else looks at
     // what only open lines draw
-    let drawn = undrawn.contains(&false);
     let mut said = Vec::new();
     let mut standing = Vec::new();
-    if drawn {
+    if undrawn.contains(&false) {
         said = sequence::sequence(d, out);
         said.extend(separation::separation(d, out));
         standing = separation::tabs_standing(d, out);
@@ -362,57 +360,96 @@ fn own(d: &ProjectData, j: usize, l: &LoopData) -> bool {
     l.uses_operation(d.ops[j].id) && !crate::shapes::is_point(l)
 }
 
-/// A place on a cut, with the operation that makes it.
-type Cut = (usize, [f64; 2]);
-/// A closed outline, with the lowest and the highest of its points.
-type Outline = ([[f64; 2]; 2], Path);
-
-/// Which of the parts no outline draws, only the open lines that free them: no closed outline that is cut all through goes round the
-/// whole part with its cut beside it. `spots` are places in each part that lines free (none for the others), `rims` the operations and
-/// places of the cuts round it that are not along lines.
-fn undrawn(d: &ProjectData, sim: &Sim, spots: &[Vec<[f64; 2]>], rims: &[Vec<Cut>]) -> Vec<bool> {
-    // the closed outlines of each operation, with their bounds
-    let mut of: Vec<Option<Vec<Outline>>> = vec![None; d.ops.len()];
-    let outlines = |j: usize| {
-        let its = d.loops.iter().filter(|l| own(d, j, l) && l.closed());
-        its.map(|l| {
-            let p = l.path();
-            (bounds(p.iter().map(|q| q.map(|v| v as f64 / S))), p)
-        })
-        .collect()
-    };
-    let mut part = |spots: &[[f64; 2]], rims: &[Cut]| {
-        if spots.is_empty() {
-            return false;
-        }
-        let [lo, hi] = bounds(spots.iter().copied());
-        let mut ops: Vec<usize> = rims.iter().map(|r| r.0).collect();
-        ops.sort_unstable();
-        ops.dedup();
-        !ops.into_iter().any(|j| {
-            let reach = tool_of(d, j, ToolRole::Main).map_or(0.0, |t| t.dia / 2.0) + 2.0 * sim.cell;
-            let its: &Vec<_> = of[j].get_or_insert_with(|| outlines(j));
-            its.iter().any(|(b, p)| {
-                (0..2).all(|a| b[0][a] <= lo[a] && hi[a] <= b[1][a])
-                    && (spots.iter())
-                        .all(|q| crate::toolpath::inside_eo(std::slice::from_ref(p), q[0], q[1]))
-                    && (rims.iter()).any(|(op, q)| *op == j && sequence::on_outline(p, *q, reach))
-            })
-        })
-    };
-    (spots.iter().zip(rims))
-        .map(|(spots, rims)| part(spots, rims))
-        .collect()
+/// What the closed outlines cut out by themselves: the wood that is loose without the cuts along open lines and without tabs.
+struct Drawn {
+    /// Of each grid point the loose piece (from 2 up), or the area cut away round some of these.
+    of: Vec<u32>,
+    /// The area cut away round each of the pieces.
+    round: Vec<u32>,
 }
 
-/// The lowest and the highest of `pts`.
-fn bounds(pts: impl Iterator<Item = [f64; 2]>) -> [[f64; 2]; 2] {
-    pts.fold([[f64::MAX; 2], [f64::MIN; 2]], |[lo, hi], p| {
-        [
-            [lo[0].min(p[0]), lo[1].min(p[1])],
-            [hi[0].max(p[0]), hi[1].max(p[1])],
-        ]
-    })
+impl Drawn {
+    /// The areas cut away round the pieces that have some of `points`.
+    fn rounds(&self, points: &[usize]) -> Vec<u32> {
+        let mut ids: Vec<u32> = points.iter().map(|i| self.of[*i]).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids.iter()
+            .filter_map(|id| self.round.get((*id as usize).checked_sub(2)?))
+            .copied()
+            .collect()
+    }
+}
+
+/// The moves of `out` along closed outlines that `sim` has no cut through the stock for, which is where a tab lifts the cutter, made as
+/// deep as that operation goes. `cuts` are the moves that `sim` has.
+fn over_tabs(
+    d: &ProjectData,
+    out: &Output,
+    sim: &Sim,
+    cuts: &[crate::moves::Move],
+    bottom: f64,
+) -> Vec<crate::moves::Move> {
+    let mut deep: Vec<Option<f64>> = vec![None; d.ops.len()];
+    for m in cuts {
+        let z = m.from[2].min(m.to[2]);
+        let to = &mut deep[m.op];
+        *to = Some(to.map_or(z, |to| to.min(z)));
+    }
+    for (j, deep) in deep.iter_mut().enumerate() {
+        if !d.ops[j].p.kind.is_profile() || sequence::no_tabs(d, j).is_some() {
+            *deep = None;
+        }
+    }
+    let stands = |m: &crate::moves::Move| {
+        let n = (m.to[0] - m.from[0]).hypot(m.to[1] - m.from[1]) / sim.cell;
+        let n = n.ceil().clamp(1.0, 1e6) as usize;
+        (0..=n).any(|k| {
+            let at = [[sim.ox, sim.nx as f64], [sim.oy, sim.ny as f64]];
+            let [x, y] = [0, 1].map(|a| {
+                let v = m.from[a] + (m.to[a] - m.from[a]) * k as f64 / n as f64;
+                let i = ((v - at[a][0]) / sim.cell).round();
+                (i >= 0.0 && i < at[a][1]).then_some(i as usize)
+            });
+            (x.zip(y)).is_some_and(|(x, y)| f64::from(sim.z[y * sim.nx + x]) >= bottom)
+        })
+    };
+    let mut over: Vec<_> = (out.moves.iter().filter(|m| m.cut))
+        .filter_map(|m| Some((m, deep[m.op]?)))
+        .filter(|(m, _)| m.from[2].min(m.to[2]) >= bottom && stands(m))
+        .map(|(m, z)| {
+            let mut m = m.clone();
+            (m.from[2], m.to[2]) = (z, z);
+            m
+        })
+        .collect();
+    let mut line = along_lines(d, sim, &over).into_iter();
+    over.retain(|_| line.next() == Some(false));
+    over
+}
+
+/// Numbers the pieces of wood that are not joined to the edge of the stock from 2 up, and gives the points of each.
+fn loose_wood(of: &mut [u32], nx: usize) -> Vec<Vec<u32>> {
+    let mut pieces: Vec<Vec<u32>> = Vec::new();
+    for i in 0..of.len() {
+        let piece = flood(of, nx, [i], 0, pieces.len() as u32 + 2);
+        if !piece.is_empty() {
+            pieces.push(piece);
+        }
+    }
+    pieces
+}
+
+/// Numbers the area cut away round each of the pieces from `KERF` up, and gives these numbers. The first point of a piece is in its lowest
+/// row, so the one below it is not in a hole of it.
+fn rounds<'a>(of: &mut [u32], nx: usize, pieces: impl Iterator<Item = &'a Vec<u32>>) -> Vec<u32> {
+    let mut round: Vec<u32> = Vec::new();
+    for piece in pieces {
+        let below = piece.iter().min().copied().unwrap_or_default() as usize - nx;
+        flood(of, nx, [below], CUT, KERF + round.len() as u32);
+        round.push(of[below]);
+    }
+    round
 }
 
 /// Which of the cuts run along an open line: those of a profile on the line that lie on one, and not all along on a closed outline of that

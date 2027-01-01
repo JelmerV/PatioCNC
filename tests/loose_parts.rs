@@ -437,6 +437,61 @@ fn a_tab_that_a_line_cuts_away_is_told_once() {
     }
 }
 
+/// It stays one warning wherever the line crosses the tab, with a stub of it left on the part, and when the part keeps wood in a slot
+/// that the cutter does not fit in or stays joined to the next part.
+#[test]
+fn a_tab_cut_beside_its_middle_is_told_once() {
+    let line = |x: f64| [[[x, -5.0], [x, 125.0]]];
+    let told_once = |d: &ProjectData, what: &str| {
+        let got = told(d);
+        assert_eq!(got.len(), 1, "{what}: {got:?}");
+        assert_eq!(got[0].0, Some(0), "{what}");
+        assert!(got[0].2.contains("is cut through by"), "{what}: {got:?}");
+    };
+    let part = [20.0, 30.0, 80.0, 80.0];
+    for (kind, xs) in [
+        (OpKind::Outside, [12.0, 13.0, 14.0, 17.0, 19.0]),
+        (OpKind::Online, [14.5, 15.0, 17.0, 20.0, 22.0]),
+    ] {
+        for x in xs {
+            let d = beside(kind, &[part], &[(0, [20.0, 55.0])], &line(x), 2);
+            told_once(&d, &format!("{kind:?}, line at {x}"));
+        }
+    }
+    // a slot from the top, and a second part, both less than the cutter wide from the first
+    for x in [14.0, 15.0, 16.0, 17.0] {
+        let u = [
+            [20.0, 30.0],
+            [80.0, 30.0],
+            [80.0, 80.0],
+            [52.0, 80.0],
+            [52.0, 45.0],
+            [48.0, 45.0],
+            [48.0, 80.0],
+            [20.0, 80.0],
+        ];
+        let mut d = beside(OpKind::Outside, &[], &[], &line(x), 2);
+        d.loops
+            .push(shapes::new_poly(&u, true, OperationId::from_wire(1)).unwrap());
+        normalize(&mut d);
+        let k = d.loops.len() - 1;
+        tabs(&mut d, 0, &[(k, [20.0, 55.0])]);
+        told_once(&d, &format!("a slot, line at {x}"));
+        let two = [part, [84.0, 30.0, 120.0, 80.0]];
+        let mut d = beside(OpKind::Outside, &two, &[(0, [20.0, 55.0])], &line(x), 2);
+        assert!(
+            told(&d)
+                .iter()
+                .filter(|f| f.2.contains("Open lines"))
+                .count()
+                == 0,
+            "{x}"
+        );
+        d.loops.truncate(2);
+        assert!(told(&d).iter().all(|f| !f.2.contains("is cut through by")));
+    }
+}
+
 /// A plate that lines cut out, with closed outlines on it: these say nothing about the plate, whether they are holes with or without
 /// tabs or lie in the surface, and whether they are in the operation with the lines or not.
 #[test]

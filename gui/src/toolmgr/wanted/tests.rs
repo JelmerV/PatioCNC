@@ -197,3 +197,33 @@ fn the_tool_list_of_an_operation_has_the_keyboard() {
     assert!(crate::widgets::any_popup_open(&ctx));
     assert!(ctx.egui_wants_keyboard_input());
 }
+
+/// Ids start again in each project, so what the library was opened for ends with the project.
+#[test]
+fn a_tool_added_for_one_project_is_not_chosen_in_the_next() {
+    for add_first in [true, false] {
+        let (mut a, op) = project();
+        let next = a.doc.file().clone();
+        a.open_tool_library(Wanted::Operation(op, Setting::Tool));
+        let id = patiocnc_core::toollib::new_tool_from(None, false, "mm");
+        let add = |a: &mut App| {
+            let lib = a.libs.tool_libs.current_mut();
+            lib.tools.push(id.clone());
+            a.libs.tools_added.push(id.id.clone());
+            a.libs.tool_sel = id.id.clone();
+            a.tools_edited();
+        };
+        if add_first {
+            add(&mut a);
+        }
+        a.doc.replace(next, String::new());
+        a.reset_after_load();
+        let tool = a.doc.data().ops[0].p.tool.clone();
+        if !add_first {
+            add(&mut a);
+        }
+        close(&mut a);
+        assert_eq!(a.doc.data().ops[0].p.tool, tool, "added first: {add_first}");
+        assert!(!a.doc.dirty());
+    }
+}

@@ -202,3 +202,73 @@ fn enter_confirms_a_window_unless_a_control_has_the_keyboard() {
     assert!(!run(None, 0), "the Enter that opened it");
     assert!(!run(Some("field"), 3), "it ends the typing");
 }
+
+/// The Text window with something in it to place, and how many shapes there are.
+fn with_text() -> (Screen, usize) {
+    let mut s = Screen::new();
+    s.app.ui.step = crate::app::Step::Design;
+    s.app.choose_tool(crate::app::Mode::Text);
+    s.app.tools.text.content = "AB".into();
+    s.frames(6, vec![]);
+    let n = s.app.doc.data().loops.len();
+    (s, n)
+}
+
+/// Enter that ends a number in the inspector is not for the window that stands open over the drawing.
+#[test]
+fn enter_in_the_inspector_leaves_an_open_window_alone() {
+    let (mut s, n) = with_text();
+    let input = egui::RawInput {
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, s.size)),
+        time: Some(s.time + 0.1),
+        ..Default::default()
+    };
+    s.time += 0.1;
+    let out = crate::headless::run_ui(&s.ctx, input, |ui| s.app.ui_frame(ui));
+    let w = s.app.doc.data().stock.w;
+    let is_width = |t: &str| t.trim().parse::<f64>().is_ok_and(|v| (v - w).abs() < 0.01);
+    let at = (crate::audit::texts(&out.shapes).iter())
+        .find(|t| t.rect.left() > s.size.x * 0.7 && is_width(&t.text))
+        .unwrap()
+        .rect
+        .center();
+    let press = |pressed| Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    s.frames(1, vec![Event::PointerMoved(at)]);
+    s.frames(1, vec![press(true)]);
+    s.frames(4, vec![press(false)]);
+    s.frames(2, vec![Event::Text("321".into())]);
+    s.press(Key::Enter);
+    assert_eq!(s.app.doc.data().stock.w, 321.0);
+    assert_eq!(s.app.doc.data().loops.len(), n, "the text was placed");
+    assert!(s.app.tools.text.open);
+    // with no field left to end, Enter is for the window again
+    s.press(Key::Enter);
+    assert!(s.app.doc.data().loops.len() > n);
+}
+
+/// The command palette lies over every window: Enter runs its command and Esc closes it, and the window under it stays as it is.
+#[test]
+fn the_keys_are_for_the_command_palette_over_a_window() {
+    let open = || {
+        let (mut s, n) = with_text();
+        s.app.ui.win.export = true;
+        s.frames(4, vec![]);
+        s.app.ui.commands.toggle();
+        s.frames(4, vec![]);
+        s.frames(3, vec![Event::Text("preferences".into())]);
+        (s, n)
+    };
+    for key in [Key::Enter, Key::Escape] {
+        let (mut s, n) = open();
+        s.press(key);
+        assert!(!s.app.ui.commands.open, "{key:?}");
+        assert_eq!(s.app.ui.win.prefs, key == Key::Enter, "{key:?}");
+        assert!(s.app.ui.win.export, "{key:?}");
+        assert_eq!(s.app.doc.data().loops.len(), n, "{key:?}");
+    }
+}

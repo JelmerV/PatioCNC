@@ -29,6 +29,9 @@ impl App {
         if let Some(id) = now {
             self.libs.tool_sel = id;
         }
+        if self.libs.tool_for != Some(wanted) {
+            self.libs.tools_added.clear();
+        }
         self.libs.tool_for = Some(wanted);
         self.ui.win.tools = true;
     }

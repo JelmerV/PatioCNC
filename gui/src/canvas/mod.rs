@@ -128,7 +128,7 @@ pub fn handle_keys(ctx: &egui::Context, app: &mut App) {
     // the keys a tool gives a meaning (Enter and C end or close a line)
     tools::dispatch_keys(app, &keys);
     if esc {
-        // an open tool (a registered shape tool, or one of `WINDOWS`: tile fill, array, surface, relief) is closed
+        // an open tool (a registered shape tool, or one of `OWN_TOOLS`: tile fill, array, surface, relief) is closed
         // first; the selection stays for the next press
         if app.tools.any_open() {
             app.close_tool_windows();

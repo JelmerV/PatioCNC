@@ -976,28 +976,39 @@ pub fn footer(ui: &mut Ui, go: egui::Button, why: Option<&str>, leave: &str) -> 
     .inner
 }
 
+/// Says in this frame that the command palette is open: the keys are for it, not for the windows under it, which are drawn earlier.
+pub fn palette_open(ctx: &egui::Context) {
+    let now = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("palette_open"), now));
+}
+
+fn under_palette(ctx: &egui::Context) -> bool {
+    let at: Option<u64> = ctx.data(|d| d.get_temp(egui::Id::unique("palette_open")));
+    at.is_some_and(|at| at + 1 >= ctx.cumulative_frame_nr())
+}
+
 /// Whether Esc leaves the dialog that asks, which then is the only one it leaves.
 pub fn escape(ctx: &egui::Context) -> bool {
     !crate::widgets::any_popup_open(ctx)
+        && !under_palette(ctx)
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
 }
 
-/// Whether Enter confirms the dialog `ui` is in. Not while one of its controls has the keyboard: there it ends the typing or presses
-/// that control. And not in its first frame, when it is the Enter that opened it.
+/// Whether Enter confirms the dialog `ui` is in. Not while a control has the keyboard, in the dialog or beside it: there it ends the
+/// typing or presses that control. And not in its first frame, when it is the Enter that opened it.
 pub fn enter(ui: &Ui) -> bool {
     let (ctx, layer) = (ui.ctx(), ui.layer_id());
-    let inside = (ctx.memory(|m| m.focused()))
-        .and_then(|id| ctx.read_response(id))
-        .is_some_and(|r| r.layer_id == layer);
+    let busy = ctx.memory(|m| m.focused()).is_some();
     let (key, now) = (
         egui::Id::unique(("dialog_enter", layer.id)),
         ctx.cumulative_frame_nr(),
     );
     let before: Option<(u64, bool)> = ctx.data(|d| d.get_temp(key));
-    ctx.data_mut(|d| d.insert_temp(key, (now, inside)));
-    !inside
-        && before.is_some_and(|(frame, inside)| frame + 1 >= now && !inside)
+    ctx.data_mut(|d| d.insert_temp(key, (now, busy)));
+    !busy
+        && before.is_some_and(|(frame, busy)| frame + 1 >= now && !busy)
         && !crate::widgets::any_popup_open(ctx)
+        && !under_palette(ctx)
         && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
 }
 

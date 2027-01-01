@@ -3,12 +3,13 @@ use super::judge::Did;
 use super::seen::{self, Seen, P};
 use super::whole::each_moved;
 use super::Stage;
-use patiocnc_core::commands::{self, groups, sheets};
+use patiocnc_core::commands::{self, generate, groups, scripted, sheets};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{Generated, LoopData, ProjectData, Sheet};
 use patiocnc_core::selection::{all_shown, Selection};
 use patiocnc_core::settings::FieldValue;
 use patiocnc_core::sheets::{all, holding, or_first, PlugPlace};
+use patiocnc_core::surface;
 use patiocnc_core::tools::nest::{self, on_sheets};
 use std::collections::BTreeMap;
 
@@ -230,6 +231,31 @@ pub fn larger(s: &mut Stage) -> Option<Did> {
         stock.t += s.r.of(&[-6.0, -3.0, 4.0])?;
     }
     sheets::set_stock(&mut s.doc, id, stock).ok()?;
+    each_moved(s, |_| true)
+}
+
+/// Surfaces a sheet, which takes the whole area of the machine: the others make room, and what lay beside them can come on it.
+pub fn surfaced(s: &mut Stage) -> Option<Did> {
+    let sheet = s.sheet()?;
+    let stock = all(s.doc.data())
+        .iter()
+        .find(|x| x.id == sheet)?
+        .stock
+        .clone();
+    let area = [stock.w, stock.h].map(|v| (v + s.r.from(-40.0, 400.0)).round());
+    scripted::run(&mut s.doc, None, |d| {
+        let m = d.machine.get_or_insert_with(Default::default);
+        [m.x, m.y] = area;
+    })
+    .ok()?;
+    s.settled();
+    let tool = surface::suggest_tool(&s.doc.data().tools)?;
+    let spec = surface::SurfaceSpec {
+        sheet,
+        ..surface::defaults(tool, false)
+    };
+    let done = generate::add_surfacing(&mut s.doc, &spec, true).ok()?;
+    done.value.ok()?;
     each_moved(s, |_| true)
 }
 

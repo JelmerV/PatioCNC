@@ -151,10 +151,7 @@ const COMMANDS: &[(&str, Does)] = &[
         "generate::add_box",
         Other("adds shapes: the drawing has a box"),
     ),
-    (
-        "generate::add_surfacing",
-        Other("adds a rectangle and an operation of its own"),
-    ),
+    ("generate::add_surfacing", Runs(&[boards::surfaced])),
     ("generate::drag_feature_start", Runs(&[whole::start])),
     ("generate::drag_start", Runs(&[whole::start])),
     (

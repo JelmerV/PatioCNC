@@ -16,6 +16,7 @@ use patiocnc_core::shapes::{self, places, LinkedOffset, OffsetSide};
 use patiocnc_core::tools::nest::on_sheets;
 use patiocnc_core::tools::{align, boxes, fingers, fit_joints, nest};
 
+mod beside;
 mod combined;
 
 type P = [f64; 2];

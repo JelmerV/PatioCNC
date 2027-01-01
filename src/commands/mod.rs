@@ -219,19 +219,8 @@ pub fn update_operations(d: &ProjectData, mut f: impl FnMut(&mut Operation)) -> 
 /// handful of entities (the hot paths: drags, nudges, property fields) build their changes directly instead.
 ///
 /// Crate-private: application code calls named commands; tests and benchmarks use [`scripted`].
-pub(crate) fn derived<R>(
-    d: &ProjectData,
-    f: impl FnOnce(&mut ProjectData) -> R,
-) -> (R, Vec<Change>) {
-    let (r, changes, _) = derived_noting(d, f);
-    (r, changes)
-}
-
-/// [`derived`] with what became of the sets that followed ([`follow`]).
-fn derived_noting<R>(
-    d: &ProjectData,
-    f: impl FnOnce(&mut ProjectData) -> R,
-) -> (R, Vec<Change>, Sets) {
+/// And what became of the sets that followed ([`follow`]): a step that is applied passes it on ([`apply`]).
+fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Vec<Change>, Sets) {
     let mut w = d.clone();
     let r = f(&mut w);
     let sets = follow(d, &mut w, false);
@@ -289,7 +278,7 @@ pub(crate) fn run_selecting<R>(
     pick: impl FnOnce(&R) -> Option<Selection>,
 ) -> Result<Outcome<R>, EditError> {
     doc.end_continuous();
-    let (r, changes, sets) = derived_noting(doc.data(), f);
+    let (r, changes, sets) = derived(doc.data(), f);
     let select = pick(&r);
     let changed = if changes.is_empty() {
         if let Some(s) = select {
@@ -325,7 +314,8 @@ pub mod scripted {
 
     /// See [`super::derived`]: the typed changes `f` makes on a working copy of `d`, after the reference repairs.
     pub fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Vec<Change>) {
-        super::derived(d, f)
+        let (r, changes, _) = super::derived(d, f);
+        (r, changes)
     }
 
     /// One undo step made by `f` on a working copy (`None` label: named from the change).

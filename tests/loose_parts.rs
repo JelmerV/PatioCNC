@@ -399,20 +399,102 @@ fn beside(
     d
 }
 
-/// A line that cuts the only tab of a part away is told as that, once.
+/// A line that cuts the only tab of a part away is told as that, once: on every kind of profile, and in a part in another.
 #[test]
 fn a_tab_that_a_line_cuts_away_is_told_once() {
-    let part = [[20.0, 20.0, 55.0, 90.0]];
-    for (kind, x) in [(OpKind::Outside, 17.0), (OpKind::Online, 20.0)] {
+    let part = [[20.0, 20.0, 70.0, 90.0]];
+    for (kind, x) in [
+        (OpKind::Outside, 17.0),
+        (OpKind::Online, 20.0),
+        (OpKind::Inside, 23.0),
+    ] {
         let line = [[[x, 40.0], [x, 70.0]]];
-        let d = beside(kind, &part, &[(0, [20.0, 55.0])], &line, 2);
-        let got = told(&d);
-        assert_eq!(got.len(), 1, "{kind:?}: {got:?}");
+        for of_lines in [2, 3] {
+            let mut d = beside(kind, &part, &[(0, [20.0, 55.0])], &line, 2);
+            if of_lines == 3 {
+                // the same line in two operations
+                let mut o = d.ops[1].clone();
+                o.id = OperationId::from_wire(3).unwrap();
+                d.ops.push(o);
+                d.loops
+                    .push(shapes::new_poly(&line[0], false, OperationId::from_wire(3)).unwrap());
+                d.oid = 3;
+                normalize(&mut d);
+            }
+            let got = told(&d);
+            assert_eq!(got.len(), 1, "{kind:?}: {got:?}");
+            assert_eq!(got[0].0, Some(0));
+            assert!(got[0].2.contains("is cut through by"), "{got:?}");
+        }
+    }
+    let nested = [[15.0, 15.0, 135.0, 105.0], [45.0, 35.0, 105.0, 85.0]];
+    let at = [(0, [15.0, 55.0]), (1, [45.0, 55.0])];
+    for (kind, x) in [(OpKind::Online, 45.0), (OpKind::Outside, 48.0)] {
+        assert_eq!(told(&beside(kind, &nested, &at, &[], 2)), []);
+        let got = told(&beside(kind, &nested, &at, &[[[x, 45.0], [x, 70.0]]], 2));
+        assert_eq!(got.len(), 1, "nested, {kind:?}: {got:?}");
         assert_eq!(got[0].0, Some(0));
-        assert!(
-            got[0].2.contains("is cut through by Operation 2"),
-            "{got:?}"
-        );
+    }
+}
+
+/// A plate that lines cut out, with closed outlines on it: these say nothing about the plate, whether they are holes with or without
+/// tabs or lie in the surface, and whether they are in the operation with the lines or not.
+#[test]
+fn outlines_on_a_plate_do_not_speak_for_it() {
+    let hole = [65.0, 38.0, 82.0, 55.0];
+    let of_lines = |got: &[(Option<usize>, usize, String)]| {
+        let its = (got.iter()).filter(|f| f.2.contains("Open lines get no holding tabs"));
+        its.map(|f| (f.0, f.1)).collect::<Vec<_>>()
+    };
+    for engraved in [None, Some(OpKind::Online), Some(OpKind::Pocket)] {
+        for with_tabs in [true, false] {
+            for same in [true, false] {
+                let logo = [[40.0, 60.0, 60.0, 72.0]];
+                let logo = if engraved.is_some() { &logo[..] } else { &[] };
+                let mut d = board(&[
+                    (engraved.unwrap_or(OpKind::Online), logo),
+                    (OpKind::Online, &[hole]),
+                    (OpKind::Online, &[]),
+                ]);
+                (d.ops[0].p.depth, d.ops[1].p.tabs) = (1.0, with_tabs);
+                let id = OperationId::from_wire(if same { 2 } else { 3 });
+                for line in around([25.0, 25.0, 100.0, 85.0], 0.0) {
+                    (d.loops).push(shapes::new_poly(&line, false, id).unwrap());
+                }
+                normalize(&mut d);
+                let got = told(&d);
+                let what = format!("{engraved:?}, tabs {with_tabs}, same {same}: {got:?}");
+                let op = if same { 1 } else { 2 };
+                assert_eq!(of_lines(&got), [(Some(op), 1)], "{what}");
+                // the slug in the hole has its own warning when it has no tabs
+                assert_eq!(got.len(), if with_tabs { 1 } else { 2 }, "{what}");
+            }
+        }
+    }
+}
+
+/// The same lines in two operations: one of these is named, not the outline beside the piece.
+#[test]
+fn lines_cut_twice_are_to_blame_and_not_the_outline() {
+    let [l, b, r, t] = [58.0, 30.0, 100.0, 80.0];
+    let three = [[[l, b], [r, b]], [[r, b], [r, t]], [[r, t], [l, t]]];
+    for kind in [OpKind::Online, OpKind::Outside] {
+        let mut d = board(&[
+            (kind, &[[20.0, 20.0, 55.0, 90.0]]),
+            (OpKind::Online, &[]),
+            (OpKind::Online, &[]),
+        ]);
+        for line in &three {
+            for k in [2, 3] {
+                (d.loops).push(shapes::new_poly(line, false, OperationId::from_wire(k)).unwrap());
+            }
+        }
+        normalize(&mut d);
+        tabs(&mut d, 0, &[(0, [20.0, 55.0])]);
+        let got = told(&d);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].0 > Some(0), "{got:?}");
+        assert!(got[0].2.contains("Open lines get no holding tabs"));
     }
 }
 

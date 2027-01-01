@@ -345,7 +345,8 @@ fn a_part_edit_that_is_refused_stays_open_and_the_program_is_the_project() {
     settle(&mut a);
     assert!(a.ui.error.is_some());
     let files = export(&mut a, &temp("refused-undone"));
-    assert_eq!(a.ui.error, None, "the refusal is over");
+    let said = a.ui.error.as_deref().unwrap_or_default();
+    assert!(said.starts_with("Saved "), "the refusal is over: {said}");
     assert_whole(&a, &files);
     assert!(!a.part_editing());
     std::fs::remove_dir_all(&dir).unwrap();

@@ -203,7 +203,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             });
         }
     }));
-    if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if close || crate::csd::escape(ctx) {
         app.ui.usage.open = false;
     }
     if save {

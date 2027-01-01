@@ -8,6 +8,7 @@
 //! screen or near it is made: at a close zoom a large outline has hundreds of thousands of dashes. Panning past that makes them again.
 use super::shapes_mesh::{cut_by, hash};
 use crate::app::{App, View};
+use crate::preview::{array_copy, ArrayCopy};
 use crate::theme::{op_color, Theme};
 use eframe::egui::{self, epaint, Color32, Pos2, Rect, Stroke, Vec2};
 use patiocnc_core::expand::{DisplayExpanded, ExpandedShape};
@@ -32,8 +33,8 @@ struct Key {
     hover_op: Option<OperationId>,
     hover_ops_hash: u64,
     listed_hash: u64,
-    /// The live array whose dialog shows its own preview.
-    previewed: Option<i64>,
+    /// The copies in live arrays that the Array tool's preview replaces: those are not drawn.
+    replaced: BTreeSet<ArrayCopy>,
     /// The shapes a tool's preview replaces.
     faded: BTreeSet<ObjectId>,
     scale_bits: u32,
@@ -100,9 +101,10 @@ pub(super) fn paint(
         hover_op: hover.op,
         hover_ops_hash: hash(hover.ops.iter()),
         listed_hash: hash(hover.listed.iter()),
-        previewed: (app.tools.array.open && app.canvas.ghost.owner == "array")
-            .then_some(app.tools.array.editing)
-            .flatten(),
+        replaced: match app.tools.array.open && app.canvas.ghost.owner == "array" {
+            true => app.canvas.ghost.hide_copies.clone(),
+            false => BTreeSet::new(),
+        },
         faded: app.canvas.ghost.hide_placed.clone(),
         scale_bits: view.scale.to_bits(),
         ppp_bits: ctx.pixels_per_point().to_bits(),
@@ -171,7 +173,7 @@ fn draw(
     let ops = cut_by(d);
     for s in &shown.shapes {
         let (shape, from) = (&s.geometry, &s.source);
-        if from.cell.is_some_and(|c| key.previewed == Some(c.0)) {
+        if array_copy(from).is_some_and(|c| key.replaced.contains(&c)) {
             continue;
         }
         let Some(b) = shapes::bbox(shape) else {

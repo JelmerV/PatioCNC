@@ -109,7 +109,7 @@ impl App {
     }
 
     /// Drops the banner sentences whose problem has been fixed (the drawing fits, the contours are joined, the text is outlines).
-    fn clear_fixed_notes(&mut self) {
+    pub(super) fn clear_fixed_notes(&mut self) {
         if self.ui.notes.is_empty() {
             return;
         }
@@ -134,6 +134,7 @@ impl App {
                 NoteUntil::Closed(ids) => !(d.loops.iter())
                     .chain(d.parts.iter().flat_map(|p| &p.loops))
                     .any(|l| ids.contains(&l.id) && patiocnc_core::cleanup::is_open_path(l)),
+                NoteUntil::Selected(sel) => self.doc.selection() != sel,
                 NoteUntil::Radius(sel, r) => shapes::radius_held(d, sel, *r) == 0,
                 NoteUntil::NotText(g) => !d.groups.iter().any(|x| x.id == *g && x.text.is_some()),
             })
@@ -306,7 +307,7 @@ impl App {
         self.doc.sel_mut().extend(add);
         // a tool whose shapes the step took away has nothing left to do
         if task.is_some() && crate::toolhost::works_on(self) != task {
-            self.tools.host.close();
+            self.close_tool_windows();
         }
     }
 
@@ -383,7 +384,7 @@ impl App {
         self.close_tool_windows();
     }
 
-    /// Closes the windows of the tools that work on the selection.
+    /// Ends the open tool.
     pub fn close_tool_windows(&mut self) {
         self.tools.close_selection();
     }
@@ -493,13 +494,13 @@ impl App {
         }
     }
 
-    /// Safety net for any way of opening a tool window: when more than one is open, the one opened last stays.
+    /// Safety net for any way of opening a tool: when more than one is open, the one opened last stays.
     pub fn one_tool_window(&mut self) {
         let all = || {
             patiocnc_core::tools::REGISTRY
                 .iter()
                 .map(|t| ToolWin::Shape(t.descriptor().id))
-                .chain(super::tool_windows::WINDOWS.iter().map(|w| w.id))
+                .chain(super::tool_windows::OWN_TOOLS.iter().map(|w| w.id))
         };
         let open: Vec<ToolWin> = all().filter(|w| self.tool_window_open(*w)).collect();
         if open.len() > 1 {
@@ -516,9 +517,18 @@ impl App {
     /// Opens a selection tool. Only one tool is active at a time, so every other tool closes, the Text tool too. A tool that is
     /// already a task in the inspector goes on as it is, and its panel comes back when it was put away.
     pub fn open_tool_window(&mut self, w: ToolWin) {
-        if crate::toolhost::task(self).is_some_and(|t| w == ToolWin::Shape(t.descriptor().id)) {
+        let own = super::tool_windows::own_tool(w);
+        if crate::toolhost::task(self).is_some_and(|t| t.id() == w) {
             self.tools.host.call();
-            self.tools.close_windows();
+            // none of the others, however it was opened
+            for t in super::tool_windows::OWN_TOOLS {
+                if t.id != w {
+                    (t.close)(&mut self.tools);
+                }
+            }
+            if let Some(t) = own {
+                (t.again)(self);
+            }
             return;
         }
         self.close_tool_windows();
@@ -529,14 +539,14 @@ impl App {
         match w {
             ToolWin::Shape(id) => self.tools.host.open = Some(id),
             _ => {
-                if let Some(x) = super::tool_windows::window(w) {
-                    (x.open)(self);
+                if let Some(t) = own {
+                    (t.open)(self);
                 }
             }
         }
     }
 
-    /// Runs a tool of its own window (not a registered shape tool) and shows its message, if any. True when the drawing
+    /// Runs a tool that is not a registered shape tool and shows its message, if any. True when the drawing
     /// changed, so the tool can close; when nothing happened it stays open for new values. The registered tools
     /// refuse a locked or linked selection themselves (`patiocnc_core::tools`).
     pub fn run_tool(
@@ -549,7 +559,7 @@ impl App {
         let ver = self.doc.edit_ver();
         let msg = f(self);
         let changed = self.doc.edit_ver() != ver;
-        // a result that only matters while the window is open stays in the window; a note about what was done goes to the banner
+        // a result that only matters while the tool is open stays with the tool; a note about what was done goes to the banner
         if let Some(m) = msg {
             if changed {
                 self.say(Level::Info, m);
@@ -811,156 +821,4 @@ impl App {
 }
 
 #[cfg(test)]
-mod grid_unit_tests {
-    use super::*;
-
-    #[test]
-    fn the_default_grid_follows_the_display_units() {
-        let mut a = App::new(None);
-        a.ui.disp_in = false;
-        a.ui.grid_units_in = None;
-        a.canvas.snap.snap_mm = 1.0;
-        a.sync_grid_units();
-        assert_eq!(a.canvas.snap.snap_mm, 1.0);
-        a.ui.disp_in = true;
-        a.sync_grid_units();
-        assert!((a.canvas.snap.snap_mm - 25.4 / 32.0).abs() < 1e-9);
-        a.ui.disp_in = false;
-        a.sync_grid_units();
-        assert_eq!(a.canvas.snap.snap_mm, 1.0);
-        // a size the user chose stays
-        a.canvas.snap.snap_mm = 5.0;
-        a.ui.disp_in = true;
-        a.sync_grid_units();
-        assert_eq!(a.canvas.snap.snap_mm, 5.0);
-    }
-}
-
-#[cfg(test)]
-mod duplicate_tests {
-    use super::*;
-    #[test]
-    fn duplicate_stays_in_place_and_selects_only_the_copy() {
-        let mut a = App::new(None);
-        a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
-        });
-        let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig].into_iter().collect());
-        a.duplicate_selection();
-        let copy = a.doc.data().loops[1].id;
-        assert_ne!(orig, copy);
-        assert_eq!(a.doc.data().loops[0].pts, a.doc.data().loops[1].pts);
-        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
-        a.nudge(5.0, 0.0);
-        assert_eq!(shapes::bbox(&a.doc.data().loops[0]).unwrap()[0], 10.0);
-        assert_eq!(shapes::bbox(&a.doc.data().loops[1]).unwrap()[0], 15.0);
-    }
-
-    #[test]
-    fn mirror_copy_places_the_copy_at_the_array_spacing_selects_it_and_undoes_in_one_step() {
-        let ctx = eframe::egui::Context::default();
-        let mut a = App::new(None);
-        a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
-        });
-        let orig = a.doc.data().loops[0].id;
-        a.doc.set_selection([orig].into_iter().collect());
-        a.tools.array.gap_x = 7.0;
-        a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyX);
-        assert_eq!(a.doc.data().loops.len(), 2);
-        let copy = a.doc.data().loops[1].id;
-        assert_eq!(a.doc.selection(), &[copy].into_iter().collect());
-        assert_eq!(
-            shapes::bbox(&a.doc.data().loops[1]).unwrap(),
-            [37.0, 20.0, 57.0, 60.0]
-        );
-        a.run_action(&ctx, crate::app::actions::ActionId::Undo);
-        assert_eq!(
-            a.doc.data().loops.len(),
-            1,
-            "one undo step takes the copy away"
-        );
-        // a locked selection: the action is greyed out and makes nothing
-        a.edit(None, |d| d.loops[0].lock = true);
-        a.doc.set_selection([orig].into_iter().collect());
-        assert!(
-            (crate::app::actions::action(crate::app::actions::ActionId::MirrorCopyY).why)(&a)
-                .is_some()
-        );
-        a.run_action(&ctx, crate::app::actions::ActionId::MirrorCopyY);
-        assert_eq!(a.doc.data().loops.len(), 1);
-    }
-}
-
-#[cfg(test)]
-mod refusal_tests {
-    use super::*;
-    use patiocnc_core::document::edit::{Change, ListEdit};
-
-    #[test]
-    fn a_refused_command_changes_nothing_and_the_frame_says_why() {
-        let mut a = App::new(None);
-        a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)]
-        });
-        let before = a.doc.data().clone();
-        let v = a.doc.edit_ver();
-        // a shape on a layer that does not exist: the core refuses the batch
-        let mut l = before.loops[0].clone();
-        l.lay = Some(patiocnc_core::ids::LayerId::from_wire(99));
-        let r = a.doc.apply(
-            None,
-            vec![Change::Shape(ListEdit::Replace { id: l.id, value: l })],
-        );
-        assert!(r.is_err());
-        // as a command result: no panic, no value
-        let o = a.command(r.map(|changed| patiocnc_core::commands::Outcome {
-            value: (),
-            changed,
-            revision: 0,
-        }));
-        assert!(o.is_none());
-        assert_eq!(a.doc.data(), &before);
-        assert_eq!(a.doc.edit_ver(), v);
-        a.report_refusal();
-        assert_eq!(a.ui.banner_level_now(), Level::Error);
-        assert!(a
-            .ui
-            .error
-            .as_deref()
-            .is_some_and(|m| m.contains("shape layer")));
-        // reported once
-        a.ui.error = None;
-        a.report_refusal();
-        assert!(a.ui.error.is_none());
-    }
-
-    #[test]
-    fn a_tool_sync_that_drops_an_undo_step_says_so() {
-        let mut a = App::new(None);
-        a.edit(None, |d| {
-            d.loops = vec![shapes::new_rect([10.0, 20.0], [30.0, 60.0], 0.0, None)];
-            patiocnc_core::ids::normalize(d);
-            let sel = [d.loops[0].id].into_iter().collect();
-            shapes::add_operation(d, &sel, patiocnc_core::opkind::OpKind::Outside);
-        });
-        a.edit(Some("Depth"), |d| d.ops[0].p.depth = 6.0);
-        let used = a.doc.data().ops[0].p.tool.clone();
-        let fewer: Vec<_> = a
-            .doc
-            .data()
-            .tools
-            .iter()
-            .filter(|t| t.id != used)
-            .cloned()
-            .collect();
-        a.doc.sync_tools(fewer, false);
-        a.report_dropped_steps();
-        assert!(
-            a.ui.error.as_deref().is_some_and(|m| m.contains("Depth")),
-            "{:?}",
-            a.ui.error
-        );
-    }
-}
+mod tests;

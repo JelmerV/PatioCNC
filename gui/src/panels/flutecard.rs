@@ -267,7 +267,7 @@ pub(super) fn pattern(
             .rows(ui, s, id, &mut rise_on, f.rise.as_mut(), &mut rise_shape);
         let s = Wave3 { key: "flside", title: tr("Side to side"), size: tr("Width"), tip: tr("Moves the tool to either side of the path, by up to the width each way (to the left first)") }
             .rows(ui, s, id, &mut side_on, f.side.as_mut(), &mut side_shape);
-        let names = [tr("Regular"), tr("Center"), tr("Fit")];
+        let names = [tr("Regular"), tr("Center"), tr("Fit to path")];
         let selected = if f.fit { 2 } else { usize::from(f.center) };
         let out = s
             .custom("placement", tr("Placement"), seg_width(ui, &names), |ui, w| {

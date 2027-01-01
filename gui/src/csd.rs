@@ -809,6 +809,13 @@ pub fn dialog_header(ui: &mut Ui, title: &str, closable: bool) -> bool {
     dialog_header_inner(ui, title, closable, None::<fn(&mut Ui)>)
 }
 
+/// Has the dialog on layer `id` close as its close button does, when its header is drawn next.
+pub fn close_dialog(ctx: &egui::Context, id: egui::Id) {
+    let frame = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("close_dialog"), (id, frame)));
+    ctx.request_repaint();
+}
+
 /// The same header with a round "?" at its left end: hover it for `help`, the explanations that do not need to
 /// stay on screen. It mirrors the close button at the right end.
 pub fn dialog_header_help(
@@ -913,6 +920,10 @@ fn dialog_header_inner(
             .line_segment([c + egui::vec2(-4.5, 4.5), c + egui::vec2(4.5, -4.5)], st);
         clicked = resp.on_hover_text(tr("Close")).clicked();
     }
+    let asked = ui
+        .ctx()
+        .data(|d| d.get_temp(egui::Id::unique("close_dialog")));
+    clicked |= closable && asked == Some((key.id, ui.ctx().cumulative_frame_nr()));
     if let Some(help) = help {
         let b = Rect::from_center_size(
             Pos2::new(rect.min.x + 15.0, rect.center().y),
@@ -937,12 +948,84 @@ pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
     egui::Frame::window(&ctx.global_style()).inner_margin(egui::Margin::symmetric(12, 6))
 }
 
+/// What was pressed in the row of buttons under a dialog.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub struct Footer {
+    pub go: bool,
+    pub leave: bool,
+}
+
+/// The row of buttons under a dialog, from the right: `go`, which does what the dialog is for, and `leave`. `why` says why it cannot
+/// be done yet. Enter presses `go` ([`enter`]); Esc is the dialog's own.
+pub fn footer(ui: &mut Ui, go: egui::Button, why: Option<&str>, leave: &str) -> Footer {
+    let enter = enter(ui);
+    ui.allocate_ui_with_layout(
+        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
+        egui::Layout::right_to_left(egui::Align::Center),
+        |ui| {
+            let pressed = ui
+                .add_enabled(why.is_none(), go)
+                .on_disabled_hover_text(why.unwrap_or_default())
+                .clicked();
+            Footer {
+                go: pressed || (enter && why.is_none()),
+                leave: ui.button(leave).clicked(),
+            }
+        },
+    )
+    .inner
+}
+
+/// Says in this frame that the command palette is open: the keys are for it, not for the windows under it, which are drawn earlier.
+pub fn palette_open(ctx: &egui::Context) {
+    let now = ctx.cumulative_frame_nr();
+    ctx.data_mut(|d| d.insert_temp(egui::Id::unique("palette_open"), now));
+}
+
+fn under_palette(ctx: &egui::Context) -> bool {
+    let at: Option<u64> = ctx.data(|d| d.get_temp(egui::Id::unique("palette_open")));
+    at.is_some_and(|at| at + 1 >= ctx.cumulative_frame_nr())
+}
+
+/// Whether Esc leaves the dialog that asks, which then is the only one it leaves.
+pub fn escape(ctx: &egui::Context) -> bool {
+    !crate::widgets::any_popup_open(ctx)
+        && !under_palette(ctx)
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+}
+
+/// Whether Enter confirms the dialog `ui` is in. Not while a control has the keyboard, in the dialog or beside it: there it ends the
+/// typing or presses that control. And not in its first frame, when it is the Enter that opened it.
+pub fn enter(ui: &Ui) -> bool {
+    let (ctx, layer) = (ui.ctx(), ui.layer_id());
+    let busy = ctx.memory(|m| m.focused()).is_some();
+    let (key, now) = (
+        egui::Id::unique(("dialog_enter", layer.id)),
+        ctx.cumulative_frame_nr(),
+    );
+    let before: Option<(u64, bool)> = ctx.data(|d| d.get_temp(key));
+    ctx.data_mut(|d| d.insert_temp(key, (now, busy)));
+    !busy
+        && before.is_some_and(|(frame, busy)| frame + 1 >= now && !busy)
+        && !crate::widgets::any_popup_open(ctx)
+        && !under_palette(ctx)
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Enter))
+}
+
+/// What [`footer`] takes below a [`scroll`], with the space over it: what the scrolling part leaves free for it, so that the buttons
+/// stay on screen in a low window.
+pub fn footer_room(ui: &Ui) -> f32 {
+    let s = ui.spacing();
+    8.0 + s.interact_size.y + 2.0 * s.item_spacing.y
+}
+
 /// The body of a dialog below its pinned header: it scrolls when the window is too short to show all of it.
 /// `reserve` is the height taken by everything else in the dialog (header, padding, any pinned footer). A dialog with only the
 /// header reserves 96: the program's header bar (36) and the dialog's header, frame margins and border (60; egui counts the
 /// border into the frame's size since 0.31). The dialog audit checks that a long dialog stays on a 640-point high screen.
 pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let h = (ui.ctx().content_rect().height() - reserve).max(160.0);
+    // (two points for the border, which egui counts into the size of the window)
+    let h = (ui.ctx().content_rect().height() - reserve - 2.0).max(160.0);
     // A window starts out 420 points tall and only grows to what its content asked for, and a scroll area asks for no more
     // than it is offered, so it would stay stuck at 420. Giving it its own room of `h` lets it take exactly what the content
     // needs, up to the window's height, and scroll only beyond that.
@@ -958,7 +1041,7 @@ pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R
 
 /// The layer egui draws `egui::Window::new(title)` on. egui makes the id from the title's text, which is an `Option` (a title can be
 /// only an icon): the id of the bare title is another one, and what is kept under it is never found again.
-fn window_layer(title: &str) -> egui::LayerId {
+pub(crate) fn window_layer(title: &str) -> egui::LayerId {
     egui::LayerId::new(egui::Order::Middle, egui::Id::unique(Some(title)))
 }
 

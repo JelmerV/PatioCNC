@@ -137,7 +137,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         let dw = crate::csd::dialog_w(380.0);
         ui.set_width(dw);
         if crate::csd::dialog_header_help(ui, tr("V-carve picture as photo"), true, |ui| { ui.label(tr("The darker a part of the picture, the wider and deeper the groove. The picture below shows how it will look etched in wood.")); }) { cancel = true; }
-        crate::csd::scroll(ui, 96.0, |ui| {
+        crate::csd::scroll(ui, 96.0 + crate::csd::footer_room(ui), |ui| {
         // the dialog is wider in a language with longer words: the picture and the slider take the width there is
         let cw = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(cw, 320.0), Sense::hover());
@@ -199,12 +199,12 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
         }
         if let Some(e) = &t.err { ui.colored_label(ui.visuals().error_fg_color, e.as_str()); }
         else { ui.weak(crate::widgets::localize(ui, &tr_f("{w} × {h} mm.", &[("w", &format!("{:.1}", t.p.width_mm)), ("h", &format!("{:.1}", t.p.width_mm * t.aspect))]))); }
+        });
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(t.err.is_none(), egui::Button::new(tr("Import"))).on_disabled_hover_text(tr("The picture could not be read: see the message above")).clicked() { place = true; }
-            if ui.button(tr("Cancel")).clicked() { cancel = true; }
-        });
-        });
+        let why = t.err.is_some().then(|| tr("The picture could not be read: see the message above"));
+        let pressed = crate::csd::footer(ui, crate::theme::components::primary(ui, tr("Import")), why, tr("Cancel"));
+        place = pressed.go;
+        cancel |= pressed.leave;
     }));
     if place {
         let rel = Relief::from_picture(&t.bytes, &t.name, &t.p, 600);

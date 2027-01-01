@@ -148,6 +148,8 @@ A feature may not add a permanent control to the canvas or the header, a new kin
    Alt or Ctrl/Cmd suspends snapping for ordinary movement. For centered resizing (`snap::Policy::CentreBox`), Alt sets the
    center anchor and Ctrl/Cmd bypasses snapping. Preserve the existing selection, placement and transform conventions and
    their tests (`gui/src/canvas/handles.rs`, `gui/src/canvas/interact.rs`); any change is an explicit interaction decision.
+   A dialog ends with **Cancel** and then the main button, at the bottom right (`csd::footer`): Enter presses the main
+   button, Esc closes only the window in front. A tool in the inspector has **Apply** and **Close** at the bottom left.
 3. **On the drawing and by number.** What can be dragged can also be typed, and the typed value shows its unit.
 4. **Say what is happening.** Hover, selection, snapping, a preview, an invalid entry and a running calculation are each
    visible at the place they concern, within the same frame.

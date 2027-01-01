@@ -277,6 +277,13 @@ pub(super) fn paint(
     // the preview of the tool whose dialog is open: what it would add or change
     for l in &app.canvas.ghost.loops {
         if shapes::is_point(l) {
+            if let Some(b) = shapes::bbox(l) {
+                let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
+                painter.extend(super::shapes_mesh::point_mark(
+                    s,
+                    Stroke::new(2.0_f32, th.accent()),
+                ));
+            }
             continue;
         }
         let mut pts: Vec<Pos2> = l

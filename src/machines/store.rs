@@ -171,7 +171,7 @@ pub fn read_folder(dir: &Path, label: &str) -> Result<(Machine, Vec<String>), St
 pub(super) fn no_safe_z(m: &Machine) -> Option<String> {
     let known = m.safe.is_some_and(|z| z.is_finite() && z > 0.0);
     (!known).then(|| {
-        tr("the machine has no safe Z. Write it as \"safe\", in mm, or add the machine again.")
+        tr("the machine has no safe height. Write it as \"safe\", in mm, or add the machine again.")
             .into()
     })
 }

@@ -1,8 +1,10 @@
-//! Surface dialog: flatten the top of the stock, or the spoilboard, with a wide cutter.
+//! Surface: flatten the top of the stock, or the spoilboard, with a wide cutter.
 use crate::app::App;
-use crate::widgets::Tip;
-use eframe::egui;
-use patiocnc_core::i18n::{tr, tr_f};
+use crate::fields::{self, row::Section};
+use crate::theme::space;
+use eframe::egui::Ui;
+use patiocnc_core::i18n::{n_, tr, tr_f};
+use patiocnc_core::settings::FieldKind;
 use patiocnc_core::surface::{self, SurfaceSpec};
 
 pub struct SurfaceTool {
@@ -26,7 +28,7 @@ impl Default for SurfaceTool {
 }
 
 impl App {
-    /// Adds the surfacing operation over the active sheet, as the dialog set it. With `fill_area` that sheet becomes the size of the
+    /// Adds the surfacing operation over the active sheet, as the form set it. With `fill_area` that sheet becomes the size of the
     /// machine's work area first.
     pub fn add_surface(&mut self, spec: &SurfaceSpec, fill_area: bool) -> Option<String> {
         let spec = &SurfaceSpec {
@@ -51,106 +53,190 @@ impl App {
     }
 }
 
-pub fn dialog(
-    ctx: &egui::Context,
-    tools: &mut crate::app::ToolWindows,
-    doc: &crate::app::Document,
-    sheet: patiocnc_core::ids::ObjectId,
-    tools_open: &mut bool,
-    anchor: egui::Pos2,
-) -> Option<(SurfaceSpec, bool)> {
-    if !tools.surface.open {
-        tools.clear_note("surface");
-        return None;
+pub const HELP: &[&str] = &[
+    n_("Takes a thin layer off the whole stock with a wide flat cutter, so the top is flat and level with the work zero. Use it on a new stock, or on the spoilboard to level the bed."),
+    n_("It adds an ordinary Pocket operation over a rectangle as big as the stock, so you can still change it in Operations."),
+];
+
+/// Why Apply cannot surface anything: there is no cutter to do it with.
+pub fn why(app: &App) -> Option<String> {
+    let none = app.tools.surface.spec.is_none();
+    none.then(|| tr("Add a flat cutter in the tool library first.").into())
+}
+
+impl App {
+    /// A first cutter is chosen once the library has one.
+    pub fn follow_surface(&mut self) {
+        if !self.tools.surface.open {
+            self.tools.clear_note("surface");
+            return;
+        }
+        if self.tools.surface.spec.is_none() {
+            let tool = surface::suggest_tool(&self.doc.data().tools);
+            self.tools.surface.spec = tool.map(|t| surface::defaults(t, false));
+        }
     }
-    if tools.surface.spec.is_none() {
-        let tool = surface::suggest_tool(&doc.data().tools).cloned();
-        tools.surface.spec = tool.map(|t| surface::defaults(&t, false));
+
+    /// Surfaces with the first of `ids` that is a flat cutter; `false` when there is none.
+    pub fn surface_tool(&mut self, ids: &[String]) -> bool {
+        let tools = &self.doc.data().tools;
+        let mut made = ids.iter().filter_map(|i| tools.iter().find(|t| t.id == *i));
+        let Some(tool) = made.find(|t| t.shape == "flat") else {
+            return false;
+        };
+        let t = &mut self.tools.surface;
+        match t.spec.as_mut() {
+            Some(s) => with_tool(s, tool, t.spoil),
+            None => t.spec = Some(surface::defaults(tool, t.spoil)),
+        }
+        true
     }
-    let tool_list = doc.data().tools.clone();
-    // the tools in the machine's tool rack (with their slot): offered first in the cutter picker
-    let rack: Vec<(String, u16)> = doc
-        .data()
-        .machine
-        .as_ref()
-        .map(|m| {
-            m.tool_table
-                .iter()
-                .map(|s| (s.tool_id.clone(), s.number))
-                .collect()
-        })
-        .unwrap_or_default();
-    let (mut apply, mut close) = (false, false);
-    egui::Window::new("Surface").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .current_pos(crate::csd::spot(ctx, "Surface", anchor)).show(ctx, crate::csd::trapped(|ui| {
-        ui.set_width(crate::csd::dialog_w(376.0));
-        if crate::csd::dialog_header_help(ui, tr("Surface"), true, |ui| {
-            ui.label(tr("Takes a thin layer off the whole stock with a wide flat cutter, so the top is flat and level with the work zero. Use it on a new stock, or on the spoilboard to level the bed."));
-            ui.add_space(4.0);
-            ui.label(tr("It adds an ordinary Pocket operation over a rectangle as big as the stock, so you can still change it in Operations."));
-        }) { close = true; }
-        crate::csd::scroll(ui, 96.0, |ui| {
-        let (c, _) = crate::zoomcard::seg2(ui, [tr("Stock top"), tr("Spoilboard")], [tr("Flatten the top of the material"), tr("Level the bed the material sits on")], tools.surface.spoil as usize);
-        if let Some(i) = c { tools.surface.spoil = i == 1; if let Some(s) = tools.surface.spec.as_mut() { s.depth = if i == 1 { 1.0 } else { 0.5 }; s.pass = s.pass.min(s.depth); } }
-        ui.add_space(6.0);
-        let lw = [tr("Cutter"), tr("Depth"), tr("Pass depth"), tr("Stepover")].iter().map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
-        let spoil = tools.surface.spoil;
-        let area = doc.data().machine.as_ref().map(|m| (m.x, m.y));
-        let stock = patiocnc_core::sheets::or_first(doc.data(), sheet).stock;
-        let note = if spoil { tr_f("The stock is {w} × {h}: change it in Stock if the bed is bigger.", &[("w", &crate::widgets::fmt_len(ui, stock.w)), ("h", &crate::widgets::fmt_len(ui, stock.h))]) } else { String::new() };
-        match tools.surface.spec.as_mut() {
-            None => { ui.label(tr("Add a flat cutter in the tool library first.")); }
-            Some(s) => {
-                egui::Grid::new("surface_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-                    crate::toolmgr::rlabel(ui, lw, tr("Cutter"));
-                    let cur = tool_list.iter().find(|t| t.id == s.tool).map(|t| t.name.replace('″', "\"")).unwrap_or_else(|| "none".into());
-                    let cur = crate::widgets::combo_elide(ui, &cur, 230.0);
-                    let (_, pk) = crate::toolpick::picker(ui, "surface_tool", 230.0, cur, Some(s.tool.as_str()), &rack, &[], &tool_list, |t| t.shape == "flat");
-                    match pk {
-                        Some(crate::toolpick::Picked::Tool(id)) => { if let Some(t) = tool_list.iter().find(|t| t.id == id) { let keep = (s.depth, s.first, s.air); *s = surface::defaults(t, spoil); s.depth = keep.0; s.pass = s.pass.min(s.depth); s.first = keep.1; s.air = keep.2; } }
-                        Some(crate::toolpick::Picked::Manage) => *tools_open = true,
-                        None => {}
-                    }
-                    ui.end_row();
-                    crate::toolmgr::rlabel(ui, lw, tr("Depth"));
-                    ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut s.depth, 0.05, 20.0, 0.05, 2, "").tip(tr("How much material to take off in total")); ui.weak(crate::widgets::len_unit(ui)); });
-                    ui.end_row();
-                    crate::toolmgr::rlabel(ui, lw, tr("Pass depth"));
-                    ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut s.pass, 0.05, 20.0, 0.05, 2, "").tip(tr("Depth of each pass: a surfacing bit is happiest with light cuts")); ui.weak(crate::widgets::len_unit(ui)); });
-                    ui.end_row();
-                    crate::toolmgr::rlabel(ui, lw, tr("Stepover"));
-                    ui.horizontal(|ui| { crate::widgets::num(ui, [70.0, 24.0], &mut s.stepover, 5.0, 100.0, 1.0, 0, "").tip(tr("Distance between passes, as a percentage of the cutter's diameter")); ui.weak("%"); });
-                    ui.end_row();
-                });
-                ui.add_space(4.0);
-                crate::widgets::check(ui, &mut s.first, tr("Run before the other operations")).tip(tr("The later operations then start from a flat top"));
-                crate::widgets::check(ui, &mut s.air, tr("Air cut")).tip(tr("Run it above the material, to check the path"));
-                if spoil && area.is_some() { crate::widgets::check(ui, &mut tools.surface.fill_area, tr("Make the stock the size of the work area")).tip(tr("The whole bed is surfaced")); }
+
+    pub fn apply_surface(&mut self) {
+        let t = &self.tools.surface;
+        let Some(spec) = t.spec.clone() else {
+            return;
+        };
+        let fill = t.spoil && t.fill_area;
+        if self.run_tool("surface", |a| a.add_surface(&spec, fill)) {
+            self.close_tool_windows();
+        }
+    }
+}
+
+/// Another cutter for `s`, with its own stepover and passes; what was set for the surface stays.
+fn with_tool(s: &mut SurfaceSpec, tool: &patiocnc_core::model::Tool, spoil: bool) {
+    let (depth, first, air) = (s.depth, s.first, s.air);
+    *s = surface::defaults(tool, spoil);
+    (s.depth, s.first, s.air) = (depth, first, air);
+    s.pass = s.pass.min(depth);
+}
+
+const DEPTH: FieldKind = FieldKind::Length {
+    min: 0.05,
+    max: 20.0,
+    speed: 0.05,
+    decimals: 2,
+};
+const STEPOVER: FieldKind = FieldKind::Percent {
+    min: 5.0,
+    max: 100.0,
+};
+
+impl App {
+    pub fn surface_form(&mut self, ui: &mut Ui) {
+        let app = self;
+        let sheet = app.active_sheet();
+        let d = app.doc.data();
+        let t = &mut app.tools.surface;
+        let (chosen, _) = fields::choice(
+            ui,
+            "surface_what",
+            ui.available_width(),
+            &[tr("Stock top"), tr("Spoilboard")],
+            &[
+                tr("Flatten the top of the material"),
+                tr("Level the bed the material sits on"),
+            ],
+            t.spoil as usize,
+        );
+        if let Some(i) = chosen {
+            t.spoil = i == 1;
+            if let Some(s) = t.spec.as_mut() {
+                s.depth = if t.spoil { 1.0 } else { 0.5 };
+                s.pass = s.pass.min(s.depth);
             }
         }
-        if !note.is_empty() && !tools.surface.fill_area { ui.weak(note); }
-        if let Some(m) = tools.note_for("surface") { crate::msg::line(ui, crate::app::Level::Warning, m); }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(tools.surface.spec.is_some(), egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("The surfacing settings do not fit the stock: see the message above")).on_hover_text(tr("Do it and close the window")).clicked() { apply = true; }
-            if ui.button(tr("Cancel")).clicked() { close = true; }
-        });
-        });
-    }));
-    let out = if apply {
-        tools
-            .surface
-            .spec
-            .clone()
-            .map(|spec| (spec, tools.surface.spoil && tools.surface.fill_area))
-    } else {
-        None
-    };
-    if close {
-        tools.surface.open = false;
-        tools.surface.spec = None;
+        ui.add_space(space::S);
+        let Some(s) = t.spec.as_mut() else {
+            ui.label(tr("Add a flat cutter in the tool library first."));
+            ui.add_space(space::S);
+            if ui.button(tr("Tool library…")).clicked() {
+                app.open_tool_library(crate::toolmgr::Wanted::Surface);
+            }
+            return;
+        };
+        // the tools in the machine's tool rack (with their slot): offered first in the cutter picker
+        let rack: Vec<(String, u16)> = (d.machine.iter())
+            .flat_map(|m| m.tool_table.iter().map(|s| (s.tool_id.clone(), s.number)))
+            .collect();
+        let name = (d.tools.iter().find(|t| t.id == s.tool))
+            .map_or_else(|| tr("none").to_string(), |t| t.name.replace('″', "\""));
+        let now = s.tool.clone();
+        let mut picked = None;
+        let flat = |t: &patiocnc_core::model::Tool| t.shape == "flat";
+        let names: Vec<&str> = (d.tools.iter().filter(|t| flat(t)))
+            .map(|t| t.name.as_str())
+            .collect();
+        let wide = fields::row::tool_width(ui, &names);
+        let mut section = Section::new("surface_form")
+            .custom("cutter", tr("Cutter"), wide, |ui, w| {
+                let shown = crate::widgets::combo_elide(ui, &name, w);
+                let cut = shown != name;
+                let (r, p) = crate::toolpick::picker(
+                    ui,
+                    "surface_tool",
+                    w,
+                    shown,
+                    Some(now.as_str()),
+                    &rack,
+                    &[],
+                    &d.tools,
+                    flat,
+                );
+                picked = p;
+                match cut {
+                    true => fields::full_text(ui, r, &name),
+                    false => r,
+                }
+            })
+            .narrows()
+            .number("depth", tr("Depth"), DEPTH, &mut s.depth)
+            .tip(tr("How much material to take off in total"))
+            .number("pass", tr("Pass depth"), DEPTH, &mut s.pass)
+            .tip(tr(
+                "Depth of each pass: a surfacing bit is happiest with light cuts",
+            ))
+            .number("stepover", tr("Stepover"), STEPOVER, &mut s.stepover)
+            .tip(tr(
+                "Distance between passes, as a percentage of the cutter's diameter",
+            ))
+            .check("first", tr("Run before the other operations"), &mut s.first)
+            .tip(tr("The later operations then start from a flat top"))
+            .check("air", tr("Air cut"), &mut s.air)
+            .tip(tr("Run it above the material, to check the path"));
+        if t.spoil && d.machine.is_some() {
+            section = section
+                .check(
+                    "fill",
+                    tr("Make the stock the size of the work area"),
+                    &mut t.fill_area,
+                )
+                .tip(tr("The whole bed is surfaced"));
+        }
+        section.show(ui);
+        if t.spoil && !t.fill_area {
+            let stock = patiocnc_core::sheets::or_first(d, sheet).stock;
+            let len = |v| crate::widgets::fmt_len(ui, v);
+            let note = tr_f(
+                "The stock is {w} × {h}: change it in Stock if the bed is bigger.",
+                &[("w", &len(stock.w)), ("h", &len(stock.h))],
+            );
+            ui.add_space(space::S);
+            ui.weak(note);
+        }
+        match picked {
+            Some(crate::toolpick::Picked::Tool(id)) => {
+                if let Some(tool) = d.tools.iter().find(|t| t.id == id) {
+                    with_tool(s, tool, t.spoil);
+                }
+            }
+            Some(crate::toolpick::Picked::Manage) => {
+                app.open_tool_library(crate::toolmgr::Wanted::Surface)
+            }
+            None => {}
+        }
     }
-    out
 }
 
 #[cfg(test)]

@@ -157,6 +157,9 @@ impl App {
         self.libs.keep_project_tools = false;
         self.libs.keep_project_machine = false;
         self.libs.forget_tool_question();
+        // a tool list that opened the library was one of the other project
+        self.libs.tool_for = None;
+        self.libs.tools_added.clear();
         // (before the library takes the project's tools)
         let library = &self.libs.tool_libs.current().tools;
         let foreign = patiocnc_core::toolswap::foreign(self.doc.data(), library);

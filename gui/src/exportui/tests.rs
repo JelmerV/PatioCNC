@@ -899,6 +899,19 @@ fn only_the_ticked_sheets_are_written() {
     }
 }
 
+/// One whole program says that it was saved, and under which name.
+#[test]
+fn one_program_says_that_it_was_saved() {
+    let mut a = app("hardware_m0_aircut.project.json");
+    a.regenerate();
+    a.finish_checks();
+    let files = written(&mut a, "one-program");
+    assert_eq!(files.len(), 1, "{:?}", files.keys());
+    let said = a.ui.error.clone().expect("a message");
+    assert!(said.starts_with("Saved job"), "{said}");
+    assert_eq!(a.banner_level_now(), crate::app::Level::Info);
+}
+
 /// A split that writes one file says so in the singular.
 #[test]
 fn one_file_of_a_split_is_one_file() {

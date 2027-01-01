@@ -329,10 +329,10 @@ pub(super) fn control_width(ui: &Ui, r: &Row) -> f32 {
             }
             // a cutter's name is cut short with an ellipsis rather than widening the form past a sensible width
             (FieldKind::Tool, _) => {
-                let names: Vec<&str> = std::iter::once(tr("None"))
+                let names: Vec<&str> = std::iter::once(tr("No tool"))
                     .chain(ctx.tools.iter().map(|t| t.name.as_str()))
                     .collect();
-                widgets::combo_fit(ui, &names).min(TOOL_W * s)
+                tool_width(ui, &names)
             }
             (FieldKind::Text { .. }, _) => 2.0 * widgets::FIELD_W * s,
             _ => ui.spacing().interact_size.y,
@@ -361,6 +361,11 @@ pub fn seg_width(ui: &Ui, labels: &[&str]) -> f32 {
 
 /// The widest a tool picker grows before a name is cut short, before scaling with the text.
 pub(super) const TOOL_W: f32 = 200.0;
+
+/// The width of a picker for one of the cutters called `names`.
+pub fn tool_width(ui: &Ui, names: &[&str]) -> f32 {
+    widgets::combo_fit(ui, names).min(TOOL_W * theme::text_scale(ui.ctx()))
+}
 
 /// The number a numeric field value holds.
 pub(super) fn number_of(v: &FieldValue) -> Option<f64> {

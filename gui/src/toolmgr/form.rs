@@ -27,35 +27,47 @@ fn units_row(
         tool_speed_mm
     };
     let sname = SPEED_UNITS[(*slot).min(SPEED_UNITS.len() - 1)].0;
-    ui.horizontal(|ui| {
-        ui.set_max_width((ui.available_width() - 1.0).max(100.0));
-        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            egui::ComboBox::from_id_salt("tspd")
-                .width(
-                    crate::widgets::combo_fit(
-                        ui,
-                        &patiocnc_core::toollib::SPEED_UNITS
-                            .iter()
-                            .map(|(n, _)| *n)
-                            .collect::<Vec<_>>(),
-                    )
-                    .max(90.0),
-                )
-                .selected_text(sname)
-                .show_ui(ui, |ui| {
-                    for (i, (n, _)) in SPEED_UNITS.iter().enumerate() {
-                        ui.selectable_value(slot, i, *n);
-                    }
-                });
-            ui.label(tr("Speeds in"));
-            ui.add_space(8.0);
-            let (c, _) = crate::zoomcard::seg2(ui, ["mm", "in"], ["", ""], *disp_in as usize);
-            if let Some(i) = c {
-                *disp_in = i == 1;
-            }
-            ui.label(tr("Show lengths in"));
+    let mut speed = |ui: &mut Ui| {
+        let names: Vec<_> = SPEED_UNITS.iter().map(|(n, _)| *n).collect();
+        let width = crate::widgets::combo_fit(ui, &names).max(90.0);
+        egui::ComboBox::from_id_salt("tspd")
+            .width(width)
+            .selected_text(sname)
+            .show_ui(ui, |ui| {
+                for (i, (n, _)) in SPEED_UNITS.iter().enumerate() {
+                    ui.selectable_value(slot, i, *n);
+                }
+            });
+        ui.label(tr("Speeds in"));
+    };
+    let mut length = |ui: &mut Ui| {
+        let (c, _) = crate::zoomcard::seg2(ui, ["mm", "in"], ["", ""], *disp_in as usize);
+        if let Some(i) = c {
+            *disp_in = i == 1;
+        }
+        ui.label(tr("Show lengths in"));
+    };
+    let words =
+        crate::panels::tw(ui, tr("Speeds in")) + crate::panels::tw(ui, tr("Show lengths in"));
+    // the list, the two buttons and the gaps
+    let narrow = words + 230.0 * crate::theme::text_scale(ui.ctx()) > ui.available_width();
+    let mut line = |add: &mut dyn FnMut(&mut Ui)| {
+        ui.horizontal(|ui| {
+            ui.set_max_width((ui.available_width() - 1.0).max(100.0));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| add(ui));
         });
-    });
+    };
+    // one line, or two where a narrow window has no room for both
+    if narrow {
+        line(&mut length);
+        line(&mut speed);
+    } else {
+        line(&mut |ui| {
+            speed(ui);
+            ui.add_space(8.0);
+            length(ui);
+        });
+    }
 }
 
 pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
@@ -110,7 +122,9 @@ pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
             // two columns of label + field pairs
             egui::Grid::new("tool_form").num_columns(5).spacing([sp, 8.0]).show(ui, |ui| {
                 // shape block: picture in the right-hand columns of the first row, painted over the rows below
-                macro_rules! side { ($first:expr) => {{
+                // the picture of the cutter stands beside the first rows where there is room for it
+                let pictured = per_row == 2 || lw + fw + 130.0 < aw;
+                macro_rules! side { ($first:expr) => { if !pictured { ui.end_row(); } else {
                     ui.allocate_exact_size(egui::vec2(gap, 1.0), Sense::hover());
                     if $first {
                         let (cell, _) = ui.allocate_exact_size(egui::vec2(10.0, 22.0), Sense::hover());
@@ -119,7 +133,7 @@ pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
                     } else { ui.label(""); }
                     ui.label("");
                     ui.end_row();
-                }}; }
+                } }; }
                 rlabel(ui, lw, tr("Shape"));
                 egui::ComboBox::from_id_salt("tshape").width(fw - 4.0).selected_text(shape_label(&t.shape)).show_ui(ui, |ui| {
                     for (key, lab) in SHAPES { if ui.selectable_label(t.shape == key, tr(lab)).clicked() {
@@ -219,7 +233,7 @@ pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
             if pen {
                 ui.add(egui::Label::new(egui::RichText::new(tr("A pen has no spindle. Line width is how wide its line is; draw speed is how fast it moves on the paper and pen down is how fast it lowers.")).weak()).wrap());
             } else {
-            ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut length is how deep the flutes reach and shank dia. the bit above them{stickout}; 0 means unknown and switches those checks off for this tool.", &[("stickout", &if app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on) { tr(", stick-out how far the tip stands below the holder") } else { "" })])).small().weak()).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(tr_f("Cut length is how deep the flutes reach and shank dia. the bit above them{stickout}; 0 means unknown.", &[("stickout", &if app.doc.data().machine.as_ref().is_some_and(|m| m.holder_on) { tr(", stick-out how far the tip stands below the holder") } else { "" })])).small().weak()).wrap());
             if let Some(m) = &app.doc.data().machine {
                 let held = m.limits().held(&t, patiocnc_core::Units::Metric);
                 if !held.what.is_empty() {
@@ -245,7 +259,8 @@ pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
                         };
                         // the help sits on both texts: a row that holds them would not get the pointer, the texts do
                         let help = tr_f("Feed / (spindle speed x flutes). A usual range for wood and plastics at this size is {lo} to {hi} {unit}/tooth; adjust it for your material and machine.", &[("lo", &format!("{:.4}", lo / per)), ("hi", &format!("{:.4}", hi / per)), ("unit", &unit_len)]);
-                        ui.horizontal(|ui| {
+                        let dir = if per_row == 1 { egui::Direction::TopDown } else { egui::Direction::LeftToRight };
+                        ui.with_layout(Layout::from_main_dir_and_cross_align(dir, Align::Min), |ui| {
                             ui.label(tr_f("{v} {unit}/tooth", &[("v", &format!("{:.4}", c / per)), ("unit", &unit_len)])).tip(help.clone());
                             ui.label(egui::RichText::new(txt).color(col)).tip(help);
                         });
@@ -271,7 +286,8 @@ pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
                             Some(s) => tr_f("T{n}, H{h} on \"{machine}\"", &[("n", &s.number), ("h", &s.length_offset.unwrap_or(s.number)), ("machine", &m.name)]),
                             None => tr_f("not in the tool rack of \"{machine}\"", &[("machine", &m.name)]),
                         };
-                        let room = (ui.available_width() - 110.0).max(60.0);
+                        let button = crate::panels::tw(ui, tr("Tool rack…")) + 30.0;
+                        let room = (aw - lw - 2.0 * sp - button).max(60.0);
                         let tip = tr("The slot this tool sits in on the project's machine (T#) and its length offset (H#). Set it on the machine's Tool rack tab.");
                         let r = ui.add(egui::Label::new(crate::widgets::elide_text(ui, &text, room)).sense(egui::Sense::hover())).tip(tip);
                         let _ = r;

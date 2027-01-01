@@ -325,7 +325,7 @@ fn output(ui: &mut Ui, doc: &mut Document, export_split: &mut Split, can_split: 
     } else {
         ""
     };
-    let text = tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe Z are set per machine (File → Machines).", &[("dialect", &d.post_name()), ("numbered", &numbered)]);
+    let text = tr_f("Output for {dialect}{numbered}. Dialect, units, line numbers and safe height are set per machine (File → Machines).", &[("dialect", &d.post_name()), ("numbered", &numbered)]);
     // a controller with one fixed system (Marlin) has nothing to choose
     let systems = d.wcs_count();
     let wcs: Vec<(&str, &str)> = patiocnc_core::model::WCS

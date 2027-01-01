@@ -95,7 +95,7 @@ A child module sees its ancestors' private items: leaving the structs that the p
 - `src/machine/`: `machines`, `grblsettings`, `toollib`, `setup`, `sample`, `setupsheet`, `backup`, `persist`, `legacy`, `sha256`.
 - Project model and editing (`model`, `ids`, `document`, `history`, `fingerprint`, `changes`, `selection`, `expand`, `arrays`,
   `parts`, `deps`): group with [editing phase 1](editing.md#phase-1--typed-edit-engine-and-journal-l), which creates `src/document/`.
-- `gui/src/dialogs/` (tool windows), `gui/src/managers/` (tool and machine managers, post and rack tabs), `gui/src/viewport/`
+- `gui/src/dialogs/` (the dialogs and the tools' own fields), `gui/src/managers/` (tool and machine managers, post and rack tabs), `gui/src/viewport/`
   (3D view, view cube, zoom card, cut cues, snapping and typed input), `gui/src/shell/` (header, icons, widgets, messages,
   preferences, updates, recovery), `gui/src/testing/` (audit, fuzz, perf, walkthrough, tips, gallery) next to `lints/`.
 

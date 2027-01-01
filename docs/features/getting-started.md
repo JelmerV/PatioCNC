@@ -33,7 +33,7 @@ The setup assistant's machine step starts with a searchable catalogue covering t
 
 - Long names: an imported file's name, a 3D model's name and the tool and file lines of an operation card end in an ellipsis (the whole name is the tooltip) instead of widening the panel. A number field that is clicked and left with its text as it was does not change the value (it used to round it to the decimals shown, which made the reset arrow appear).
 
-- Tools: a tool that changes shapes opens in the inspector with Apply and Close at the bottom. Box, Finger joint, Fit joints and Combine end when you press Apply; Offset, Fillet and chamfer, Clean up and Nest stay open to go again. Array and copy, Surface and Relief from shapes have a window of their own.
+- Tools: a tool that changes shapes opens in the inspector with Apply and Close at the bottom. Box, Finger joint, Fit joints, Combine, Tile Fill, Surface and Relief from shapes end when you press Apply; Offset, Fillet and chamfer, Clean up, Nest and Array and copy stay open to go again.
 
 ## Quick tour
 

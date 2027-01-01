@@ -1,15 +1,17 @@
 //! Relief from shapes: closed shapes get a height and a profile (flat top, rounded edge, dome, slope) and become a height map, carved by
 //! the 3D relief operation like an imported model. The relief keeps its recipe (Ext 5j): opened with no shapes selected, the
-//! window edits it (its saved settings, and OK rebuilds it); when its shapes change it is out of date, and its card offers to
+//! tool edits it (its saved settings, and Apply rebuilds it); when its shapes change it is out of date, and its card offers to
 //! rebuild it or keep it as it is. A rebuild is worked out off the GUI thread and committed only if the project did not change
 //! meanwhile; a newer one cancels it.
 use crate::app::{App, Level};
-use crate::widgets::Tip;
-use eframe::egui;
-use patiocnc_core::i18n::{tr, tr_f, tr_n};
+use crate::fields::{self, row::Section};
+use crate::theme::space;
+use eframe::egui::{self, Ui};
+use patiocnc_core::i18n::{n_, tr, tr_f, tr_n};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::reliefshapes::{self, Params, Profile};
 use patiocnc_core::selection::Selection;
+use patiocnc_core::settings::FieldKind;
 use patiocnc_core::sheets::Boards;
 use patiocnc_core::tools::ToolContext;
 
@@ -23,8 +25,10 @@ type Rebuild = (
 pub struct ReliefTool {
     pub open: bool,
     pub params: Params,
-    /// The window edits the project's relief from shapes (its settings were loaded): OK rebuilds it.
+    /// The tool edits the project's relief from shapes (its settings were loaded): Apply rebuilds it.
     pub editing: bool,
+    /// How many closed shapes were selected, at which edit version and with what selected: groups are opened up to count theirs.
+    closed: Option<(u64, Selection, usize)>,
     rebuild: Option<Rebuild>,
 }
 
@@ -172,7 +176,7 @@ impl App {
 pub type Recipe = Option<(i64, Params, Option<String>)>;
 
 /// [`patiocnc_core::commands::regen::shapes_relief`] of the project at edit version `edit_ver`, worked out once per
-/// version: it fingerprints every point of the relief's shapes, too much for every frame of its card and window.
+/// version: it fingerprints every point of the relief's shapes, too much for every frame of its card and its tool.
 pub fn recipe(ctx: &egui::Context, edit_ver: u64, d: &patiocnc_core::model::ProjectData) -> Recipe {
     type Kept = std::sync::Arc<std::sync::Mutex<crate::memo::Memo<u64, Recipe>>>;
     let kept: Kept = ctx.data_mut(|m| {
@@ -202,90 +206,160 @@ pub fn out_of_date(
     *memo.get(edit_ver, || patiocnc_core::why::relief_out_of_date(d))
 }
 
-pub fn dialog(
-    ctx: &egui::Context,
-    tools: &mut crate::app::ToolWindows,
-    doc: &crate::app::Document,
-    (sheet, boards): (ObjectId, Option<&Boards>),
-    anchor: egui::Pos2,
-) -> Option<Params> {
-    if !tools.reliefgen.open {
-        tools.clear_note("relief");
-        tools.reliefgen.editing = false;
-        return None;
-    }
-    let d = doc.data();
-    // nothing selected and a relief built from shapes: the window edits it, starting from the settings it was built with
-    let saved = recipe(ctx, doc.edit_ver(), d);
-    let n = patiocnc_core::ids::positions(d, doc.selection())
-        .into_iter()
-        .filter(|&i| {
-            d.loops
-                .get(i)
-                .is_some_and(|l| l.closed() && l.pts.len() >= 6)
-        })
-        .count();
-    let editing = n == 0 && saved.is_some();
-    if editing && !tools.reliefgen.editing {
-        if let Some((_, p, _)) = &saved {
-            tools.reliefgen.params = *p;
+pub const HELP: &[&str] = &[
+    n_("Turns the selected closed shapes into a 3D relief: each one is raised to the height you set, with the profile you choose. A shape inside another one is a hole in it, as in a pocket. Where shapes overlap, the higher one wins."),
+    n_("The relief is carved by a 3D relief operation, like an imported model. It remembers its shapes and settings: open this tool with nothing selected (or Edit… in its card) to change the settings. When its shapes change, its card says it is out of date: Rebuild makes it again from the shapes as they are now, at their place and at full size."),
+];
+
+/// How many closed shapes there are to raise, counted once for a selection.
+fn to_raise(app: &App) -> usize {
+    let known = app.tools.reliefgen.closed.as_ref();
+    known
+        .filter(|(ver, sel, _)| *ver == app.doc.edit_ver() && sel == app.doc.selection())
+        .map_or_else(|| app.closed_selection(), |(_, _, n)| *n)
+}
+
+/// Why there is nothing to raise.
+pub fn why(app: &App) -> Option<String> {
+    let none = !app.tools.reliefgen.editing && to_raise(app) == 0;
+    none.then(|| tr("Select the closed outlines to raise first").into())
+}
+
+impl App {
+    /// Commits a rebuild that is ready, and takes over the settings of a relief that the tool starts to edit: with no shape to raise
+    /// selected and a relief built from shapes, it edits that one.
+    pub fn follow_relief(&mut self, ctx: &egui::Context) {
+        self.poll_relief_rebuild();
+        if !self.tools.reliefgen.open {
+            self.tools.clear_note("relief");
+            self.tools.reliefgen.editing = false;
+            return;
+        }
+        let n = to_raise(self);
+        let met = (self.doc.edit_ver(), self.doc.selection().clone(), n);
+        self.tools.reliefgen.closed = Some(met);
+        let saved = match n {
+            0 => recipe(ctx, self.doc.edit_ver(), self.doc.data()),
+            _ => None,
+        };
+        let t = &mut self.tools.reliefgen;
+        let starts = !t.editing;
+        t.editing = saved.is_some();
+        if let Some((_, p, _)) = saved.filter(|_| starts) {
+            t.params = p;
         }
     }
-    tools.reliefgen.editing = editing;
-    let (mut apply, mut close) = (false, false);
-    egui::Window::new("Relief from shapes").frame(crate::csd::dialog_frame(ctx)).constrain_to(crate::csd::dialog_bounds(ctx)).title_bar(false).collapsible(false).movable(false).resizable(false)
-        .current_pos(crate::csd::spot(ctx, "Relief from shapes", anchor)).show(ctx, crate::csd::trapped(|ui| {
-        ui.set_width(crate::csd::dialog_w(376.0));
-        if crate::csd::dialog_header_help(ui, tr("Relief from shapes"), true, |ui| {
-            ui.label(tr("Turns the selected closed shapes into a 3D relief: each one is raised to the height you set, with the profile you choose. A shape inside another one is a hole in it, as in a pocket. Where shapes overlap, the higher one wins."));
-            ui.add_space(4.0);
-            ui.label(tr("The relief is carved by a 3D relief operation, like an imported model. It remembers its shapes and settings: open this window with nothing selected (or Edit… in its card) to change the settings. When its shapes change, its card says it is out of date: Rebuild makes it again from the shapes as they are now, at their place and at full size."));
-        }) { close = true; }
-        crate::csd::scroll(ui, 96.0, |ui| {
-        ui.label(if editing { tr("Editing the relief built from shapes: OK builds it again from its shapes with these settings.").to_string() } else if n == 0 { tr("Select one or more closed shapes first.").to_string() } else { tr_n(n as u64, "{n} closed shape selected.", "{n} closed shapes selected.") });
-        ui.add_space(6.0);
-        let rounded = tools.reliefgen.params.profile == Profile::Rounded;
-        let lw = [tr("Profile"), tr("Height"), tr("Background")].iter().copied().chain(rounded.then(|| tr("Edge width"))).map(|s| crate::panels::tw(ui, s)).fold(0.0_f32, f32::max);
-        let t = &mut tools.reliefgen;
-        egui::Grid::new("relief_grid").num_columns(2).spacing([10.0, 8.0]).show(ui, |ui| {
-            crate::toolmgr::rlabel(ui, lw, tr("Profile"));
-            ui.horizontal(|ui| {
-                let tips = [tr("A flat top at the full height, with straight sides"), tr("A flat top with a rounded rim"), tr("Round over the whole shape, highest along the middle"), tr("A straight slope up to a ridge along the middle")];
-                for ((pr, name), tip) in reliefshapes::PROFILES.iter().zip(tips) {
-                    if ui.selectable_label(t.params.profile == *pr, tr(name)).tip(tip).clicked() { t.params.profile = *pr; }
-                }
-            });
-            ui.end_row();
-            crate::toolmgr::rlabel(ui, lw, tr("Height"));
-            ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut t.params.height, 0.1, 200.0, 0.1, 2, "").tip(tr("How high the highest point stands above the lowest level")); ui.weak(crate::widgets::len_unit(ui)); });
-            ui.end_row();
-            if t.params.profile == Profile::Rounded {
-                crate::toolmgr::rlabel(ui, lw, tr("Edge width"));
-                ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut t.params.edge, 0.1, 200.0, 0.1, 2, "").tip(tr("How far in from the edge the rounding reaches")); ui.weak(crate::widgets::len_unit(ui)); });
-                ui.end_row();
+
+    pub fn apply_relief(&mut self) {
+        let p = self.tools.reliefgen.params;
+        if self.tools.reliefgen.editing {
+            self.rebuild_relief(Some(p));
+            return self.close_tool_windows();
+        }
+        match self.make_relief(&p) {
+            Ok(note) => {
+                self.tools.note = None;
+                self.say(Level::Info, note);
+                self.close_tool_windows();
             }
-            crate::toolmgr::rlabel(ui, lw, tr("Background"));
-            ui.horizontal(|ui| { crate::widgets::len(ui, [70.0, 24.0], &mut t.params.margin, 0.0, 200.0, 0.5, 2, "").tip(tr("Lowest-level material kept around the shapes, to be carved away")); ui.weak(crate::widgets::len_unit(ui)); });
-            ui.end_row();
-        });
-        let stock_t = match patiocnc_core::sheets::under_relief(doc.data()).filter(|_| editing) {
-            Some(t) => t,
-            None => stock_under(doc.data(), boards, doc.selection(), sheet),
-        };
-        if tools.reliefgen.params.height > stock_t + 1e-6 { crate::msg::line(ui, Level::Warning, &tr_f("Taller than the stock ({t}): the carving depth is held to the stock.", &[("t", &crate::widgets::fmt_len(ui, stock_t))])); }
-        if doc.data().relief.is_some() && !editing { ui.weak(tr("The project already has a relief: this replaces it.")); }
-        if let Some(m) = tools.note_for("relief") { crate::msg::line(ui, Level::Warning, m); }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(n > 0 || editing, egui::Button::new(tr("OK"))).on_disabled_hover_text(tr("Select the closed outlines to raise first")).on_hover_text(tr("Make the relief and close the window")).clicked() { apply = true; }
-            if ui.button(tr("Cancel")).clicked() { close = true; }
-        });
-        });
-    }));
-    if close {
-        tools.reliefgen.open = false;
+            Err(e) => self.tools.note = Some(("relief", e)),
+        }
     }
-    apply.then_some(tools.reliefgen.params)
+}
+
+const fn up_to_200(min: f64, speed: f64) -> FieldKind {
+    FieldKind::Length {
+        min,
+        max: 200.0,
+        speed,
+        decimals: 2,
+    }
+}
+
+impl App {
+    pub fn relief_form(&mut self, ui: &mut Ui) {
+        let app = self;
+        let n = to_raise(app);
+        let editing = app.tools.reliefgen.editing;
+        ui.label(if editing {
+            tr("Editing the relief built from shapes: Apply builds it again from its shapes with these settings.").to_string()
+        } else if n == 0 {
+            tr("Select one or more closed shapes first.").to_string()
+        } else {
+            tr_n(
+                n as u64,
+                "{n} closed shape selected.",
+                "{n} closed shapes selected.",
+            )
+        });
+        ui.add_space(space::S);
+        let p = &mut app.tools.reliefgen.params;
+        let names: Vec<&str> = (reliefshapes::PROFILES.iter())
+            .map(|(_, name)| tr(name))
+            .collect();
+        let now = reliefshapes::PROFILES
+            .iter()
+            .position(|(profile, _)| *profile == p.profile)
+            .unwrap_or(0);
+        let mut chosen = None;
+        let wide = crate::widgets::combo_fit(ui, &names);
+        let mut section = Section::new("relief_form")
+            .custom("profile", tr("Profile"), wide, |ui, w| {
+                let tips = [
+                    tr("A flat top at the full height, with straight sides"),
+                    tr("A flat top with a rounded rim"),
+                    tr("Round over the whole shape, highest along the middle"),
+                    tr("A straight slope up to a ridge along the middle"),
+                ];
+                let (c, r) = fields::choice(ui, "relief_profile", w, &names, &tips, now);
+                chosen = c;
+                r
+            })
+            .number("height", tr("Height"), up_to_200(0.1, 0.1), &mut p.height)
+            .tip(tr(
+                "How high the highest point stands above the lowest level",
+            ));
+        if p.profile == Profile::Rounded {
+            section = section
+                .number("edge", tr("Edge width"), up_to_200(0.1, 0.1), &mut p.edge)
+                .tip(tr("How far in from the edge the rounding reaches"));
+        }
+        section
+            .number(
+                "margin",
+                tr("Background"),
+                up_to_200(0.0, 0.5),
+                &mut p.margin,
+            )
+            .tip(tr(
+                "Lowest-level material kept around the shapes, to be carved away",
+            ))
+            .show(ui);
+        if let Some((profile, _)) = chosen.and_then(|i| reliefshapes::PROFILES.get(i)) {
+            p.profile = *profile;
+        }
+        let height = p.height;
+        let boards = patiocnc_core::sheets::several(app.doc.data()).then(|| app.boards());
+        let d = app.doc.data();
+        let under = patiocnc_core::sheets::under_relief(d).filter(|_| editing);
+        let thick = under.unwrap_or_else(|| {
+            let (sel, sheet) = (app.doc.selection(), app.active_sheet());
+            stock_under(d, boards.as_deref(), sel, sheet)
+        });
+        if height > thick + 1e-6 {
+            ui.add_space(space::S);
+            let t = crate::widgets::fmt_len(ui, thick);
+            let held = tr_f(
+                "Taller than the stock ({t}): the carving depth is held to the stock.",
+                &[("t", &t)],
+            );
+            crate::msg::line(ui, Level::Warning, &held);
+        }
+        if d.relief.is_some() && !editing {
+            ui.add_space(space::S);
+            ui.weak(tr("The project already has a relief: this replaces it."));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -329,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn a_relief_from_shapes_is_rebuilt_off_the_thread_and_its_window_edits_it() {
+    fn a_relief_from_shapes_is_rebuilt_off_the_thread_and_its_tool_edits_it() {
         let mut a = App::new(None);
         a.edit(None, |d| {
             d.loops = vec![patiocnc_core::shapes::new_circle([50.0, 50.0], 20.0, None)];
@@ -365,27 +439,19 @@ mod tests {
         );
         let (_, _, stale) = patiocnc_core::commands::regen::shapes_relief(a.doc.data()).unwrap();
         assert!(stale.is_none());
-        // opened with nothing selected, the window edits it with the settings it was built with
+        // opened with nothing selected, the tool edits it with the settings it was built with
         a.doc.set_selection(Default::default());
         a.tools.reliefgen.params = Params::default();
         a.tools.reliefgen.open = true;
         let ctx = egui::Context::default();
-        let _ = crate::headless::run_pass(&ctx, egui::RawInput::default(), |ctx| {
-            dialog(
-                ctx,
-                &mut a.tools,
-                &a.doc,
-                (ObjectId::NONE, None),
-                egui::Pos2::ZERO,
-            );
-        });
+        a.follow_relief(&ctx);
         assert!(a.tools.reliefgen.editing);
         assert_eq!(a.tools.reliefgen.params.profile, Profile::Rounded);
         assert!((a.tools.reliefgen.params.height - 6.0).abs() < 1e-9);
     }
 
     #[test]
-    fn the_window_measures_against_the_sheet_under_the_shapes() {
+    fn the_tool_measures_against_the_sheet_under_the_shapes() {
         use patiocnc_core::{ids, shapes};
         let mut d = shapes::blank_project().data;
         d.loops.clear();

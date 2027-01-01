@@ -4,7 +4,7 @@ use super::*;
 #[derive(Default)]
 pub(in super::super) struct SecondOut {
     pub changed: bool,
-    pub open_tools: bool,
+    pub open_tools: Option<Setting>,
 }
 
 /// The second tool (Tool): a V-carve's floor, an inlay's flat end mill.
@@ -23,6 +23,7 @@ pub(in super::super) fn second_tool_rows(
     let tool2 = p.tool2.clone();
     let can_clear = opkind::can_clear(k, Setting::Tool2) && tool2.is_some();
     let mut pk = None;
+    let now = p.clone();
     let mut s = card_section("op_tool2", id, lmin)
         .custom(
             "tool2",
@@ -36,7 +37,7 @@ pub(in super::super) fn second_tool_rows(
                     &shown,
                     tool2.as_deref(),
                     ctx,
-                    |t| t.shape == "flat",
+                    |t| opkind::edit::tool_fits(&now, Setting::Tool2, t, tools),
                     &mut pk,
                 )
             },
@@ -57,7 +58,7 @@ pub(in super::super) fn second_tool_rows(
             opkind::on_change(k, Setting::Tool2, p);
             res.changed = true;
         }
-        Some(Picked::Manage) => res.open_tools = true,
+        Some(Picked::Manage) => res.open_tools = Some(Setting::Tool2),
         None => {}
     }
     if out.reset("tool2") {

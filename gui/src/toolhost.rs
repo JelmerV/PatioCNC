@@ -15,11 +15,15 @@
 //! its choices for single joints again when the tool meets another selection. [`above`] puts lines over the form (which
 //! sheets Nest fills).
 //!
+//! The tools that are not registered (`app::tool_windows::OWN_TOOLS`: Array, Tile Fill, Surface, Relief from shapes) have the same place
+//! and the same lifecycle: [`Task`] is whichever of the two is open.
+//!
 //! A tool that finds a better plan the longer it looks (Nest) is planned in the background while it is open ([`search`]).
 mod nest;
 pub mod panel;
 mod search;
-use crate::app::{App, Level};
+use crate::app::tool_windows::{OwnTool, OWN_TOOLS};
+use crate::app::{App, Level, ToolWin};
 use eframe::egui;
 use patiocnc_core::commands::{fit_joints::SetAt, Outcome};
 use patiocnc_core::document::edit::EditError;
@@ -536,14 +540,45 @@ pub(crate) fn plans_on_apply_only(app: &App, d: &ToolDescriptor) -> bool {
     n > crate::preview::MAX_SHAPES
 }
 
+/// An open tool that has the inspector's place: a registered shape tool, or one of [`OWN_TOOLS`].
+#[derive(Clone, Copy)]
+pub enum Task {
+    Shape(&'static dyn ShapeTool),
+    Own(&'static OwnTool),
+}
+
+impl Task {
+    pub fn id(self) -> ToolWin {
+        match self {
+            Task::Shape(t) => ToolWin::Shape(t.descriptor().id),
+            Task::Own(t) => t.id,
+        }
+    }
+
+    /// The name its note, its preview and its panel go by.
+    pub fn key(self) -> &'static str {
+        match self {
+            Task::Shape(t) => t.descriptor().id.0,
+            Task::Own(t) => t.key,
+        }
+    }
+}
+
 /// The open tool that is a task in the inspector's place, not one with a face of its own.
-pub fn task(app: &App) -> Option<&'static dyn ShapeTool> {
-    open_tool(app).filter(|t| face(t.descriptor().id).is_none())
+pub fn task(app: &App) -> Option<Task> {
+    if let Some(t) = open_tool(app) {
+        return face(t.descriptor().id).is_none().then_some(Task::Shape(t));
+    }
+    let own = OWN_TOOLS.iter().find(|t| (t.is_open)(&app.tools));
+    own.map(Task::Own)
 }
 
 /// What the open task has to work on: `None` when it lacks the shapes it needs, else the set it edits, if it edits one.
 pub fn works_on(app: &App) -> Option<Option<SetAt>> {
-    let d = task(app)?.descriptor();
+    let d = match task(app)? {
+        Task::Shape(t) => t.descriptor(),
+        Task::Own(t) => return (t.why)(app).is_none().then_some(None),
+    };
     if app.shape_tool_why(d).is_some() {
         return None;
     }
@@ -554,6 +589,9 @@ pub fn works_on(app: &App) -> Option<Option<SetAt>> {
 /// Once a frame: the open tool follows the document and its values, whether its panel is on screen or put away, and tools that
 /// are not open leave nothing on the drawing.
 pub fn follow(ctx: &egui::Context, app: &mut App) {
+    for t in OWN_TOOLS {
+        (t.follow)(ctx, app);
+    }
     let open = open_tool(app);
     for other in tools::REGISTRY {
         let id = other.descriptor().id;

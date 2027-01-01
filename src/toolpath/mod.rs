@@ -83,7 +83,7 @@ pub struct Output {
     pub tab_marks: Vec<TabMark>,
     /// The lines are numbered (`N10 …`; the post's `line_numbers` property): `summary::add_header` numbers its header too.
     pub numbered: bool,
-    /// The post's file extension (without the dot) and line ending: how the program is written to a file (`write_program`).
+    /// The post's file extension (without the dot) and line ending: how the program is written to a file (`save_program`).
     pub extension: String,
     pub line_ending: crate::post::LineEnding,
     /// Comment syntax for summary and split-file annotations added after rendering.
@@ -162,13 +162,6 @@ impl Output {
         } else {
             path.with_extension(&self.extension)
         }
-    }
-
-    /// Writes the program to `path` (with the post's extension when the path has none): `program_text`. Returns the path written.
-    pub fn write_program(&self, path: &std::path::Path) -> std::io::Result<std::path::PathBuf> {
-        let p = self.file_path(path);
-        self.save_program(&p)?;
-        Ok(p)
     }
 
     /// Writes the program to exactly `path`, atomically, streamed through a buffer ([`Output::stream_program`]).

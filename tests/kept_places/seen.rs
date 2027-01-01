@@ -269,6 +269,16 @@ fn frame(l: &LoopData) -> Option<[P; 3]> {
     Some([[x, y], [x + w * c, y + w * s], [x - up * s, y + up * c]])
 }
 
+/// The four sides and four round corners of a rectangle that is a polyline, which has as many points for each corner.
+fn rounded(l: &LoopData) -> Option<Line> {
+    let pts = shapes::points(l);
+    let n = pts.len() / 4;
+    (l.rc.is_some() && !l.is_native() && n > 1).then(|| {
+        let ends = (0..4).flat_map(|k| [k * n, k * n + n - 1]);
+        Line::new(pts, true, ends.collect())
+    })
+}
+
 /// The shapes of `d` as they are cut, those that are left out included, each with its places.
 pub fn seen(d: &ProjectData) -> Vec<Seen> {
     let mut all = d.clone();
@@ -316,7 +326,8 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
             top: r.instance,
             within: r.within,
             nth,
-            curve: (lifted.as_ref()).filter(|_| !l.is_native()).map(Line::of),
+            curve: rounded(l)
+                .or_else(|| (lifted.as_ref()).filter(|_| !l.is_native()).map(Line::of)),
             native: l.is_native(),
             frame: lifted.as_ref().and_then(frame),
             line,

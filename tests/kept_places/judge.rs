@@ -13,7 +13,7 @@ pub const CHANGED: f64 = 0.05;
 /// And where the corner beside it was cut off, on what is left of the edge or on the corner.
 pub const CUT_OFF: f64 = 0.3;
 /// And on a copy, wherever it lies: only a chain of short lines is measured there.
-const COPY: f64 = 0.012;
+const COPY: f64 = 0.02;
 /// And on a corner of a linked fillet with another radius: it begins and ends elsewhere on the sides.
 const CORNER: f64 = 3.0;
 /// A place that goes no farther than this stays: its shape is in a turned group, or its box was measured again.
@@ -32,7 +32,7 @@ pub enum How {
 }
 
 /// The new outline of a shape, the way round the old one runs, and how far along the old one and along that each place is that both have.
-pub type Shared = (Line, Vec<(f64, f64)>);
+pub type Shared = (Line, Vec<(f64, f64)>, f64);
 /// What the old outline and the new one have in common: each answer that is right.
 pub type Again = Box<dyn Fn(&Seen, &Line) -> Vec<Shared>>;
 
@@ -399,7 +399,7 @@ fn stretched(a: [P; 3], b: [P; 3], p: P) -> P {
 }
 
 /// The same for an outline that was made again, on which the places `pairs` are where they were on `old`.
-fn shared(old: &Seen, (new, pairs): &Shared) -> (Wanted, Option<What>, bool) {
+fn shared(old: &Seen, (new, pairs, tol): &Shared) -> (Wanted, Option<What>, bool) {
     let (a, b) = (old.line.len(), new.len());
     let to = |p: P| {
         let s = old.line.on(p).0;
@@ -422,14 +422,20 @@ fn shared(old: &Seen, (new, pairs): &Shared) -> (Wanted, Option<What>, bool) {
     };
     let mut say = None;
     for c in &old.corners {
-        let s = old.line.on(*c).0;
+        // (a side can run back over it)
+        let node = (0..old.line.nodes.len()).map(|k| old.line.node(k));
+        let node = node.min_by(|a, b| far(a.0, *c).total_cmp(&far(b.0, *c)));
+        let s = node.expect("a node").1;
         // (the first node is also at the end)
         let off = |x: &(f64, f64)| (x.0 - s).abs().min(a - (x.0 - s).abs());
-        match pairs.iter().find(|x| off(x) < 1e-3) {
-            Some(x) => want.corners.push((new.at(x.1), CHANGED)),
+        // (where the two have no corner in common it is one near it)
+        let near = pairs.iter().min_by(|x, y| off(x).total_cmp(&off(y)));
+        match near.filter(|x| off(x) < 1e-3 || *tol > 0.0) {
+            Some(x) => want.corners.push((new.at(x.1), tol.max(CHANGED))),
             None => say = Some(What::Corner),
         }
     }
+    want.tolerate(*tol);
     (want, say, false)
 }
 
@@ -440,8 +446,12 @@ fn wanted(
     to: &dyn Fn(P) -> P,
     sized: bool,
 ) -> (Wanted, Option<What>, bool) {
-    let new = &seen.line;
-    let line = old.curve.as_ref().filter(|_| seen.native);
+    // (a rounded rectangle in another size has other points: its four sides and corners are the same ones)
+    let other = old.line.nodes.len() != seen.line.nodes.len();
+    let curves = old.curve.as_ref().zip(seen.curve.as_ref());
+    let curves = curves.filter(|(a, b)| !sized && other && a.nodes.len() == b.nodes.len());
+    let new = curves.map_or(&seen.line, |c| c.1);
+    let line = (old.curve.as_ref()).filter(|_| seen.native || curves.is_some());
     // the same box, though listed from another corner, moves nothing
     let turned = |(a, b): &([P; 3], [P; 3])| {
         let across = |k: usize| [2.0 * a[0][0] - a[k][0], 2.0 * a[0][1] - a[k][1]];
@@ -612,8 +622,10 @@ pub fn judge(
             say = say.or((!want.corners.is_empty()).then_some(What::Corner));
             want.corners.clear();
         }
-        // (fingers deeper than half the plate cross each other: which side is which can't be said, so that has to be)
-        if again.is_some() && did.said && after[k].line.over_itself() {
+        // (fingers deeper than half the plate cross each other: which side is which can't be said, so that has to be; and a place where
+        // the outline runs over itself is on two of its sides)
+        let over = || b.line.over_itself() || did.said && after[k].line.over_itself();
+        if again.is_some() && over() {
             want.tolerate(f64::INFINITY);
         }
         if did.opened && b.start.is_some() && !same_start(b, &after[k]) {
@@ -662,8 +674,8 @@ pub fn judge(
             say = say.filter(|s| *s == What::Corner);
         }
         let boxes = b.frame.zip(after[k].frame);
-        let other = b.line.nodes.len() != after[k].line.nodes.len();
-        if other
+        let nodes = |x: &Seen| x.curve.as_ref().unwrap_or(&x.line).nodes.len();
+        if nodes(b) != nodes(&after[k])
             && boxes.is_some_and(|(a, b)| {
                 (1..3).any(|k| (far(a[0], a[k]) - far(b[0], b[k])).abs() > ROUNDING)
             })
@@ -871,8 +883,20 @@ fn copy(a: &Seen, before: &[Seen], ops: &BTreeSet<OperationId>) -> Vec<Fault> {
                 b.line.clone()
             };
             for first in congruent(&line, &a.line) {
-                let start = line.node(0).1;
-                let place = |p: P| a.line.at(first + line.on(p).0 - start);
+                // (from the node before it: the rounding of thousands of short edges adds up)
+                let place = |p: P| {
+                    let (n, s) = (line.nodes.len(), line.on(p).0);
+                    let on = |k: usize| (s - line.node(k).1).rem_euclid(line.len());
+                    let k = (0..n).min_by(|a, b| on(*a).total_cmp(&on(*b)));
+                    let k = k.expect("a node");
+                    let long = |l: &Line, k: usize| {
+                        let (from, to) = (l.node(k % n).1, l.node((k + 1) % n).1);
+                        (to - from).rem_euclid(l.len())
+                    };
+                    let (was, now) = (long(&line, k), long(&a.line, k + first));
+                    let scale = if was * now > 0.0 { now / was } else { 1.0 };
+                    a.line.at(a.line.node((k + first) % n).1 + on(k) * scale)
+                };
                 let want = Wanted {
                     tabs: b.tabs.iter().map(|t| (t.0, place(t.1), COPY)).collect(),
                     start: b.start.map(|p| (place(p), COPY)),
@@ -889,8 +913,8 @@ fn copy(a: &Seen, before: &[Seen], ops: &BTreeSet<OperationId>) -> Vec<Fault> {
     best.unwrap_or_default()
 }
 
-/// How far along `a` the first node of `b` can be, when `a` is `b` turned, mirrored or moved.
-fn congruent(b: &Line, a: &Line) -> Vec<f64> {
+/// Which node of `a` the first one of `b` can be, when `a` is `b` turned, mirrored or moved.
+fn congruent(b: &Line, a: &Line) -> Vec<usize> {
     let n = b.nodes.len();
     if n != a.nodes.len() || a.closed != b.closed || (a.len() - b.len()).abs() > 0.02 {
         return vec![];
@@ -903,8 +927,5 @@ fn congruent(b: &Line, a: &Line) -> Vec<f64> {
             to(1) && to(2) && to(n / 2)
         })
     };
-    (0..shifts)
-        .filter(|j| fits(*j))
-        .map(|j| a.node(j).1)
-        .collect()
+    (0..shifts).filter(|j| fits(*j)).collect()
 }

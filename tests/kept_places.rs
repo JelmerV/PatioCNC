@@ -274,7 +274,10 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::set_machine", Other("the machine")),
     ("project::set_machine_keeping_post", Other("the machine")),
     ("project::set_notes", Other("the notes")),
-    ("project::set_stock", Runs(&[whole::operations])),
+    (
+        "project::set_stock",
+        Runs(&[whole::thickness, whole::operations]),
+    ),
     ("regen::build_relief", Other("the 3D model")),
     (
         "regen::commit_plan",

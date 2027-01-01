@@ -515,25 +515,60 @@ pub fn operations(s: &mut Stage) -> Option<Did> {
     };
     panel::apply(&mut s.doc, &intent).ok()?;
     s.doc.end_continuous();
-    // another thickness makes the boxes and finger joints again
+    let did = cut_again(s, false);
+    Some(if matches!(intent, Intent::Stock(_)) {
+        // (a slot for a divider can go with it)
+        did.named("project::set_stock").fewer()
+    } else {
+        did
+    })
+}
+
+/// The stock in another thickness: typed, or dragged through others and back to what it was. A slot for a divider can go with it.
+pub fn thickness(s: &mut Stage) -> Option<Did> {
+    let was = s.doc.data().stock.clone();
+    let of = |t: f64| Stock { t, ..was.clone() };
+    let some = |s: &mut Stage| s.r.of(&[3.0, 4.0, 5.0, 6.0, 9.0, 12.0]);
+    if s.r.chance(2) {
+        let t = some(s)?;
+        project::set_stock(&mut s.doc, of(t), false).ok()?;
+        return Some(cut_again(s, false).fewer());
+    }
+    let mut at = was.t;
+    let to = [some(s)?, some(s)?, was.t];
+    for to in to {
+        while at != to {
+            at += (to - at).clamp(-0.7, 0.7);
+            project::set_stock(&mut s.doc, of(at), true).ok()?;
+        }
+    }
+    s.doc.end_continuous();
+    Some(cut_again(s, true).fewer())
+}
+
+/// Another thickness makes the boxes and finger joints again.
+fn cut_again(s: &Stage, dragged: bool) -> Did {
     let d = s.doc.data();
     let boxes = |g: &[ShapeGroup]| -> Vec<i64> {
         let made = g.iter().filter(|g| g.generated.is_some());
         made.map(|g| g.id).collect()
     };
+    // (one that could not be cut again has no fingers now)
+    let had = |id| {
+        s.before()
+            .loops
+            .iter()
+            .any(|l| l.id == id && l.fj.is_some())
+    };
     let drawing = std::iter::once((&d.loops, &d.groups));
     let plates = drawing.chain(d.parts.iter().map(|p| (&p.loops, &p.groups)));
     let plates = plates.flat_map(|(loops, groups)| {
         let made = boxes(groups);
-        let is = move |l: &&LoopData| l.fj.is_some() || l.grp.is_some_and(|g| made.contains(&g));
+        let in_box = move |l: &LoopData| l.grp.is_some_and(|g| made.contains(&g));
+        let is = move |l: &&LoopData| l.fj.is_some() || had(l.id) || in_box(l);
         loops.iter().filter(is).map(|l| l.id)
     });
-    let did = Did::edit().again(plates.collect(), made::plate);
-    Some(if matches!(intent, Intent::Stock(_)) {
-        did.named("project::set_stock")
-    } else {
-        did
-    })
+    Did::edit().again(plates.collect(), made::plates(s.before(), d, dragged))
 }
 
 pub fn more_operations(s: &mut Stage) -> Option<Did> {

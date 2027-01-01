@@ -574,7 +574,8 @@ pub fn fingers(s: &mut Stage) -> Option<Did> {
         set.push((fingers::DIAMETER, FieldValue::Length(1.0)));
     }
     s.tool(&fingers::FINGERS, &set, [id].into());
-    Some(Did::edit().again([id].into(), made::plate))
+    let cut = made::plates(s.before(), s.doc.data(), false);
+    Some(Did::edit().again([id].into(), cut))
 }
 
 pub fn box_edited(s: &mut Stage) -> Option<Did> {
@@ -604,7 +605,8 @@ pub fn box_edited(s: &mut Stage) -> Option<Did> {
         .ok()?;
     commands::regen::edit_box(&mut s.doc, key, &v).ok()?;
     // (a lid or a divider that goes takes its tabs with it, and so does the slot it was in)
-    Some(Did::edit().again(ids, made::plate).fewer())
+    let cut = made::plates(s.before(), s.doc.data(), false);
+    Some(Did::edit().again(ids, cut).fewer())
 }
 
 /// The joints of the plates of a box fitted to the stock or to another thickness, and fitted again after that.
@@ -661,7 +663,7 @@ pub fn joints_fitted(s: &mut Stage) -> Option<Did> {
             let _ = fit::fit_selection(&mut s.doc, &ids, &params).ok()?.value;
         }
     }
-    Some(Did::edit().again(ids, made::plate))
+    Some(Did::edit().again(ids, made::fitted))
 }
 
 pub fn shapes_added(s: &mut Stage) -> Option<Did> {

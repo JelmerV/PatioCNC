@@ -145,6 +145,18 @@ fn over_itself(r: &mut Rng, c: P, x: P) -> [LoopData; 2] {
     })
 }
 
+/// Long, narrow plates with round corners, polylines and now and then a curve: another width leaves most of their outline where it was.
+fn long(r: &mut Rng) -> [LoopData; 2] {
+    [([400.0, 60.0], 8.0), ([300.0, 18.0], 5.0)].map(|([w, h], most)| {
+        let a = [r.from(10.0, 30.0), 1000.0 + 2.0 * h + r.from(0.0, 9.0)];
+        let (b, radius) = ([a[0] + w, a[1] + h], r.from(2.0, most));
+        match r.chance(4) {
+            true => (Drawing::Rect { a, b, radius }).shape().expect("a plate"),
+            false => shapes::new_rect(a, b, radius, None),
+        }
+    })
+}
+
 /// An open path round `c`, a polyline or a curve.
 fn open(r: &mut Rng, c: P) -> LoopData {
     let v = corners(r, c, 5);
@@ -361,12 +373,31 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
         assign(&mut doc, &made, ops[0]);
         all.extend(made);
     }
+    if seed % 4 == 1 {
+        let made = commands::add_shapes(&mut doc, None, long(r).into());
+        let made = made.expect("shapes").value;
+        assign(&mut doc, &made, ops[0]);
+        all.extend(made);
+    }
     if seed.is_multiple_of(4) {
+        // (the first is the box of the form)
+        let sizes = [
+            [120.0, 80.0, 50.0],
+            [120.0, 80.0, 80.0],
+            [200.0, 120.0, 80.0],
+            [160.0, 100.0, 70.0],
+        ];
+        let [w, d, h] = sizes[r.below(4)];
+        let finger = r.of(&[10.0, 10.0, 8.0, 15.0, 20.0]).expect("a width");
+        let t = r.of(&[12.0, 5.0, 9.0]).expect("a thickness");
+        scripted::run(&mut doc, None, |d| d.stock.t = t).expect("a stock");
+        let between = if h < 6.0 * t { 0 } else { r.below(3) as i64 };
         let set = [
-            (boxes::WIDTH, FieldValue::Length(120.0)),
-            (boxes::DEPTH, FieldValue::Length(80.0)),
-            (boxes::HEIGHT, FieldValue::Length(80.0)),
-            (boxes::DIV_W, FieldValue::Count(r.below(3) as i64)),
+            (boxes::WIDTH, FieldValue::Length(w)),
+            (boxes::DEPTH, FieldValue::Length(d)),
+            (boxes::HEIGHT, FieldValue::Length(h)),
+            (boxes::FINGER, FieldValue::Length(finger)),
+            (boxes::DIV_W, FieldValue::Count(between)),
         ];
         let v = values(&boxes::BOX, &set);
         doc.sel_mut().clear();

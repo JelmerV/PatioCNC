@@ -97,6 +97,7 @@ pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec
             [stock.w, stock.h] = [now.w, now.h];
         }
         if now != stock {
+            // (`Restocked::from` is not needed: several sheets keep their size and one does not move, so the sets are made again in place)
             let done = layout::restock(d, k, stock);
             notes.extend(done.map_or_else(|e| Some(e.to_string()), |done| done.note));
         }

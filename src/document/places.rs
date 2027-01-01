@@ -25,11 +25,10 @@ pub(super) struct Copies {
 }
 
 impl Copies {
-    /// `old` after the first half of a step that moves it and then makes it again: a place is looked for from there, or it would stay behind
-    /// on an edge that happens to come where it was.
-    fn moved<'a>(&'a self, old: &'a LoopData) -> &'a LoopData {
-        let from = self.from.iter().find(|l| l.id == old.id);
-        from.filter(|l| places::same_edges(old, l)).unwrap_or(old)
+    /// Shape `id` halfway a step that changes it and then makes it again: as the change left it. The places a command writes are on this
+    /// outline, and from here they go on to the last one.
+    fn half(&self, id: ObjectId) -> Option<&LoopData> {
+        self.from.iter().find(|l| l.id == id)
     }
 
     /// The shapes that the step added and then made again.
@@ -170,35 +169,34 @@ struct First {
 }
 
 /// The shapes with places that the frames of the open gesture changed. Each frame is counted from the first, not from the one before:
-/// a drag there and back leaves every tab where it was.
+/// a drag there and back leaves every tab where it was. With them comes what [`mend`] had to say.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Gesture(HashMap<ObjectId, First>);
+pub(super) struct Gesture(HashMap<ObjectId, First>, Told);
 
 impl Gesture {
-    /// What shape `old` was when the gesture began comes along when a frame moves it, to `half` before it was made again there, or as
-    /// `new`: where this frame and later ones leave a place is looked for from there.
-    fn along(&mut self, old: &LoopData, half: &LoopData, new: &LoopData) {
+    /// What shape `old` was when the gesture began comes along when a frame moves it to `now`: where this frame and later ones leave a
+    /// place is looked for from there. What a frame changes otherwise before it makes the shape again (`half`) is where the gesture begins
+    /// for it from then on.
+    fn along(&mut self, old: &LoopData, now: &LoopData, half: bool) {
         let Some(first) = self.0.get_mut(&old.id) else {
             return;
         };
-        let now = match places::same_edges(old, new) {
-            true => new,
-            false => half,
-        };
         let (a, b) = (old.nodes(), now.nodes());
         let by = |(p, q): (&[i64; 2], &[i64; 2])| [q[0] - p[0], q[1] - p[1]];
-        let Some(all) = a.iter().zip(&b).map(by).next().filter(|v| *v != [0; 2]) else {
-            return;
-        };
+        let all = a.iter().zip(&b).map(by).next().unwrap_or([0; 2]);
         let same = |v: [i64; 2]| (0..2).all(|k| (v[k] - all[k]).abs() <= 1);
         if a.len() == b.len() && a.iter().zip(&b).map(by).all(same) {
-            let [dx, dy] = all.map(|v| v as f64 / crate::shapes::S);
-            crate::shapes::translate(Arc::make_mut(&mut first.old), dx, dy);
+            if all != [0; 2] {
+                let [dx, dy] = all.map(|v| v as f64 / crate::shapes::S);
+                crate::shapes::translate(Arc::make_mut(&mut first.old), dx, dy);
+            }
+        } else if half {
+            self.0.remove(&old.id);
         }
     }
 
     pub(super) fn told(&self) -> Told {
-        let mut all = Told::default();
+        let mut all = self.1.clone();
         // in the order of the ids, as a step says it
         let ids: BTreeMap<ObjectId, &First> = self.0.iter().map(|(id, f)| (*id, f)).collect();
         ids.values().for_each(|f| all.add(&f.told));
@@ -269,18 +267,30 @@ pub(super) fn keep(
             _ => {}
         }
     }
-    mend(d, changes);
-    gesture.map_or(told, |g| g.told())
+    let mended = mend(d, changes);
+    debug_assert!(mended == Told::default(), "not on their shapes: {mended:?}");
+    match gesture {
+        Some(g) => {
+            g.1.add(&mended);
+            g.told()
+        }
+        None => {
+            told.add(&mended);
+            told
+        }
+    }
 }
 
 /// Every place an edit writes is on an edge that is there: an edit that makes another is a fault, which a test stops at. The app keeps
-/// the tab or start, at that share of the way round.
-fn mend(d: &ProjectData, changes: &mut [Change]) {
+/// the tab or start, at that share of the way round, and says that it moved.
+fn mend(d: &ProjectData, changes: &mut [Change]) -> Told {
+    let mut told = Told::default();
     let put = |l: &LoopData, p: &mut Place| {
-        if !places::has(l, p) {
-            debug_assert!(false, "{p:?} is not on {l:?}");
+        let off = !places::has(l, p);
+        if off {
             *p = places::round(l, p.at).unwrap_or(*p);
         }
+        off
     };
     let mut made: HashMap<ObjectId, LoopData> = HashMap::new();
     let tabs = |c: &Change| match c {
@@ -297,7 +307,9 @@ fn mend(d: &ProjectData, changes: &mut [Change]) {
         match c {
             Change::Shape(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
                 if let Some(mut s) = value.start {
-                    put(value, &mut s);
+                    if put(value, &mut s) {
+                        told.start = Some(true);
+                    }
                     value.start = Some(s);
                 }
                 if any {
@@ -307,14 +319,18 @@ fn mend(d: &ProjectData, changes: &mut [Change]) {
             Change::Part(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
                 for l in value.loops.iter_mut() {
                     if let Some(mut s) = l.start {
-                        put(l, &mut s);
+                        if put(l, &mut s) {
+                            told.start = Some(true);
+                        }
                         l.start = Some(s);
                     }
                 }
                 let PartDef { loops, tabs, .. } = value;
                 for t in tabs {
                     if let Some(l) = loops.iter().find(|l| l.id == t.s) {
-                        put(l, &mut t.place);
+                        if put(l, &mut t.place) {
+                            told.moved(l);
+                        }
                     }
                 }
             }
@@ -322,7 +338,7 @@ fn mend(d: &ProjectData, changes: &mut [Change]) {
         }
     }
     if !any {
-        return;
+        return told;
     }
     let loops: HashMap<ObjectId, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
     for c in changes {
@@ -332,10 +348,13 @@ fn mend(d: &ProjectData, changes: &mut [Change]) {
         };
         for t in value.p.tab_pts.iter_mut().flatten() {
             if let Some(l) = made.get(&t.s).or_else(|| loops.get(&t.s).copied()) {
-                put(l, &mut t.place);
+                if put(l, &mut t.place) {
+                    told.moved(l);
+                }
             }
         }
     }
+    told
 }
 
 /// Whether every tab and start of `d` is on an edge its shape has.
@@ -528,6 +547,32 @@ fn after(
     Some(got)
 }
 
+/// [`after`] for a batch that can make the shape again after it changed it, with `half` the shape in between (`Copies::half`): first what
+/// the change made of the places, those the command put there itself included, and then what the new outline makes of these.
+#[allow(clippy::too_many_arguments)]
+fn after_both(
+    old: &LoopData,
+    half: Option<&LoopData>,
+    new: &LoopData,
+    now: &Places,
+    batch: Places,
+    gesture: &mut Option<&mut Gesture>,
+    told: &mut Told,
+) -> Option<Places> {
+    if let Some(g) = gesture {
+        g.along(old, half.unwrap_or(new), half.is_some());
+    }
+    let Some(half) = half else {
+        return after(old, new, now, &batch, gesture, told);
+    };
+    let batch = Places {
+        start: half.start,
+        ..batch
+    };
+    let there = after(old, half, now, &batch, &mut None, told).unwrap_or(batch);
+    after(half, new, &there, &there, gesture, told).or(Some(there))
+}
+
 /// How many manual tabs an edit left out of those it took from an outline it replaced or took away: whether another is where one
 /// was, or not. `was` and `now` are where the tabs were and are.
 fn count_lost(told: &mut Told, was: &[[f64; 2]], now: &[[f64; 2]], lost: usize) {
@@ -569,10 +614,9 @@ fn loose(
 ) {
     let mut olds: HashMap<ObjectId, &LoopData> = (d.loops.iter())
         .filter(|l| held.contains(&l.id))
-        .map(|l| (l.id, copies.moved(l)))
+        .map(|l| (l.id, l))
         .collect();
-    let drawn: HashMap<ObjectId, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
-    let added = copies.added(|id| drawn.contains_key(&id));
+    let added = copies.added(|id| d.loops.iter().any(|l| l.id == id));
     let added: HashMap<ObjectId, &LoopData> = added.into_iter().map(|l| (l.id, l)).collect();
     // the list of tabs of each operation as the batch leaves it, and where it says so
     let mut lists: BTreeMap<OperationId, (Vec<TabPt>, Option<usize>)> = BTreeMap::new();
@@ -613,7 +657,7 @@ fn loose(
             _ => None,
         })
         .collect();
-    lost(d, changes, copied, &olds, &lists, told);
+    lost(d, changes, copies, copied, &olds, &lists, told);
     olds.extend(&added);
     let mut order: Vec<(usize, ObjectId)> = last.into_iter().map(|(id, k)| (k, id)).collect();
     order.sort_unstable();
@@ -637,10 +681,8 @@ fn loose(
                 tabs: was(id, &lists),
             },
         };
-        if let (Some(g), Some(was)) = (gesture.as_mut(), drawn.get(&id)) {
-            g.along(was, old, value);
-        }
-        if let Some(new) = after(old, value, &now, &batch, gesture, told) {
+        let half = copies.half(id);
+        if let Some(new) = after_both(old, half, value, &now, batch, gesture, told) {
             value.start = new.start;
             for (op, places) in new.tabs {
                 if let Some((list, _)) = lists.get_mut(&op) {
@@ -679,6 +721,7 @@ fn loose(
 fn lost(
     d: &ProjectData,
     changes: &[Change],
+    copies: &Copies,
     copied: &Copied,
     olds: &HashMap<ObjectId, &LoopData>,
     lists: &BTreeMap<OperationId, (Vec<TabPt>, Option<usize>)>,
@@ -691,7 +734,8 @@ fn lost(
         match c {
             Change::Part(_) => return,
             Change::Shape(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
-                made.insert(value.id, value);
+                // (the tabs of the batch are on that one)
+                made.insert(value.id, copies.half(value.id).unwrap_or(value));
                 let other = |old: &&&LoopData| !places::same_edges(old, value);
                 changed.extend(olds.get(&value.id).filter(other));
             }
@@ -752,12 +796,8 @@ fn in_part(
             true => batch.clone(),
             false => Places::in_group(old, was),
         };
-        let half = copies.moved(was);
-        if let Some(g) = gesture {
-            g.along(was, half, &new.loops[k]);
-        }
-        let was = half;
-        let Some(got) = after(was, &new.loops[k], &now, &batch, gesture, told) else {
+        let half = copies.half(was.id);
+        let Some(got) = after_both(was, half, &new.loops[k], &now, batch, gesture, told) else {
             continue;
         };
         new.loops[k].start = got.start;

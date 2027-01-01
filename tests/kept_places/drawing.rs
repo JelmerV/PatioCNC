@@ -19,6 +19,7 @@ use patiocnc_core::tools::fingers::FINGERS;
 use patiocnc_core::tools::fit_joints::FIT_JOINTS;
 use patiocnc_core::tools::{boxes, ShapeTool, ToolContext};
 
+#[derive(Clone)]
 pub struct Rng(u64);
 
 impl Rng {
@@ -308,6 +309,11 @@ pub fn assign(doc: &mut Document, ids: &[ObjectId], op: OperationId) {
 
 /// A drawing with two operations that hold tabs.
 pub fn drawing(r: &mut Rng, seed: u64) -> Document {
+    drawing_with(r, seed, [120.0, 80.0, 60.0])
+}
+
+/// [`drawing`] with a box of this size, when it has one.
+pub fn drawing_with(r: &mut Rng, seed: u64, [w, depth, h]: [f64; 3]) -> Document {
     let mut d = shapes::blank_project().data;
     (d.stock.w, d.stock.h) = (1500.0, 1500.0);
     let mut doc = document(d);
@@ -367,9 +373,9 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
     }
     if seed.is_multiple_of(4) {
         let set = [
-            (boxes::WIDTH, FieldValue::Length(120.0)),
-            (boxes::DEPTH, FieldValue::Length(80.0)),
-            (boxes::HEIGHT, FieldValue::Length(60.0)),
+            (boxes::WIDTH, FieldValue::Length(w)),
+            (boxes::DEPTH, FieldValue::Length(depth)),
+            (boxes::HEIGHT, FieldValue::Length(h)),
         ];
         let v = values(&boxes::BOX, &set);
         doc.sel_mut().clear();

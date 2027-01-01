@@ -68,6 +68,8 @@ pub(crate) fn run_following<R>(
     }
     super::repair(doc.data(), &mut w);
     let changes = crate::document::derive_changes(doc.data(), &w);
+    // without `report.from` (`Document::remaking`): `f` moves nothing (a set that is fitted again stays where it stands), so
+    // what follows was made again from where it lay
     let changed = if continuous {
         doc.apply_continuous(label, changes)?
     } else {
@@ -373,6 +375,7 @@ pub fn commit_plan(
             revision: now,
         });
     }
+    // without `report.from` (`Document::remaking`): a plan is made for new settings and moves nothing before that
     let changed = doc.apply(label, plan.changes)?;
     Ok(Outcome {
         value: Ok(plan.report),

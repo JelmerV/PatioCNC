@@ -214,11 +214,87 @@ fn deleting_a_shape_says_nothing_of_its_tabs() {
 }
 
 #[test]
-#[should_panic(expected = "is not on")]
+#[should_panic(expected = "not on their shapes")]
 fn an_edit_that_puts_a_tab_on_an_edge_that_is_not_there_is_a_fault() {
     let mut d = square(&[[40.0, 10.0]], None);
     let _ = run(&mut d, None, |d| {
         let t = d.ops[0].p.tab_pts.iter_mut().flatten().next();
         t.expect("a tab").place = Place::new(9, 0.5);
     });
+}
+
+/// What the app then does: it never puts one elsewhere without a word.
+#[test]
+fn a_tab_and_a_start_on_an_edge_that_is_not_there_are_put_back_with_a_message() {
+    let d = square(&[[40.0, 10.0], [10.0, 0.0]], Some([30.0, 0.0]));
+    let off = Place::new(9, 0.5);
+    let (mut l, mut o) = (d.data().loops[0].clone(), d.data().ops[0].clone());
+    l.start = Some(off);
+    o.p.tab_pts.as_mut().expect("tabs")[0].place = off;
+    let replaced = |l: LoopData| Change::Shape(ListEdit::Replace { id: l.id, value: l });
+    let op = ListEdit::Replace { id: o.id, value: o };
+    let mut changes = vec![replaced(l), Change::Operation(Box::new(op))];
+    let told = mend(d.data(), &mut changes);
+    assert_eq!(told.moved, [("Plate".to_string(), 1)]);
+    assert_eq!(told.start, Some(true));
+    assert!(told.note().is_some());
+    let mut after = d.data().clone();
+    crate::document::edit::apply(&mut after, changes).expect("an edit");
+    assert!(all_there(&after));
+}
+
+/// A frame that mirrors a shape and makes it again with other nodes: the tab and the start go along with the mirror first.
+#[test]
+fn a_shape_that_is_mirrored_and_made_again_in_one_frame_or_step_keeps_its_places() {
+    for (gesture, earlier) in [(false, false), (true, false), (true, true)] {
+        let mut d = square(&[[40.0, 10.0]], Some([30.0, 0.0]));
+        if earlier {
+            // made with other nodes before, in the same gesture
+            let to = [
+                [0.0, 0.0],
+                [40.0, 0.0],
+                [40.0, 40.0],
+                [20.0, 40.0],
+                [0.0, 40.0],
+            ];
+            run_continuous(&mut d, None, |d| set(d, &to, &ALL[..3])).expect("a frame");
+        }
+        let was = d.data().loops[0].clone();
+        let (mut half, mut ops) = (vec![was.clone()], d.data().ops.clone());
+        let sel = [was.id].into();
+        shapes::mirror_selection_about(&mut half, &mut ops, &sel, true, [100.0, 0.0]);
+        let half = half.remove(0);
+        // it goes round as the mirrored one does, and keeps the number of one corner
+        let mut new = half.clone();
+        let to = [
+            [200.0, 0.0],
+            [200.0, 40.0],
+            [180.0, 42.0],
+            [160.0, 40.0],
+            [160.0, 0.0],
+        ];
+        let xy = to.iter().flatten().map(|v| (v * 1000.0) as i64).collect();
+        new.pts.edited(xy, [(half.pts.count() - 1, 0)]);
+        let op = ops.remove(0);
+        let changes = vec![
+            Change::Shape(ListEdit::Replace {
+                id: was.id,
+                value: new,
+            }),
+            Change::Operation(Box::new(ListEdit::Replace {
+                id: op.id,
+                value: op,
+            })),
+        ];
+        d.remaking(vec![half], |d| match gesture {
+            true => d.apply_continuous(None, changes),
+            false => d.apply(None, changes),
+        })
+        .expect("an edit");
+        d.end_continuous();
+        let what = format!("{gesture} {earlier}");
+        assert!(near(&tabs(&d), &[[160.0, 10.0]]), "{what}: {:?}", tabs(&d));
+        let start = start(&d).expect("a start");
+        assert!(near(&[start], &[[170.0, 0.0]]), "{what}: {start:?}");
+    }
 }

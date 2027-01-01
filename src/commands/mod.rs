@@ -93,7 +93,7 @@ fn followed(d: &ProjectData, changes: Vec<Change>, continuous: bool) -> (Vec<Cha
 }
 
 /// What a drag that is over makes of the sets it moved over the sheets (`Document::follow_moves_at_end`): `was` is where every shape lay
-/// before it.
+/// before it. Nothing moves here any more, so the sets are made again from the outlines the document has (no `Document::remaking`).
 fn moved(was: &Boards, d: &ProjectData) -> (Vec<Change>, Option<String>) {
     remade(was, d, vec![])
 }
@@ -770,6 +770,7 @@ pub fn delete_selection(doc: &mut Document, sel: &Selection) -> Result<Outcome<(
         let mut w = d.clone();
         let applied = crate::document::edit::apply(&mut w, changes.clone()).ok();
         label = applied.map(|a| crate::document::label::of(&w, &a.inverse));
+        // (what stays does not move, so this needs no `Document::remaking`)
         (changes, note) = remade(&Boards::new(d), d, changes);
     }
     let changed = doc.apply(label.as_deref(), changes)?;

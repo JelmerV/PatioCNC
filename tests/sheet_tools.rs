@@ -122,7 +122,7 @@ pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> LoopData {
 }
 
 /// Two boards drawn for 3 mm, each with four slots from its edge, that slot into each other.
-fn slotted() -> Vec<LoopData> {
+pub(crate) fn slotted() -> Vec<LoopData> {
     let one = |x: f64| {
         let mut p = vec![[x, 100.0], [x, 40.0], [x + 160.0, 40.0], [x + 160.0, 100.0]];
         for k in (0..4).rev() {

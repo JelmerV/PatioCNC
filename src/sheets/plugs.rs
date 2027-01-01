@@ -98,7 +98,7 @@ pub(crate) fn boards_from_session(d: &mut ProjectData, sub: &ProjectData) -> Vec
         }
         if now != stock {
             let done = layout::restock(d, k, stock);
-            notes.extend(done.map_or_else(|e| Some(e.to_string()), |(_, note)| note));
+            notes.extend(done.map_or_else(|e| Some(e.to_string()), |done| done.note));
         }
     }
     for s in &sub.sheets {

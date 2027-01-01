@@ -132,11 +132,7 @@ pub fn set_stock(
     continuous: bool,
 ) -> Result<Outcome<Option<String>>, EditError> {
     let f = |d: &mut crate::model::ProjectData| crate::sheets::set_first_stock(d, stock);
-    if continuous {
-        super::run_continuous(doc, None, f)
-    } else {
-        run(doc, None, f)
-    }
+    super::on_working_copy(doc, None, continuous, f)
 }
 
 /// Links operation `id` to preset `name` (the preset was just saved from it).

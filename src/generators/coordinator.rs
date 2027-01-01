@@ -37,6 +37,8 @@ pub struct Regenerated {
     pub ran: Vec<InstanceKey>,
     pub changed: Vec<InstanceKey>,
     pub findings: Vec<Finding>,
+    /// The shapes it replaced as they lay then, moved by the edit it followed but not made again yet, for `Document::remaking`.
+    pub(crate) from: Vec<LoopData>,
 }
 
 impl Regenerated {
@@ -285,6 +287,12 @@ fn follow_indexed(
         rollback(staged, log);
         return Err(e);
     }
+    done.from = (log.into_iter())
+        .filter_map(|u| match u {
+            Undo::Replaced(_, _, l) => Some(l),
+            _ => None,
+        })
+        .collect();
     Ok(done)
 }
 

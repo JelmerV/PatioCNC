@@ -97,7 +97,7 @@ pub struct Document {
     places: places::Gesture,
     /// What the steps since [`Document::take_follow_note`] last answered made of tabs and starts.
     told: places::Told,
-    /// What the plan being written takes away for another shape.
+    /// What the commands say of the step being written.
     copies: places::Copies,
     /// Where the shapes lay when the open gesture first moved some, and what makes the sets for the sheet they end on
     /// ([`Document::follow_moves_at_end`]).

@@ -579,13 +579,22 @@ fn undisturbed(d: &ProjectData, after: &ProjectData, k: usize) -> Result<(), She
     }
 }
 
+/// What [`restock`] did.
+#[derive(Default)]
+pub(crate) struct Restocked {
+    pub effects: Effects,
+    pub note: Option<String>,
+    /// What was made again, moved but not made again yet (`Document::remaking`).
+    pub from: Vec<LoopData>,
+}
+
 /// [`set_stock`], and what is generated for the thickness of what it lies on follows on this sheet, and on no other: the note says what
 /// does not fit. The project is left alone when it is refused.
 pub(crate) fn restock(
     d: &mut ProjectData,
     k: usize,
     stock: Stock,
-) -> Result<(Effects, Option<String>), SheetError> {
+) -> Result<Restocked, SheetError> {
     let was = all(d).get(k).ok_or(SheetError::Missing)?.stock;
     let (t, size) = (was.t, [was.w, was.h]);
     if size != [stock.w, stock.h] && keep_size(d) {
@@ -595,14 +604,22 @@ pub(crate) fn restock(
     if d.sheets.is_empty() {
         let note = stock_following(&mut w, stock);
         *d = w;
-        return Ok((Effects::default(), note));
+        return Ok(Restocked {
+            note,
+            ..Restocked::default()
+        });
     }
     set_stock(&mut w, k, stock.clone())?;
-    let mut note = None;
+    let (mut note, mut from) = (None, vec![]);
     if (stock.t - t).abs() > 1e-12 {
         match crate::generators::follow_sheet(crate::generators::REGISTRY, &mut w, k) {
-            Ok(done) => note = done.note(),
-            Err(e) => return Ok((Effects::default(), Some(e.to_string()))),
+            Ok(done) => (note, from) = (done.note(), done.from),
+            Err(e) => {
+                return Ok(Restocked {
+                    note: Some(e.to_string()),
+                    ..Restocked::default()
+                })
+            }
         }
     }
     let effects = match size == [stock.w, stock.h] {
@@ -610,7 +627,11 @@ pub(crate) fn restock(
         false => Standings::of(d).effects(&Standings::of(&w), Some),
     };
     *d = w;
-    Ok((effects, note))
+    Ok(Restocked {
+        effects,
+        note,
+        from,
+    })
 }
 
 /// What a new board has to say: what the sheet takes in, and what does not fit it.
@@ -628,14 +649,18 @@ pub(crate) fn set_size(
 ) -> Result<Effects, SheetError> {
     let k = super::index_of(d, id).ok_or(SheetError::Missing)?;
     let now = all(d).get(k).ok_or(SheetError::Missing)?.stock.clone();
-    Ok(restock(d, k, Stock { w, h, ..now })?.0)
+    Ok(restock(d, k, Stock { w, h, ..now })?.effects)
 }
 
-/// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know.
-pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> Option<String> {
+/// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know, and
+/// [`Restocked::from`].
+pub(crate) fn set_first_stock(
+    d: &mut ProjectData,
+    stock: Stock,
+) -> (Option<String>, Vec<LoopData>) {
     match restock(d, 0, stock) {
-        Ok((e, note)) => said(&e, note),
-        Err(e) => Some(e.to_string()),
+        Ok(done) => (said(&done.effects, done.note), done.from),
+        Err(e) => (Some(e.to_string()), vec![]),
     }
 }
 

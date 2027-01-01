@@ -14,7 +14,43 @@ use std::sync::Arc;
 
 mod copies;
 use copies::Copied;
-pub(super) use copies::Copies;
+
+/// What the commands say of the step being written, which its changes do not.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Copies {
+    /// The shapes a plan takes away for another one.
+    taken: copies::Copies,
+    /// The shapes that were made again in the step, as the step had left them before that: moved.
+    from: Vec<LoopData>,
+}
+
+impl Copies {
+    /// `old` after the first half of a step that moves it and then makes it again: a place is looked for from there, or it would stay behind
+    /// on an edge that happens to come where it was.
+    fn moved<'a>(&'a self, old: &'a LoopData) -> &'a LoopData {
+        let from = self.from.iter().find(|l| l.id == old.id);
+        from.filter(|l| places::same_edges(old, l)).unwrap_or(old)
+    }
+
+    /// The shapes that the step added and then made again.
+    fn added(&self, was: impl Fn(ObjectId) -> bool) -> Vec<&LoopData> {
+        self.from.iter().filter(|l| !was(l.id)).collect()
+    }
+}
+
+impl Places {
+    /// The places of `l` in the group `p`.
+    fn in_group(p: &PartDef, l: &LoopData) -> Self {
+        let mut tabs: BTreeMap<OperationId, Vec<Place>> = BTreeMap::new();
+        for t in p.tabs.iter().filter(|t| t.s == l.id) {
+            tabs.entry(t.op).or_default().push(t.place);
+        }
+        Self {
+            start: l.start,
+            tabs,
+        }
+    }
+}
 
 /// Two tabs this near each other (mm) are at one place when an edit brought them there.
 const ON_MM: f64 = 0.01;
@@ -96,9 +132,21 @@ impl Document {
         copies: impl Iterator<Item = (ObjectId, ObjectId)>,
         step: impl FnOnce(&mut Self) -> T,
     ) -> T {
-        self.copies = copies.collect();
+        self.copies.taken = copies.collect();
         let out = step(self);
-        self.copies.clear();
+        self.copies.taken.clear();
+        out
+    }
+
+    /// `step`, which writes an edit together with the sets that were made again after it, `from` these shapes.
+    pub(crate) fn remaking<T>(
+        &mut self,
+        from: Vec<LoopData>,
+        step: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        self.copies.from = from;
+        let out = step(self);
+        self.copies.from.clear();
         out
     }
 }
@@ -127,6 +175,28 @@ struct First {
 pub(super) struct Gesture(HashMap<ObjectId, First>);
 
 impl Gesture {
+    /// What shape `old` was when the gesture began comes along when a frame moves it, to `half` before it was made again there, or as
+    /// `new`: where this frame and later ones leave a place is looked for from there.
+    fn along(&mut self, old: &LoopData, half: &LoopData, new: &LoopData) {
+        let Some(first) = self.0.get_mut(&old.id) else {
+            return;
+        };
+        let now = match places::same_edges(old, new) {
+            true => new,
+            false => half,
+        };
+        let (a, b) = (old.nodes(), now.nodes());
+        let by = |(p, q): (&[i64; 2], &[i64; 2])| [q[0] - p[0], q[1] - p[1]];
+        let Some(all) = a.iter().zip(&b).map(by).next().filter(|v| *v != [0; 2]) else {
+            return;
+        };
+        let same = |v: [i64; 2]| (0..2).all(|k| (v[k] - all[k]).abs() <= 1);
+        if a.len() == b.len() && a.iter().zip(&b).map(by).all(same) {
+            let [dx, dy] = all.map(|v| v as f64 / crate::shapes::S);
+            crate::shapes::translate(Arc::make_mut(&mut first.old), dx, dy);
+        }
+    }
+
     pub(super) fn told(&self) -> Told {
         let mut all = Told::default();
         // in the order of the ids, as a step says it
@@ -163,7 +233,7 @@ pub(super) fn keep(
     mut gesture: Option<&mut Gesture>,
 ) -> Told {
     let mut told = Told::default();
-    let copied = copies::tell(d, changes, copies, &mut told);
+    let copied = copies::tell(d, changes, &copies.taken, &mut told);
     let mut held: HashSet<ObjectId> = (d.loops.iter().filter(|l| l.start.is_some()))
         .map(|l| l.id)
         .collect();
@@ -175,17 +245,28 @@ pub(super) fn keep(
     );
     let touches = |c: &Change| match c {
         Change::Shape(ListEdit::Replace { id, .. } | ListEdit::Remove { id }) => held.contains(id),
+        Change::Shape(ListEdit::Insert { value, .. }) => {
+            copies.from.iter().any(|l| l.id == value.id)
+        }
         _ => false,
     };
     if changes.iter().any(touches) {
-        loose(d, changes, &held, &copied, &mut gesture, &mut told);
+        loose(d, changes, &held, copies, &copied, &mut gesture, &mut told);
     }
     for c in changes.iter_mut() {
-        let Change::Part(ListEdit::Replace { id, value }) = c else {
-            continue;
-        };
-        if let Some(old) = d.parts.iter().find(|p| p.id == *id) {
-            in_part(old, value, &copied, &mut gesture, &mut told);
+        match c {
+            Change::Part(ListEdit::Replace { id, value }) => {
+                if let Some(old) = d.parts.iter().find(|p| p.id == *id) {
+                    in_part(old, value, copies, &copied, &mut gesture, &mut told);
+                }
+            }
+            Change::Part(ListEdit::Insert { value, .. }) if !copies.from.is_empty() => {
+                let mut old = value.clone();
+                old.loops.clear();
+                old.tabs.clear();
+                in_part(&old, value, copies, &copied, &mut gesture, &mut told);
+            }
+            _ => {}
         }
     }
     mend(d, changes);
@@ -280,7 +361,7 @@ pub(crate) fn refresh(d: &mut ProjectData, memo: &mut Memo) {
     memo.before(&was);
     linked::refresh_with(d, memo);
     let mut changes = super::derive_changes(&was, d);
-    keep(&was, &mut changes, &Copies::new(), None);
+    keep(&was, &mut changes, &Copies::default(), None);
     fn set<T>(list: &mut [T], is: impl Fn(&T) -> bool, value: T) {
         if let Some(x) = list.iter_mut().find(|x| is(x)) {
             *x = value;
@@ -481,14 +562,18 @@ fn loose(
     d: &ProjectData,
     changes: &mut Vec<Change>,
     held: &HashSet<ObjectId>,
+    copies: &Copies,
     copied: &Copied,
     gesture: &mut Option<&mut Gesture>,
     told: &mut Told,
 ) {
-    let olds: HashMap<ObjectId, &LoopData> = (d.loops.iter())
+    let mut olds: HashMap<ObjectId, &LoopData> = (d.loops.iter())
         .filter(|l| held.contains(&l.id))
-        .map(|l| (l.id, l))
+        .map(|l| (l.id, copies.moved(l)))
         .collect();
+    let drawn: HashMap<ObjectId, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
+    let added = copies.added(|id| drawn.contains_key(&id));
+    let added: HashMap<ObjectId, &LoopData> = added.into_iter().map(|l| (l.id, l)).collect();
     // the list of tabs of each operation as the batch leaves it, and where it says so
     let mut lists: BTreeMap<OperationId, (Vec<TabPt>, Option<usize>)> = BTreeMap::new();
     for o in &d.ops {
@@ -522,27 +607,39 @@ fn loose(
     let last: HashMap<ObjectId, usize> = (changes.iter().enumerate())
         .filter_map(|(k, c)| match c {
             Change::Shape(ListEdit::Replace { id, .. }) if held.contains(id) => Some((*id, k)),
+            Change::Shape(ListEdit::Insert { value, .. }) => {
+                added.contains_key(&value.id).then_some((value.id, k))
+            }
             _ => None,
         })
         .collect();
     lost(d, changes, copied, &olds, &lists, told);
+    olds.extend(&added);
     let mut order: Vec<(usize, ObjectId)> = last.into_iter().map(|(id, k)| (k, id)).collect();
     order.sort_unstable();
     for (k, id) in order {
-        let (Some(old), Change::Shape(ListEdit::Replace { value, .. })) =
-            (olds.get(&id), &mut changes[k])
+        let (
+            Some(old),
+            Change::Shape(ListEdit::Replace { value, .. } | ListEdit::Insert { value, .. }),
+        ) = (olds.get(&id), &mut changes[k])
         else {
             continue;
-        };
-        let now = Places {
-            start: old.start,
-            tabs: was(id, &lists),
         };
         let own = lists.iter().map(|(op, l)| (*op, on(&l.0, id)));
         let batch = Places {
             start: value.start,
             tabs: own.filter(|(_, v)| !v.is_empty()).collect(),
         };
+        let now = match added.contains_key(&id) {
+            true => batch.clone(),
+            false => Places {
+                start: old.start,
+                tabs: was(id, &lists),
+            },
+        };
+        if let (Some(g), Some(was)) = (gesture.as_mut(), drawn.get(&id)) {
+            g.along(was, old, value);
+        }
         if let Some(new) = after(old, value, &now, &batch, gesture, told) {
             value.start = new.start;
             for (op, places) in new.tabs {
@@ -633,31 +730,33 @@ fn lost(
 fn in_part(
     old: &PartDef,
     new: &mut PartDef,
+    copies: &Copies,
     copied: &Copied,
     gesture: &mut Option<&mut Gesture>,
     told: &mut Told,
 ) {
-    let places = |p: &PartDef, l: &LoopData| {
-        let mut tabs: BTreeMap<OperationId, Vec<Place>> = BTreeMap::new();
-        for t in p.tabs.iter().filter(|t| t.s == l.id) {
-            tabs.entry(t.op).or_default().push(t.place);
-        }
-        Places {
-            start: l.start,
-            tabs,
-        }
-    };
     let held = |l: &&LoopData| l.start.is_some() || old.tabs.iter().any(|t| t.s == l.id);
     let mut gone: Vec<&LoopData> = vec![];
-    for was in old.loops.iter().filter(held) {
+    let added = copies.added(|id| old.loops.iter().any(|l| l.id == id));
+    let of_old = old.loops.iter().filter(held).map(|l| (l, false));
+    for (was, added) in of_old.chain(added.into_iter().map(|l| (l, true))) {
         let Some(k) = new.loops.iter().position(|l| l.id == was.id) else {
             // (what a tool took away for another shape was told)
-            if !copied.has(was.id) {
+            if !added && !copied.has(was.id) {
                 gone.push(was);
             }
             continue;
         };
-        let (now, batch) = (places(old, was), places(new, &new.loops[k]));
+        let batch = Places::in_group(new, &new.loops[k]);
+        let now = match added {
+            true => batch.clone(),
+            false => Places::in_group(old, was),
+        };
+        let half = copies.moved(was);
+        if let Some(g) = gesture {
+            g.along(was, half, &new.loops[k]);
+        }
+        let was = half;
         let Some(got) = after(was, &new.loops[k], &now, &batch, gesture, told) else {
             continue;
         };

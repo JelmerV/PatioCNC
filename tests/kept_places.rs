@@ -5,7 +5,8 @@
 //! A new command in `src/commands`, tool or kind of panel intent fails `every_edit_is_listed` until it is in the lists here.
 //! `KEPT_PLACES_SEEDS` sets how many series are run and `KEPT_PLACES_FROM` the first; `KEPT_PLACES_SHOW` prints the first faults.
 //! With a part of a name in `KEPT_PLACES_OFTEN` every other edit is one with that name.
-use judge::{Did, What, Wrong};
+use did::Did;
+use judge::{What, Wrong};
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::document::Document;
 use patiocnc_core::model::ProjectData;
@@ -15,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod alike;
 mod boards;
+mod did;
 mod drawing;
 mod follow;
 mod joined;

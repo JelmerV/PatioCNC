@@ -1,10 +1,10 @@
 //! Where each place has to be after an edit, worked out from the outlines alone: contract 7, "What is kept", of
 //! `docs/plans/all-curves.md`. Nothing here asks the project how it stores a place.
+use super::did::{Did, How, Shared};
 use super::follow::{Follow, Now};
 use super::joined::joined;
 use super::seen::{far, Line, Maker, Seen, P};
-use patiocnc_core::ids::{ObjectId, OperationId};
-use patiocnc_core::selection::Selection;
+use patiocnc_core::ids::OperationId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// How far (mm) a place may be from where it was, on an edge that is as it was: the points of a shape in a turned group are rounded.
@@ -21,171 +21,6 @@ const CORNER: f64 = 3.0;
 pub const ROUNDING: f64 = 0.003;
 /// Two tabs this near each other are one.
 const ONE: f64 = 0.011;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum How {
-    /// The shapes go on under their ids.
-    Same,
-    /// Groups change: a shape is found again by where it lies.
-    Found,
-    /// The same, and there may be fewer or more of them, each new one a copy of one that was there.
-    Copies,
-}
-
-/// The new outline of a shape, the way round the old one runs, and how far along the old one and along that each place is that both have.
-pub type Shared = (Line, Vec<(f64, f64)>, f64);
-/// What the old outline and the new one have in common: each answer that is right.
-pub type Again = Box<dyn Fn(&Seen, &Line) -> Vec<Shared>>;
-
-/// Where a place of a shape goes.
-pub type To = Box<dyn Fn(&Seen, P) -> P>;
-
-/// What an edit did to the outlines.
-pub struct Did {
-    pub how: How,
-    /// Where it put a node of a shape.
-    pub to: To,
-    /// The shapes and groups it took away, which is what was asked for.
-    pub gone: Selection,
-    /// It took those away for another shape, which has their tabs and start now.
-    pub taken_over: bool,
-    /// The shapes `gone` ran into each other, and the new ones are what came of them ([`joined`]).
-    pub joined: bool,
-    /// The new shapes are pieces of this one, which may be one of them.
-    pub pieces: Option<ObjectId>,
-    /// The outlines were opened and closed again: a tab waited, and the start is automatic again.
-    pub opened: bool,
-    /// It made linked outlines again from other settings.
-    pub remade: bool,
-    /// How many places the user set or took away with it.
-    pub set: usize,
-    /// It made the outlines of these again from other settings: between what both have a place keeps its share.
-    pub again: Option<(Selection, Again)>,
-    /// All that was on these is on another part of the outline then, which has to be said.
-    pub moves: bool,
-    /// Some shapes can be gone after it, which has to be said when they had something.
-    pub fewer: bool,
-    /// It gave drawn shapes another size or round corners along their own axes.
-    pub sized: bool,
-    /// It cut the corners of outlines anew.
-    pub recut: bool,
-    /// It said something.
-    pub said: bool,
-    /// Its faults count under this name when it is not the command's.
-    pub name: Option<&'static str>,
-}
-
-impl Did {
-    fn new(how: How) -> Self {
-        Self {
-            how,
-            to: Box::new(|_, p| p),
-            gone: Selection::new(),
-            taken_over: false,
-            joined: false,
-            pieces: None,
-            opened: false,
-            remade: false,
-            set: 0,
-            again: None,
-            moves: false,
-            fewer: false,
-            sized: false,
-            recut: false,
-            said: false,
-            name: None,
-        }
-    }
-    /// It changed outlines, or nothing.
-    pub fn edit() -> Self {
-        Self::new(How::Same)
-    }
-    /// It changed groups, and moved nothing.
-    pub fn regrouped() -> Self {
-        Self::new(How::Found)
-    }
-    pub fn copied() -> Self {
-        Self::new(How::Copies)
-    }
-    /// The nodes of the shapes `of` accepts went to `to`.
-    pub fn moved(of: impl Fn(&Seen) -> bool + 'static, to: impl Fn(P) -> P + 'static) -> Self {
-        Self {
-            to: Box::new(move |s, p| if of(s) { to(p) } else { p }),
-            ..Self::edit()
-        }
-    }
-    pub fn gone(self, gone: Selection) -> Self {
-        Self { gone, ..self }
-    }
-    /// It joined the shapes `gone` to others, or they were drawn twice.
-    pub fn taken_over(self, gone: Selection) -> Self {
-        Self {
-            taken_over: true,
-            ..self.gone(gone)
-        }
-    }
-    pub fn joined(self, gone: Selection) -> Self {
-        Self {
-            joined: true,
-            ..self.gone(gone)
-        }
-    }
-    pub fn pieces_of(id: ObjectId) -> Self {
-        Self {
-            pieces: Some(id),
-            ..Self::edit()
-        }
-    }
-    pub fn opened(self) -> Self {
-        Self {
-            opened: true,
-            ..self
-        }
-    }
-    pub fn remade(self) -> Self {
-        Self {
-            remade: true,
-            ..self
-        }
-    }
-    pub fn again(self, of: Selection, how: impl Fn(&Seen, &Line) -> Vec<Shared> + 'static) -> Self {
-        let again = Some((of, Box::new(how) as Again));
-        Self { again, ..self }
-    }
-    pub fn moves(self) -> Self {
-        Self {
-            moves: true,
-            ..self
-        }
-    }
-    pub fn fewer(self) -> Self {
-        Self {
-            fewer: true,
-            ..self
-        }
-    }
-    pub fn sized(self) -> Self {
-        Self {
-            sized: true,
-            ..self
-        }
-    }
-    pub fn recut(self) -> Self {
-        Self {
-            recut: true,
-            ..self.sized()
-        }
-    }
-    pub fn sets(self, set: usize) -> Self {
-        Self { set, ..self }
-    }
-    pub fn named(self, name: &'static str) -> Self {
-        Self {
-            name: Some(name),
-            ..self
-        }
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum What {
@@ -312,9 +147,13 @@ impl Wanted {
                 all.any(|(j, w)| j != k && w.0 == op && far(w.1, *t) < SAME)
             };
             for (k, (was, w)) in old.tabs.iter().zip(&mut self.tabs).enumerate() {
+                if recut && (new.tabs.iter()).any(|t| t.0 == w.0 && far(t.1, w.1) <= w.2) {
+                    continue;
+                }
                 let here = |t: &&(OperationId, P)| t.0 == w.0 && still(was.1, t.1);
-                let mut here = new.tabs.iter().filter(here);
-                if let Some(t) = here.find(|t| !other(&t.1, k, w.0)) {
+                let here = new.tabs.iter().filter(here);
+                let here = here.filter(|t| !other(&t.1, k, w.0));
+                if let Some(t) = here.min_by(|a, b| far(a.1, was.1).total_cmp(&far(b.1, was.1))) {
                     w.1 = t.1;
                 }
             }
@@ -467,7 +306,7 @@ fn wanted(
     old: &Seen,
     seen: &Seen,
     to: &dyn Fn(P) -> P,
-    sized: bool,
+    [sized, recut]: [bool; 2],
 ) -> (Wanted, Option<What>, bool) {
     // (a rounded rectangle in another size has other points: its four sides and corners are the same ones)
     let other = old.line.nodes.len() != seen.line.nodes.len();
@@ -484,7 +323,12 @@ fn wanted(
     let frames = (old.frame.zip(seen.frame)).filter(|f| sized && !turned(f));
     let along = |p| frames.map_or_else(|| to(p), |(a, b)| stretched(a, b, p));
     let rounded = sized && frames.is_none() && !seen.native;
-    let f = Follow::new(line.unwrap_or(&old.line), new, &along, [sized, rounded]);
+    let f = Follow::new(
+        line.unwrap_or(&old.line),
+        new,
+        &along,
+        [sized, rounded, recut],
+    );
     let mut want = Wanted::default();
     let mut say = None;
     let on_it = |op: OperationId| -> Vec<P> {
@@ -635,9 +479,19 @@ pub fn judge(
         let again = did.again.as_ref().filter(|a| a.0.contains(&b.shape));
         let answers = again.map(|a| a.1(b, &after[k].line)).unwrap_or_default();
         let answers = answers.iter().map(|a| shared(b, a));
-        let (mut want, mut say, same) = answers
-            .min_by_key(|a| a.0.check(&after[k], ops, None).len())
-            .unwrap_or_else(|| wanted(b, &after[k], to, did.sized));
+        // (corners cut anew can be the same ones, as those of a drawn rectangle are, or others)
+        let recut = [false, true].into_iter().filter(|r| !r || did.recut);
+        let plain = recut.map(|r| {
+            let mut a = wanted(b, &after[k], to, [did.sized, r]);
+            if did.recut {
+                a.0.or_still(b, &after[k], true);
+            }
+            a
+        });
+        let faults = |a: &(Wanted, Option<What>, bool)| a.0.check(&after[k], ops, None).len();
+        let best = answers.min_by_key(faults);
+        let best = best.or_else(|| plain.min_by_key(faults));
+        let (mut want, mut say, same) = best.expect("an answer");
         if did.moves && again.is_some() {
             let tab = (!b.tabs.is_empty()).then_some(What::Tab);
             say = say.or(tab).or(b.start.map(|_| What::Start));
@@ -700,7 +554,7 @@ pub fn judge(
         let stays = |p: P| far(to(p), p) < ROUNDING;
         let still = did.how == How::Same && b.line.pts.iter().all(|p| stays(*p));
         if still || did.sized || made_by == Some(Maker::Fillet) {
-            want.or_still(b, &after[k], did.recut);
+            want.or_still(b, &after[k], false);
         }
         if still && b.tabs == after[k].tabs && b.start == after[k].start {
             // (on an outline that runs over itself it can seem to have moved)
@@ -853,7 +707,7 @@ fn found(
         .iter()
         .enumerate()
         .filter(|(k, a)| !used[*k] && there(a));
-    let faults = |a: &Seen| wanted(b, a, to, false).0.check(a, ops, None).len();
+    let faults = |a: &Seen| wanted(b, a, to, [false; 2]).0.check(a, ops, None).len();
     let best = fits.map(|(k, a)| (faults(a), k));
     best.min().map(|(_, k)| k)
 }

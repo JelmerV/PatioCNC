@@ -1,8 +1,8 @@
 //! The edits that change no outline: transforms, copies, groups and arrays, operations and layers, the tabs and starts themselves, and
 //! undo, save and open.
 use super::boards;
+use super::did::{Did, To};
 use super::drawing::{self, assign, mark};
-use super::judge::{Did, To};
 use super::made;
 use super::seen::{self, Line, Seen, P};
 use super::Stage;

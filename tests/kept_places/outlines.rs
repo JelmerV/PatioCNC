@@ -1,6 +1,6 @@
 //! The edits that change the outline of a shape, each at a random place of a random shape.
+use super::did::Did;
 use super::drawing::{self, closed, nodes, sharp, values, Rng};
-use super::judge::Did;
 use super::made;
 use super::seen::{self, far, shape, Seen, P};
 use super::Stage;
@@ -293,12 +293,12 @@ fn corner_tool(s: &mut Stage, corner: &'static str) -> Option<bool> {
 
 pub fn fillet(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::FILLET)?;
-    Some(Did::edit().recut().named("tool corners (fillet)"))
+    Some(Did::edit().sized().recut().named("tool corners (fillet)"))
 }
 
 pub fn chamfer(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::CHAMFER)?;
-    Some(Did::edit().recut().named("tool corners (chamfer)"))
+    Some(Did::edit().sized().recut().named("tool corners (chamfer)"))
 }
 
 pub fn dogbone(s: &mut Stage) -> Option<Did> {
@@ -306,7 +306,12 @@ pub fn dogbone(s: &mut Stage) -> Option<Did> {
     // how many there are is not about tabs and starts
     s.said = false;
     let gone = s.gone();
-    Some(Did::edit().joined(gone).named("tool corners (dogbone)"))
+    Some(
+        Did::edit()
+            .joined(gone)
+            .recut()
+            .named("tool corners (dogbone)"),
+    )
 }
 
 /// Fillet of the points picked in Edit points.

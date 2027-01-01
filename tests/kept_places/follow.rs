@@ -17,27 +17,30 @@ pub struct Follow<'a> {
     new: Line,
     pairs: Vec<(f64, f64)>,
     sized: bool,
+    /// Its corners were cut anew: with as many nodes as before they are others all the same.
+    recut: bool,
     /// One of the two crosses itself or lies on itself.
     twice: bool,
     to: &'a dyn Fn(P) -> P,
 }
 
 impl<'a> Follow<'a> {
-    /// `rounded`: the corners were made again, and those points say nothing by their count.
+    /// `rounded` and `recut`: the corners were made again, and those points say nothing by their count.
     pub fn new(
         old: &'a Line,
         new: &Line,
         to: &'a dyn Fn(P) -> P,
-        [sized, rounded]: [bool; 2],
+        [sized, rounded, recut]: [bool; 3],
     ) -> Self {
         if old.closed && new.closed && (old.over_itself() || new.over_itself()) {
             let ways = [new.clone(), new.reversed()].map(|new| {
-                let (long, pairs) = overlaps::pairs(old, &new, to);
+                let (long, pairs) = overlaps::pairs(old, &new, to, recut);
                 let to_it = Self {
                     old,
                     new,
                     pairs,
                     sized,
+                    recut,
                     twice: true,
                     to,
                 };
@@ -88,7 +91,8 @@ impl<'a> Follow<'a> {
         let numbered = || Self::by_number(old, &new, to);
         // (made again and hardly another: its nodes are the same ones all the same)
         let near = |x: &(f64, f64)| far(to(old.at(x.0)), new.at(x.1)) < CHANGED;
-        let by_place = rounded && !pairs.is_empty() && !(as_many && numbered().iter().all(near));
+        let by_place =
+            (rounded || recut) && !pairs.is_empty() && !(as_many && numbered().iter().all(near));
         let place = |k: usize| far(to(old.node(k).0), new.node(k).0) <= SAME;
         if as_many && (0..count).all(place) {
             // (an open path can pass one of its nodes again)
@@ -109,6 +113,7 @@ impl<'a> Follow<'a> {
             new,
             pairs,
             sized,
+            recut,
             twice: false,
             to,
         };
@@ -218,7 +223,7 @@ impl<'a> Follow<'a> {
         }
         // an outline with other nodes in the same place, or of the same form
         let still = far((self.to)(p), p) < ROUNDING;
-        let other = self.old.nodes.len() != self.new.nodes.len();
+        let other = self.recut || self.old.nodes.len() != self.new.nodes.len();
         // (where it runs over itself, only between the two)
         let on = |p: P| self.new.on((self.to)(p)).1 <= SAME;
         let beside = || {

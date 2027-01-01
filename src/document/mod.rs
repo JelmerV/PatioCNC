@@ -297,7 +297,7 @@ impl Document {
                 select,
                 |data| {
                     let mut after = linked_changes(data, memo, false);
-                    told.add(&places::keep(data, &mut after, &self.copies, None));
+                    told.add(&places::keep_linked(data, &mut after, None));
                     after
                 },
             )
@@ -375,7 +375,7 @@ impl Document {
         let (changed, revised) = gesture
             .update(&mut self.file.data, &mut sel, changes, None, |data| {
                 let mut after = linked_changes(data, memo, true);
-                places::keep(data, &mut after, &self.copies, Some(&mut followed));
+                places::keep_linked(data, &mut after, Some(&mut followed));
                 after
             })
             .inspect_err(|e| self.refused = Some(e.clone()))?;

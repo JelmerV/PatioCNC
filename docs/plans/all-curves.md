@@ -138,7 +138,7 @@ Every commit checks that all places exist. In tests a place that does not is a f
 | AC3a | Trim | the nearest place on the pieces of the shape |
 | AC3b | Dogbones | tabs and start are lost |
 | AC3c | Offset without the originals, an unlinked plug made again | tabs and start are lost |
-| AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round |
+| AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round (an offset turned to another sheet: up to 80 mm off) |
 | AC3d | Combine | tabs and start are lost |
 
 Linked Offset waits because order is not enough for it. Its outline begins at the lowest corner, so with the source turned by 20 degrees it has as many points as before and another corner first. It needs the match of result edges to source edges, which AC3c builds (contract 4, step 1).

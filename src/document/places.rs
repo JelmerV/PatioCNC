@@ -249,6 +249,8 @@ impl Gesture {
                 crate::shapes::translate(Arc::make_mut(&mut first.old), dx, dy);
             }
         } else if half {
+            // what earlier frames said of it goes too: no command does this after such a frame, as those that make sets again in one only
+            // shift them
             self.first.remove(&old.id);
         }
     }
@@ -280,6 +282,16 @@ impl Told {
             (a, b) => a.or(b),
         };
     }
+}
+
+/// [`keep`] for the linked results that are drawn again after a batch. That batch followed every shape the command changed, and what the
+/// command said of it ([`Copies`]) counts for it alone: `changes` holds a whole group again when one result in it is another.
+pub(super) fn keep_linked(
+    d: &ProjectData,
+    changes: &mut Vec<Change>,
+    gesture: Option<&mut Gesture>,
+) -> Told {
+    keep(d, changes, &Copies::default(), gesture)
 }
 
 /// Puts the start and tabs of each outline that `changes` replaces on the new one, in `changes`, and says what became of them.
@@ -443,7 +455,7 @@ pub(crate) fn refresh(d: &mut ProjectData, memo: &mut Memo) {
     memo.before(&was);
     linked::refresh_with(d, memo);
     let mut changes = super::derive_changes(&was, d);
-    keep(&was, &mut changes, &Copies::default(), None);
+    keep_linked(&was, &mut changes, None);
     fn set<T>(list: &mut [T], is: impl Fn(&T) -> bool, value: T) {
         if let Some(x) = list.iter_mut().find(|x| is(x)) {
             *x = value;
@@ -873,6 +885,9 @@ fn in_part(
             false => Places::in_group(old, was),
         };
         let half = copies.half(was.id);
+        if half.is_none() && now == batch && *was == new.loops[k] {
+            continue;
+        }
         let Some(got) = after_both(was, half, &new.loops[k], &now, batch, gesture, told) else {
             continue;
         };

@@ -413,7 +413,7 @@ pub(super) fn project_panel(ui: &mut Ui, app: &mut App, subject: Subject) {
         }
         app.command(r);
         app.doc.sel_mut().clear();
-        app.show_plug_sheet(&before);
+        app.show_plug_sheet(&before, true);
     }
     if let Some(act) = obj_action {
         match act {

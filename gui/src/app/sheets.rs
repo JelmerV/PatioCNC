@@ -211,8 +211,12 @@ impl App {
     }
 
     /// After a command that may have made a sheet for a plug: the new one comes in view with the others, and what lies beside the sheets
-    /// from now on is said. `before`: the project before it.
-    pub(crate) fn show_plug_sheet(&mut self, before: &patiocnc_core::model::ProjectData) {
+    /// from now on is said. `before`: the project before it. `alone`: one undo takes back that command and no more.
+    pub(crate) fn show_plug_sheet(
+        &mut self,
+        before: &patiocnc_core::model::ProjectData,
+        alone: bool,
+    ) {
         let d = self.doc.data();
         if d.sheets
             .iter()
@@ -220,11 +224,15 @@ impl App {
         {
             return;
         }
-        let say = (sheets::second_sheet(before, d).iter())
+        let say: Vec<String> = (sheets::second_sheet(before, d).iter())
             .flat_map(|e| second_sheet_notes(d, e))
             .collect();
         self.canvas.fit_pending = true;
-        self.say_of_sheets(say);
+        if alone {
+            self.say_of_sheets(say);
+        } else if !say.is_empty() {
+            self.say(Level::Warning, say.join(" "));
+        }
     }
 
     /// Says what a change to the sheets did, with an Undo button.
@@ -250,6 +258,7 @@ impl App {
     /// the sheet took in just before stays said while that is still on it, and its Undo takes back the sizes since then too.
     pub(crate) fn say_of_board(&mut self, was: &BoardBefore, note: Option<Note>) {
         let told = self.ui.board_told.take();
+        let now = self.doc.edit_ver();
         let before = (told.as_ref()).filter(|t| (t.sheet, t.ver) == (was.sheet, was.ver));
         // the frames of one step count together, as one undo takes them all back
         let step = before.filter(|_| was.joins);
@@ -265,11 +274,19 @@ impl App {
                 taken.retain(|id| !e.stopped.contains(id));
                 relief = (relief || e.relief_started) && !e.relief_stopped;
                 let takes = sheets::taken_in(self.doc.data(), taken.len(), relief);
-                if takes.is_none() && done.note.is_none() {
+                // the message goes with a thickness or a name: its Undo is about sizes
+                let s = sheets::or_first(self.doc.data(), was.sheet).stock;
+                let sized = [s.w, s.h] != was.size || now == was.ver;
+                if takes.is_none() && done.note.is_none() && sized {
                     let still = |o: &TakenIn| {
                         o.what.is_disjoint(&e.stopped) && !(o.relief && e.relief_stopped)
                     };
                     kept = before.and_then(|t| t.offer.clone()).filter(still);
+                    if let Some(o) = &mut kept {
+                        o.steps += usize::from(!was.joins && now != was.ver);
+                    }
+                    // the history may no longer go back that far
+                    kept = kept.filter(|o| o.steps <= self.doc.history().undo_len());
                 }
                 let all: Vec<String> = takes.into_iter().chain(done.note).collect();
                 ((!all.is_empty()).then(|| all.join(" ")), true)
@@ -277,7 +294,6 @@ impl App {
             Some(Note::Fingers(m)) => (Some(m), false),
             Some(Note::GeometryReused) | None => (None, false),
         };
-        let now = self.doc.edit_ver();
         let shown = (told.as_ref()).filter(|t| t.text.is_some() && t.text == self.ui.error);
         let mut offer = None;
         match (text.clone(), shown) {
@@ -292,8 +308,7 @@ impl App {
             }
             (Some(m), _) => self.say(Level::Warning, m),
             (None, Some(t)) => match kept {
-                Some(mut o) => {
-                    o.steps += usize::from(!was.joins && now != was.ver);
+                Some(o) => {
                     offer = Some(o);
                     text.clone_from(&t.text);
                     self.ui.undo_offer = Some(now);

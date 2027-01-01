@@ -25,7 +25,7 @@ fn blank() -> ProjectData {
     d
 }
 
-fn doc(d: ProjectData) -> Document {
+pub(crate) fn doc(d: ProjectData) -> Document {
     let mut f = shapes::blank_project();
     f.data = d;
     Document::new(f, String::new())
@@ -145,7 +145,7 @@ fn main_before(d: &ProjectData) -> Vec<String> {
 }
 
 /// The moves of every sheet's program, by the number of the sheet.
-fn now(d: &ProjectData) -> Vec<(usize, Vec<String>)> {
+pub(crate) fn now(d: &ProjectData) -> Vec<(usize, Vec<String>)> {
     (sheets::generate(d, Units::Metric).unwrap().iter())
         .map(|s| (s.index + 1, motion(&s.out.lines)))
         .collect()
@@ -619,7 +619,7 @@ fn sheets_changed_in_the_part_editor_stay_changed() {
 
 /// The project of an open group: a pocket at the left of the first sheet, its plug and a plate in group "G", and a part right of the
 /// sheet, where the next one would go.
-fn opened() -> (ProjectData, ObjectId, [OperationId; 2]) {
+pub(crate) fn opened() -> (ProjectData, ObjectId, [OperationId; 2]) {
     let mut d = unlinked([60.0, 0.0]);
     let ops = [d.ops[0].id, d.ops[1].id];
     let all: Selection = d.loops.iter().map(|l| l.id).collect();
@@ -631,94 +631,11 @@ fn opened() -> (ProjectData, ObjectId, [OperationId; 2]) {
     (d, inst, ops)
 }
 
-fn cut_rect(d: &mut ProjectData, op: OperationId, x: f64, y: f64) -> ObjectId {
+pub(crate) fn cut_rect(d: &mut ProjectData, op: OperationId, x: f64, y: f64) -> ObjectId {
     let mut l = shapes::new_rect([x, y], [x + 10.0, y + 10.0], 0.0, Some(op));
     l.id = patiocnc_core::ids::fresh(d);
     d.loops.push(l);
     d.loops.last().unwrap().id
-}
-
-/// A sheet made while a group is open gets room that is free in the whole project, so closing the group moves nothing: not a group with
-/// the inlay and parts on both sheets either, nor a second new sheet or what sticks out of it.
-#[test]
-fn a_sheet_made_in_the_part_editor_stays_where_it_was_made() {
-    let (mut d, inst, [pocket, plug]) = opened();
-    let mut sub = parts::edit_session(&d, inst).unwrap();
-    let own = plug_stock(&sub.stock);
-    shapes::put_plug_on_sheet(&mut sub, pocket, plug, &PlugPlace::New(own)).unwrap();
-    let at = sub.sheets[0].x;
-    assert!(at > 330.0, "past the shape outside the group");
-    // all of the group, with a part at each end of the new sheet
-    let parts_there = [at - 2.0, at + 185.0].map(|x| cut_rect(&mut sub, plug, x, 5.0));
-    let mut all: Selection = sub.loops.iter().map(|l| l.id).collect();
-    all.extend(parts_there);
-    parts::make_part(&mut sub, &all, "Inner").unwrap();
-
-    // opened in turn, that group sees the same, and gets a third sheet
-    let inner = sub.instances[0].id;
-    let mut deeper = parts::edit_session(&sub, inner).unwrap();
-    let pocket = [cut_rect(&mut deeper, pocket, 150.0, 80.0)].into();
-    let mut deep = doc(deeper);
-    commands::project::add_inlay(&mut deep, &pocket).unwrap();
-    let mut deeper = deep.data().clone();
-    let ops: Vec<OperationId> = deeper.ops.iter().map(|o| o.id).collect();
-    let own = PlugPlace::New(plug_stock(&deeper.stock));
-    shapes::put_plug_on_sheet(&mut deeper, ops[2], ops[3], &own).unwrap();
-    assert_eq!(deeper.sheets.len(), 2);
-    let want = now(&deeper);
-    assert_eq!(want.len(), 3);
-    assert!(parts::commit_session(&mut sub, inner, &deeper));
-    assert_eq!((&sub.sheets, now(&sub)), (&deeper.sheets, want.clone()));
-    assert!(parts::commit_session(&mut d, inst, &sub));
-    assert_eq!((&d.sheets, now(&d)), (&deeper.sheets, want));
-}
-
-/// A group that is linked, in an opened group: its copies outside change with it, and a new sheet keeps off them as they are now, a plug
-/// too, also in a group opened in that one and after an undo.
-#[test]
-fn a_sheet_made_in_the_part_editor_keeps_off_linked_copies_that_grew() {
-    use commands::{groups, modify, parts as pc};
-    let (mut d, _, [pocket, plug]) = opened();
-    let mut out = d.ops[0].clone();
-    (out.id, out.p.kind) = (OperationId::from_wire(50).unwrap(), OpKind::Outside);
-    let cut = out.id;
-    d.ops.push(out);
-    d.oid = 50;
-    let q = cut_rect(&mut d, cut, 20.0, 110.0);
-    let q = parts::make_part(&mut d, &[q].into(), "Q").unwrap();
-    let held = d.instances.iter().map(|i| i.id).collect();
-    let mut m = doc(d);
-    // the copy lies right of the shape where the next sheet would go
-    groups::duplicate_linked(&mut m, &[q].into(), [320.0, 0.0]).unwrap();
-    groups::group(&mut m, &held).unwrap();
-    let outer = m.data().instances.iter().map(|i| i.id).max().unwrap();
-
-    let mut p = m.session(parts::edit_session(m.data(), outer).unwrap());
-    let mut s = p.session(parts::edit_session(p.data(), q).unwrap());
-    let far = shapes::new_rect([170.0, 110.0], [180.0, 120.0], 0.0, Some(cut));
-    modify::add_shape(&mut s, far).unwrap();
-    pc::commit_session(&mut p, q, "Q", s.data()).unwrap();
-    let place = |p: &ProjectData| {
-        let mut p = p.clone();
-        let own = PlugPlace::New(plug_stock(&p.stock));
-        shapes::put_plug_on_sheet(&mut p, pocket, plug, &own).unwrap();
-        p
-    };
-    let made = place(p.data());
-    assert!(made.sheets[0].x > 500.0, "{}", made.sheets[0].x);
-    // a group beside it, opened in the opened one, knows it as well
-    let other = (p.data().instances.iter().find(|i| i.id != q)).unwrap().id;
-    let deeper = parts::edit_session(p.data(), other).unwrap();
-    assert_eq!(place(&deeper).sheets[0].x, made.sheets[0].x);
-
-    let want = now(&made);
-    let mut done = m.data().clone();
-    assert!(parts::commit_session(&mut done, outer, &made));
-    assert_eq!((&done.sheets, now(&done)), (&made.sheets, want));
-
-    p.undo(Scope::All).unwrap();
-    let x = place(p.data()).sheets[0].x;
-    assert!(x > 350.0 && x < 500.0, "as it was: {x}");
 }
 
 /// An opened group does not show the parts of others, but its plug keeps off them on a sheet that is there, and the sheet that it leaves

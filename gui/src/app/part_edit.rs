@@ -265,6 +265,17 @@ impl App {
         self.canvas.part_edit.is_some()
     }
 
+    /// The project itself, with an open group as it was opened.
+    pub fn project_beside(&self) -> &ProjectData {
+        let mut at = self.canvas.part_edit.as_deref();
+        let mut data = self.doc.data();
+        while let Some(c) = at {
+            data = c.main.data();
+            at = c.above.as_deref();
+        }
+        data
+    }
+
     /// The opened groups, outermost first.
     pub fn open_groups(&self) -> Vec<&str> {
         let mut out = vec![];

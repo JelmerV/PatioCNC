@@ -190,6 +190,47 @@ fn what_a_sheet_took_in_stays_said_at_the_next_size() {
     assert_eq!((size(&rig), said(&rig)), ([215., 100.], ""));
 }
 
+/// An Undo that could take back another thing than sizes, or not get back to the size before, is not offered.
+#[test]
+fn the_undo_of_what_a_sheet_took_in_stops_at_other_steps() {
+    let start = || {
+        let (mut rig, _) = with_group(&[10., 260., 701., 720.], false);
+        let third = sheets::all(rig.app.doc.data())[2].id;
+        rig.app.pick_sheet(third);
+        rig.settle();
+        enter(&mut rig, "215");
+        assert_eq!(said(&rig), ONE);
+        rig
+    };
+    for (row, to) in [("t", "18"), ("sheet_name", "Door")] {
+        let mut rig = start();
+        rig.type_over(row, to);
+        rig.frame(vec![press(egui::Key::Enter, egui::Modifiers::NONE)]);
+        rig.settle();
+        assert_eq!(said(&rig), "", "{row}");
+    }
+    let mut rig = start();
+    let third = sheets::all(rig.app.doc.data())[2].id;
+    let mut lost = None;
+    for n in 0..70u32 {
+        let was = rig.app.board_before(third);
+        let mut stock = sheets::all(rig.app.doc.data())[2].stock.clone();
+        stock.h = 101. + f64::from(n);
+        let intent = patiocnc_core::commands::panel::Intent::Sheet(third, stock);
+        let r = patiocnc_core::commands::panel::apply(&mut rig.app.doc, &intent);
+        let note = rig.app.command(r).flatten();
+        rig.app.say_of_board(&was, note);
+        rig.app.doc.end_continuous();
+        // as long as it is offered, it gets back to where the sheet was
+        let steps = rig.app.doc.history().undo_len();
+        if said(&rig).is_empty() {
+            lost = lost.or(Some(n));
+        }
+        assert!(lost.is_some() || steps > n as usize, "{n} {steps}");
+    }
+    assert!(lost.is_some_and(|n| n > 50), "{lost:?}");
+}
+
 /// A relief that waited beside the sheets is named too, when something carves it.
 #[test]
 fn a_sheet_that_takes_in_the_relief_says_so() {
@@ -254,6 +295,22 @@ fn a_new_sheet_for_a_plug_is_shown_and_says_what_waits() {
     rig.undo_in_banner();
     assert_eq!(rig.app.doc.data().loops, before.loops);
     assert_eq!(said(&rig), "");
+
+    // from an opened group, which closes: what is beside it counts, and no Undo that would take back all that was done in the group
+    let group = (rig.app.doc.data().loops[..2].iter().map(|l| l.id)).collect();
+    rig.app.doc.set_selection(group);
+    rig.app.make_part_from_selection();
+    let group = rig.app.doc.data().instances[0].id;
+    rig.settle();
+    rig.app.enter_part_edit(group);
+    rig.settle();
+    let first = rig.app.doc.data().loops[0].id;
+    rig.app.doc.set_selection([first].into());
+    rig.app.add_linked_inlay();
+    rig.settle();
+    assert!(!rig.app.part_editing());
+    assert_eq!(rig.app.doc.data().sheets.len(), 1);
+    assert_eq!((said(&rig), rig.app.ui.undo_offer), (want, None));
 }
 
 /// The drawing of an opened group does not show what a larger sheet would push away: the size waits until the group is closed.

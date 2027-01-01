@@ -212,7 +212,7 @@ impl Shape {
         match self {
             Shape::Sine => n_("Wave"),
             Shape::Triangle => n_("Zigzag"),
-            Shape::Square => n_("Square"),
+            Shape::Square => n_("Square wave"),
             Shape::Saw => n_("Saw"),
         }
     }
@@ -315,7 +315,7 @@ impl Pattern {
     /// The untranslated name (a key for `tr`).
     pub const fn name_key(self) -> &'static str {
         match self {
-            Pattern::None => n_("None"),
+            Pattern::None => n_("No pattern"),
             Pattern::Beads => n_("Beads (up and down)"),
             Pattern::Zigzag => n_("Zigzag (side to side)"),
             Pattern::Dashes => n_("Dashes"),

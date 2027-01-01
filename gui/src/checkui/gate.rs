@@ -141,6 +141,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
             ui.add(egui::Label::new(RichText::new(tr("The G-code can still be written. You will not be asked again while the program stays the same.")).weak()).wrap());
         });
         ui.add_space(10.0);
+        review = crate::csd::enter(ui);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 // looking at the warnings is the action this window is for; writing the file without is the other way on

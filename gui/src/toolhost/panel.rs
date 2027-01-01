@@ -2,7 +2,8 @@
 //! bottom, always in the same spot, what it has to say, Apply, Close and the Preview switch. It comes before every other subject
 //! of the inspector and never touches which one that is, so the one that was there is back when the tool ends. Where the
 //! inspector does not dock it lies over the drawing: a click on the drawing puts it away, and the tool goes on without it.
-use super::{above, extras, lead, search, status, task, Reopen, ToolHost};
+use super::{above, extras, lead, search, status, task, Reopen, Task, ToolHost};
+use crate::app::tool_windows::OwnTool;
 use crate::app::{App, Level, Step, ToolWin};
 use crate::csd::ShowFollowing;
 use crate::frame::Side;
@@ -12,13 +13,13 @@ use crate::widgets::Tip;
 use eframe::egui::{self, Align, Layout, Rect, Ui, UiBuilder};
 use patiocnc_core::i18n::tr;
 use patiocnc_core::settings::FieldContext;
-use patiocnc_core::tools::{Finish, ShapeTool, ToolDescriptor, ToolId, Unavailable};
+use patiocnc_core::tools::{Finish, ShapeTool, Unavailable};
 
 /// How the inspector's place came to the open tool, and what it goes back to.
 #[derive(Default)]
 pub struct Stay {
     /// The tool that has the place and the step it was opened in.
-    tool: Option<(ToolId, Step)>,
+    tool: Option<(ToolWin, Step)>,
     /// Whether the inspector was shown, and whether it lay over the drawing, before the tool took its place.
     before: (bool, bool),
     /// The tool was asked for while it was open: its panel comes back when it was put away.
@@ -62,7 +63,7 @@ pub fn put_away(app: &App) -> bool {
 
 /// Whether the button of tool `w` puts it away: it is open, and on screen when it is a task in the inspector.
 pub fn ends(app: &App, w: ToolWin) -> bool {
-    let task = task(app).is_some_and(|t| w == ToolWin::Shape(t.descriptor().id));
+    let task = task(app).is_some_and(|t| t.id() == w);
     app.tool_window_open(w) && !(task && put_away(app))
 }
 
@@ -71,7 +72,7 @@ impl App {
     pub fn leave_tool(&mut self) -> bool {
         let open = task(self).is_some();
         if open {
-            self.tools.host.close();
+            self.close_tool_windows();
         }
         open
     }
@@ -82,13 +83,12 @@ impl App {
     pub fn settle_tool(&mut self) {
         let step = self.ui.step;
         let asked = self.ui.inspector_asked();
-        let host = &mut self.tools.host;
-        let was = host.stay.tool;
-        let left = |at| at != step || asked && !host.stay.call;
-        if was.is_some_and(|(id, at)| left(at) && host.is_open(id)) {
-            host.close();
+        let (was, call) = (self.tools.host.stay.tool, self.tools.host.stay.call);
+        let left = |at| at != step || asked && !call;
+        if was.is_some_and(|(w, at)| left(at) && self.tools.is_open(w)) {
+            self.close_tool_windows();
         }
-        let now = task(self).map(|t| t.descriptor().id);
+        let now = task(self).map(Task::id);
         let over = self.ui.overlay() == Some((step, Side::Right));
         let stay = &mut self.tools.host.stay;
         let call = std::mem::take(&mut stay.call);
@@ -116,21 +116,15 @@ impl App {
         let Some(t) = task(self) else {
             return false;
         };
-        let d = t.descriptor();
+        let key = t.key();
         let ctx = ui.ctx().clone();
         // the header and the keys may have changed the project since the last frame
-        let edit = self.follow_tool(t);
-        let avail = t.available(&self.tool_ctx(d));
-        let line = match &edit {
-            Some(r) => tr(r.line).to_string(),
-            None => status(self, d, &avail),
-        };
-        let note = self.tool_says(t, &avail, edit.is_some());
-        let nothing = self.nothing_to_do(t, avail.is_ok() && edit.is_none());
-        let why = match avail {
-            Err(Unavailable::NoSelection) => Some(tr(d.needs)),
-            Err(why) => Some(why.message()),
-            Ok(()) => (self.tools.host.search_why()).or(nothing.as_deref()),
+        let shown = match t {
+            Task::Shape(t) => self.shape_tool_shown(t),
+            Task::Own(t) => {
+                (t.follow)(&ctx, self);
+                self.own_tool_shown(t)
+            }
         };
 
         let all = ui.available_rect_before_wrap();
@@ -138,7 +132,12 @@ impl App {
         let head = all.with_max_y(all.top() + row.max(crate::theme::button::MEDIUM));
         let foot = all.with_min_y(all.bottom() - row);
         let rule = foot.top() - space::M;
-        let said = Said::new(ui, note, all.width(), (rule - head.bottom()) * 0.3);
+        let said = Said::new(
+            ui,
+            shown.note.clone(),
+            all.width(),
+            (rule - head.bottom()) * 0.3,
+        );
         let words = Rect::from_min_max(
             egui::pos2(all.left(), rule - said.height),
             egui::pos2(all.right(), rule),
@@ -150,14 +149,14 @@ impl App {
         let part = |ui: &mut Ui, rect: Rect, name: &str| {
             ui.new_child(
                 UiBuilder::new()
-                    .id_salt((name, d.id.0))
+                    .id_salt((name, key))
                     .max_rect(rect)
                     .layout(Layout::top_down(Align::Min)),
             )
         };
 
         // in the order Tab goes: the fields, Apply, Close, the switch, and the cross last
-        let trap = crate::csd::card_begin(ui, d.id.0);
+        let trap = crate::csd::card_begin(ui, key);
         if ctx.data_mut(|m| m.remove_temp::<bool>(focus_key()).is_some()) {
             trap.enter(&ctx);
         }
@@ -165,15 +164,18 @@ impl App {
         egui::ScrollArea::vertical()
             .id_salt("task_scroll")
             .auto_shrink([false, false])
-            .show_following(&mut middle, |ui| {
-                self.tool_form(ui, t, &line, avail.is_ok(), said.text())
+            .show_following(&mut middle, |ui| match t {
+                Task::Shape(t) => self.tool_form(ui, t, &shown.line, shown.ready, said.text()),
+                Task::Own(t) => {
+                    (t.form)(ui, self);
+                    ui.add_space(space::M);
+                }
             });
         said.show(&mut part(ui, words, "task_words"));
         let edge = ui.visuals().widgets.noninteractive.bg_stroke;
         ui.painter().hline(all.x_range(), rule, edge);
-        let (apply, close) = self.tool_footer(&mut part(ui, foot, "task_foot"), d, why, &edit);
-        let title = tr(super::nest::title(self, d));
-        let crossed = header(&mut part(ui, head, "task_head"), d, title);
+        let (apply, close) = self.tool_footer(&mut part(ui, foot, "task_foot"), &shown);
+        let crossed = header(&mut part(ui, head, "task_head"), &shown);
         ui.allocate_rect(all, egui::Sense::hover());
         crate::csd::card_end(ui, trap);
 
@@ -183,15 +185,69 @@ impl App {
         tests::note(&ctx, fields, foot);
         if apply {
             self.canvas.ghost.clear();
-            match edit {
-                Some(r) => self.apply_reopen(t, &r),
-                None => self.apply_shape_tool(d.id),
-            };
+            match (t, &shown.edit) {
+                (Task::Shape(t), Some(r)) => {
+                    self.apply_reopen(t, r);
+                }
+                (Task::Shape(t), None) => {
+                    self.apply_shape_tool(t.descriptor().id);
+                }
+                (Task::Own(t), _) => (t.apply)(self),
+            }
         }
         if close || crossed {
-            self.tools.host.close();
+            self.close_tool_windows();
         }
         true
+    }
+
+    /// What the panel of the registered tool `t` says and allows now.
+    fn shape_tool_shown(&mut self, t: &'static dyn ShapeTool) -> Shown {
+        let d = t.descriptor();
+        let edit = self.follow_tool(t);
+        let avail = t.available(&self.tool_ctx(d));
+        let line = match &edit {
+            Some(r) => tr(r.line).to_string(),
+            None => status(self, d, &avail),
+        };
+        let note = self.tool_says(t, &avail, edit.is_some());
+        let nothing = self.nothing_to_do(t, avail.is_ok() && edit.is_none());
+        let ready = avail.is_ok();
+        let why = match avail {
+            Err(Unavailable::NoSelection) => Some(tr(d.needs).to_string()),
+            Err(why) => Some(why.message().into()),
+            Ok(()) => (self.tools.host.search_why())
+                .map(str::to_string)
+                .or(nothing),
+        };
+        Shown {
+            title: tr(super::nest::title(self, d)),
+            help: std::slice::from_ref(&d.help),
+            line,
+            ready,
+            note,
+            why,
+            finish: d.finish,
+            preview: true,
+            edit,
+        }
+    }
+
+    /// What the panel of `t`, one of `OWN_TOOLS`, says and allows now. Its form has the line that says what it works on.
+    fn own_tool_shown(&self, t: &OwnTool) -> Shown {
+        let why = (t.why)(self);
+        let says = (t.warns)(self).or_else(|| self.tools.note_for(t.key).cloned());
+        Shown {
+            title: (t.title)(self),
+            help: (t.help)(self),
+            line: String::new(),
+            ready: why.is_none(),
+            note: says.map(|m| (Level::Warning, m)),
+            why,
+            finish: t.finish,
+            preview: t.preview,
+            edit: None,
+        }
     }
 
     /// What scrolls: what the tool works on, its form, its own lines and its search.
@@ -228,20 +284,14 @@ impl App {
         ui.add_space(space::M);
     }
 
-    /// Apply, Close and the Preview switch. Whether Apply and Close were pressed.
-    fn tool_footer(
-        &mut self,
-        ui: &mut Ui,
-        d: &ToolDescriptor,
-        why: Option<&str>,
-        edit: &Option<Reopen>,
-    ) -> (bool, bool) {
-        let tip = match d.finish {
+    /// Apply, Close and the Preview switch, for a tool that has a preview. Whether Apply and Close were pressed.
+    fn tool_footer(&mut self, ui: &mut Ui, shown: &Shown) -> (bool, bool) {
+        let tip = match shown.finish {
             Finish::Repeat => tr("Do it and keep the tool open, to go again"),
             Finish::Once => tr("Do it and close the tool"),
         };
-        let ready = why.is_none();
-        let why = crate::widgets::localize(ui, why.unwrap_or_default());
+        let ready = shown.why.is_none();
+        let why = crate::widgets::localize(ui, shown.why.as_deref().unwrap_or_default());
         ui.horizontal(|ui| {
             let apply = ui
                 .add_enabled(ready, components::primary(ui, tr("Apply")))
@@ -249,12 +299,19 @@ impl App {
                 .on_hover_text(tip)
                 .clicked();
             let close = ui.button(tr("Close")).clicked();
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| match edit {
-                // no ghost while a set is edited: a switch that does nothing is not shown
-                Some(r) => ui.weak(tr("No preview")).tip(tr(r.no_preview)),
-                None => crate::widgets::check(ui, &mut self.canvas.preview_on, tr("Preview")).tip(
-                    tr("Show the result in the drawing while you change the values"),
-                ),
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                match &shown.edit {
+                    // no ghost while a set is edited: a switch that does nothing is not shown
+                    Some(r) => {
+                        ui.weak(tr("No preview")).tip(tr(r.no_preview));
+                    }
+                    None if shown.preview => {
+                        crate::widgets::check(ui, &mut self.canvas.preview_on, tr("Preview")).tip(
+                            tr("Show the result in the drawing while you change the values"),
+                        );
+                    }
+                    None => {}
+                }
             });
             (apply, close)
         })
@@ -262,17 +319,42 @@ impl App {
     }
 }
 
+/// What the panel of an open tool says and allows this frame.
+struct Shown {
+    title: &'static str,
+    /// Its help, a paragraph each, to be translated.
+    help: &'static [&'static str],
+    /// What a registered tool works on, its first line.
+    line: String,
+    /// Whether it has what it needs.
+    ready: bool,
+    note: Option<(Level, String)>,
+    /// Why Apply is greyed out.
+    why: Option<String>,
+    finish: Finish,
+    /// Whether it shows its result in the drawing beforehand.
+    preview: bool,
+    /// What it makes again, if it edits what it made.
+    edit: Option<Reopen>,
+}
+
 /// The tool's name, its help and the cross, which is reported.
-fn header(ui: &mut Ui, d: &ToolDescriptor, title: &str) -> bool {
+fn header(ui: &mut Ui, shown: &Shown) -> bool {
     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
         let crossed = crate::icons::small_icon_button(ui, Icon::Close, true, tr("Close")).clicked();
         let size = egui::Vec2::splat(crate::theme::button::MEDIUM);
         let (mark, _) = ui.allocate_exact_size(size, egui::Sense::hover());
         components::help_mark(ui, mark, |ui| {
-            ui.label(tr(d.help));
+            for (i, text) in shown.help.iter().enumerate() {
+                if i > 0 {
+                    ui.add_space(space::S);
+                }
+                ui.label(tr(text));
+            }
         });
         ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-            ui.add(egui::Label::new(egui::RichText::new(title).heading()).truncate());
+            let title = egui::RichText::new(shown.title).heading();
+            ui.add(egui::Label::new(title).truncate());
         });
         crossed
     })

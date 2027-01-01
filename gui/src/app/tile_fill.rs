@@ -9,7 +9,7 @@ use patiocnc_core::tools::ToolContext;
 use super::App;
 use crate::tile_fill;
 
-const TOOL: &str = "tile_fill";
+pub(super) const TOOL: &str = "tile_fill";
 
 impl App {
     pub fn open_tile_fill(&mut self) {
@@ -106,13 +106,16 @@ impl App {
         self.tools.tile_fill.edit_feature(id, feature);
     }
 
-    pub fn tile_fill_dialog(&mut self, ctx: &egui::Context) {
-        let app = self;
-        if !app.tools.tile_fill.open {
-            app.canvas.ghost.clear_if(TOOL);
-            return;
+    /// *Tile Fill…* was asked for while the tool was open: with a linked outline in it a new fill starts.
+    pub(super) fn tile_fill_again(&mut self) {
+        if self.tools.tile_fill.linked_outline() {
+            self.open_tile_fill();
         }
-        app.tools.tile_fill.keep_up(app.doc.data());
+    }
+
+    /// The fields of the tool, with what is selected to fill them from.
+    pub(super) fn tile_fill_form(&mut self, ui: &mut egui::Ui) {
+        let app = self;
         let selected = selected_outlines(app).ok().flatten();
         let selected_bounds = patiocnc_core::shapes::bbox_many(
             app.doc
@@ -121,43 +124,45 @@ impl App {
                 .iter()
                 .filter(|l| app.doc.selection().contains(&l.id)),
         );
-        let note = app
-            .canvas
-            .ghost
-            .note_of(TOOL)
-            .or_else(|| app.tools.note_for(TOOL).map(String::as_str))
-            .map(str::to_owned);
         let picked = app.picked_corners();
-        let anchor = crate::csd::anchor(app);
-        let tool = &mut app.tools.tile_fill;
-        let (apply, mut close) = tile_fill::draw(
-            ctx,
-            tool,
-            anchor,
+        tile_fill::form(
+            ui,
+            &mut app.tools.tile_fill,
             selected.as_deref(),
             selected_bounds,
             picked.as_ref(),
-            note.as_deref(),
         );
-        let feature = tool.feature();
-        let editing = tool.editing;
-        let revision = tool.revision;
-        let edit_tile = tool.edit_tile;
-        if apply {
-            let changed = app.run_tool(TOOL, |app| {
-                app.apply_linked_feature(editing, feature.clone())
-            });
-            // OK on a feature left as it is closes the window too; a refusal or a note keeps it open to be read
-            let quiet = app.tools.note.as_ref().is_none_or(|(k, _)| *k != TOOL);
-            if changed || (editing.is_some() && quiet) {
-                close = true;
-            }
+    }
+
+    /// Why the preview shows nothing.
+    pub(super) fn tile_fill_warns(&self) -> Option<String> {
+        self.canvas.ghost.note_of(TOOL).map(str::to_owned)
+    }
+
+    pub(super) fn apply_tile_fill(&mut self) {
+        let app = self;
+        let (editing, feature) = (app.tools.tile_fill.editing, app.tools.tile_fill.feature());
+        let changed = app.run_tool(TOOL, |app| app.apply_linked_feature(editing, feature));
+        // Apply on a feature left as it is ends the tool too; a refusal or a note keeps it open to be read
+        let quiet = app.tools.note.as_ref().is_none_or(|(k, _)| *k != TOOL);
+        if changed || (editing.is_some() && quiet) {
+            app.close_tool_windows();
         }
-        if close {
-            app.tools.tile_fill.open = false;
+    }
+
+    /// Its values and its preview follow the document.
+    pub fn follow_tile_fill(&mut self) {
+        let app = self;
+        if !app.tools.tile_fill.open {
             app.canvas.ghost.clear_if(TOOL);
             app.tools.clear_note(TOOL);
-        } else if edit_tile {
+            return;
+        }
+        app.tools.tile_fill.keep_up(app.doc.data());
+        let tool = &app.tools.tile_fill;
+        let feature = tool.feature();
+        let (editing, revision) = (tool.editing, tool.revision);
+        if tool.edit_tile {
             app.canvas.ghost.clear();
             app.canvas.ghost.owner = TOOL;
             app.canvas.ghost.hide.extend(0..app.doc.data().loops.len());
@@ -296,11 +301,8 @@ mod tests {
         };
         assert_eq!(app.apply_linked_feature(None, feature), None);
         app.edit_linked_feature();
-        let ctx = eframe::egui::Context::default();
         let show = |app: &mut App| {
-            let _ = crate::headless::run_pass(&ctx, Default::default(), |ctx| {
-                app.tile_fill_dialog(ctx)
-            });
+            app.follow_tile_fill();
         };
         show(&mut app);
         app.doc.set_selection([source].into());

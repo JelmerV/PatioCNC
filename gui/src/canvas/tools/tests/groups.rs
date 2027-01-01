@@ -151,7 +151,8 @@ fn an_open_array_window_does_not_copy_the_loose_shapes_without_the_group() {
             let mut texts = String::new();
             for _ in 0..3 {
                 let out = crate::headless::run_ui(&r.ctx, egui::RawInput::default(), |ui| {
-                    crate::array::dialog(ui.ctx(), &mut r.app);
+                    r.app.follow_array();
+                    r.app.array_form(ui);
                 });
                 texts = format!("{:?}", out.shapes);
             }
@@ -179,8 +180,8 @@ fn an_open_array_window_does_not_copy_the_loose_shapes_without_the_group() {
                 d.arrays.len() == 1 && d.loops[0].arr == d.instances[0].arr,
                 "{what}"
             );
-            // the window goes on with that array, whatever is selected next, and says so
-            let says = |t: String| t.contains("Update changes this live array");
+            // the tool goes on with that array, and says so with a shape of it selected
+            let says = |t: String| t.contains("Editing the selected live array");
             assert!(!says(show(&mut r)));
             (r.app.tools.array).load_from(r.app.doc.data(), r.app.doc.selection());
             r.app.doc.set_selection(Selection::from([lone]));

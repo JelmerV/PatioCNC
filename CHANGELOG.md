@@ -7,7 +7,7 @@ fork adds machine-bound post processors and tool changer support on top of upstr
 
 **Not cut on a machine yet:** do an air cut first, then scrap.
 
-**What no longer opens:** projects of 0.9.1 and earlier PatioCNC versions, and machines saved without a safe Z. A message names the file,
+**What no longer opens:** projects of 0.9.1 and earlier PatioCNC versions, and machines saved without a safe height. A message names the file,
 which is not changed. PutiaCNC projects still open.
 
 <!-- release-details -->
@@ -39,7 +39,11 @@ which is not changed. PutiaCNC projects still open.
   cut from the sheet it lies on, and each sheet gets its own G-code file.
 - **Nest fills several sheets** and can add as many as the parts need. A sheet that is cut already can be locked for it.
 - **Export is now Preview**, with the operations on the left and a *Job summary* on the right. *Export G-code…* is one button, in the header.
-- **Most design tools open in the side panel**, no longer over the drawing.
+- **Every design tool opens in the side panel**, no longer over the drawing.
+- **After an import** a message says what came in and how large it is, with the likely next steps as buttons.
+- **A tool you add from an operation's tool list** is chosen for that operation when you come back.
+- **Drag an operation by its whole row** to change the order.
+- **Dialogs work alike:** *Cancel* and the main button at the bottom right, Enter for the main button, Esc for the window in front.
 - **A blocked action says why.**
 - **Z0 is on the bed in a new project**, no longer on top of the stock. If you set Z0 on the stock by mistake, the tool stays in the air
   instead of cutting into the bed. Projects you open keep their own Z zero.
@@ -49,7 +53,7 @@ which is not changed. PutiaCNC projects still open.
 - **V-carving calculates faster**, for text most of all.
 - **New inlay warnings:** a plug that does not fit its pocket, one that is too close to it, and a rounded tip that leaves a gap.
 - **Holding tabs no longer leave burn marks.** The tool ramps over them instead of stopping. Tabs keep their width and get sloping sides.
-- **No more creeping down after a tool change:** the tool goes down at rapid to the safe Z.
+- **No more creeping down after a tool change:** the tool goes down at rapid to the safe height.
 - **Parking height:** set how high the tool goes at the end of a program, in *File → Machines…*.
 - **TX-35:** your own *Start code* and *End code*.
 - **Opening a project with tools you do not have** asks which of your own tools take their place, in all operations at once. What is in
@@ -74,7 +78,8 @@ which is not changed. PutiaCNC projects still open.
 - **Fixed for large transparent pictures:** no dark edge or groove any more around the picture when you trace it or make a relief of it.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
   project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
-  stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.
+  stock, Windows shows the PatioCNC icon (unpin and pin it again), copying an inlay no longer cuts too many plugs, and the copies of a live
+  array stay on the drawing while you change it.
 
 ## 0.9.1
 

@@ -221,7 +221,7 @@ pub fn window(
             });
             ui.add_space(4.0);
         }));
-    if answer.is_none() && !listing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if answer.is_none() && !listing && crate::csd::escape(ctx) {
         answer = Some(Answer::Keep);
     }
     *tools_open |= manage;

@@ -6,7 +6,7 @@
 //! pending input that Esc drops, its preview and paint and its hint line. The canvas, `set_mode` and the Esc chain read it.
 //!
 //! Precedence: tab placement and point editing are sessions that take the pointer and the keys before any tool
-//! ([`SESSIONS`]), then the Array window's path pick, then the active tool. Hooks only read the view and the pointer; edits go
+//! ([`SESSIONS`]), then the Array tool's path pick, then the active tool. Hooks only read the view and the pointer; edits go
 //! through the document's commands.
 use super::draw::DrawEval;
 use super::snap::{Keys, Resolved, Sample};
@@ -382,7 +382,7 @@ pub(crate) static TOOLS: &[CanvasTool] = &[
     },
 ];
 
-/// A session: while it runs it takes the pointer and the keys before any tool, the Array window's path pick and the action
+/// A session: while it runs it takes the pointer and the keys before any tool, the Array tool's path pick and the action
 /// list's plain keys. Its [`Hooks`] are those of a tool, with `cancel` as its Esc (one step back per press).
 pub(crate) struct Session {
     /// Whether the session runs.

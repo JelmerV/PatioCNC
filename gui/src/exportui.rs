@@ -380,9 +380,9 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(480.0));
         if crate::csd::dialog_header(ui, tr("Export G-code"), true) { close = true; }
         // everything between the header and the buttons scrolls when the window is too short for it, so Export… and Cancel stay
-        // on screen at 1354 × 640; the buttons' row, its spinner and the space around it take 60 points (with 40
-        // the window came out 2 points taller than the room below the program's header and its top went under it)
-        crate::csd::scroll(ui, 96.0 + 60.0, |ui| {
+        // on screen at 1354 × 640; the buttons' row, its spinner and the space around it take 66 points (with less
+        // the window comes out taller than the room below the program's header and its top goes over it)
+        crate::csd::scroll(ui, 96.0 + 66.0, |ui| {
             ui.add_space(8.0);
             let drawn=app.drawing_checks();
             let cuts=app.cuts();
@@ -472,6 +472,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 // On-screen spinner animation while Export waits for generation or checks.
                 ui.ctx().request_repaint_after(std::time::Duration::from_millis(100));
             }
+            go = ready && crate::csd::enter(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if ui.add_enabled(ready, crate::theme::components::primary(ui, tr("Export…"))).on_disabled_hover_text(why_not).clicked() { go = true; }
                 if ui.button(tr("Cancel")).clicked() { close = true; }
@@ -481,7 +482,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     }));
     if go {
         app.export_from_window();
-    } else if close || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    } else if close || crate::csd::escape(ctx) {
         app.ui.win.export = false;
     }
 }

@@ -7,6 +7,7 @@
 //! - Large drawings stay fast: the rows are worked out once per edit ([`objects::ObjectIndex`]), the lines once per change of what is
 //!   open or searched, and only those in view are drawn.
 mod layers;
+pub use layers::layer_operations;
 mod rows;
 #[cfg(test)]
 mod tests;

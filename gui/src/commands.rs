@@ -51,6 +51,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
     if !app.ui.commands.open {
         return;
     }
+    crate::csd::palette_open(ctx);
     let (run, down, up, escape) = ctx.input_mut(|i| {
         (
             i.consume_key(egui::Modifiers::NONE, Key::Enter),

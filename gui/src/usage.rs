@@ -880,7 +880,7 @@ fn open_window(app: &App) -> Option<&'static str> {
     if let Some(id) = app.tools.host.open {
         return Some(id.0);
     }
-    crate::app::tool_windows::WINDOWS
+    crate::app::tool_windows::OWN_TOOLS
         .iter()
         .find(|w| (w.is_open)(&app.tools))
         .map(|w| window_code(w.id))

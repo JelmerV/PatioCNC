@@ -528,13 +528,13 @@ pub fn window(ctx: &egui::Context, app: &mut App) -> bool {
         ui.add_space(8.0);
         ui.horizontal(|ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if ui.add(crate::theme::components::primary(ui, tr("Restore"))).clicked() { go = true; }
+                if ui.add(crate::theme::components::primary(ui, tr("Restore"))).clicked() || crate::csd::enter(ui) { go = true; }
                 if ui.button(tr("Cancel")).clicked() { cancel = true; }
             });
         });
         ui.add_space(4.0);
     }));
-    if cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+    if cancel || crate::csd::escape(ctx) {
         app.ui.setup_import = None;
     }
     if go {

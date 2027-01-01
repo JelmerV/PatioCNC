@@ -105,7 +105,9 @@ pub fn dialog(ctx: &egui::Context, pic: &mut ImageChoice) -> Option<(Pick, Pictu
             ui.add_space(2.0);
         }
         ui.add_space(4.0);
-        if ui.button(tr("Cancel")).clicked() { cancel = true; }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if ui.button(tr("Cancel")).clicked() { cancel = true; }
+        });
     }));
     if cancel || pick.is_some() {
         let picture = std::mem::take(pic).picture;

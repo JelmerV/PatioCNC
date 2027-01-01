@@ -13,6 +13,10 @@ pub struct Libraries {
     pub tool_query: String,
     pub tool_sel: String,
     pub tool_msg: String,
+    /// The tool list that opened the tool library: it gets a cutter added there.
+    pub tool_for: Option<crate::toolmgr::Wanted>,
+    /// The cutters made since the tool library opened.
+    pub tools_added: Vec<String>,
     pub confirm_tool_del: bool,
     pub confirm_lib_del: bool,
     /// The "add a ready-made library" window of the tool manager is open.
@@ -59,6 +63,8 @@ impl Libraries {
             tool_query: String::new(),
             tool_sel: String::new(),
             tool_msg: String::new(),
+            tool_for: None,
+            tools_added: Vec::new(),
             confirm_tool_del: false,
             confirm_lib_del: false,
             ready_open: false,

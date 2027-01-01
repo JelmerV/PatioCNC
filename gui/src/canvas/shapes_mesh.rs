@@ -234,10 +234,8 @@ fn outline(
         let Some(b) = shapes::bbox(l) else { return };
         let s = to_s([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0]);
         let st = Stroke::new(if o.selected { 2.5_f32 } else { 1.8_f32 }, col);
-        tess.tessellate_circle(egui::epaint::CircleShape::stroke(s, 4.0, st), mesh);
-        for arm in [Vec2::new(8.0, 0.0), Vec2::new(0.0, 8.0)] {
-            let line = egui::epaint::PathShape::line(vec![s - arm, s + arm], st);
-            tess.tessellate_path(&line, mesh);
+        for shape in point_mark(s, st) {
+            tess.tessellate_shape(shape, mesh);
         }
         return;
     }
@@ -253,6 +251,16 @@ fn outline(
     };
     let stroke = Stroke::new(width, if o.nodes { th.accent() } else { col });
     tess.tessellate_path(&egui::epaint::PathShape::line(pts, stroke), mesh);
+}
+
+/// The mark of a drill point at `s`: a small circle with a cross through it.
+pub(super) fn point_mark(s: Pos2, stroke: Stroke) -> [egui::Shape; 3] {
+    let arm = |v: Vec2| egui::Shape::line_segment([s - v, s + v], stroke);
+    [
+        egui::Shape::circle_stroke(s, 4.0, stroke),
+        arm(Vec2::new(8.0, 0.0)),
+        arm(Vec2::new(0.0, 8.0)),
+    ]
 }
 
 #[cfg(test)]

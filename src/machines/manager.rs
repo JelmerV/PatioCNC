@@ -478,7 +478,7 @@ mod tests_4c {
             let mut l = Store::load(&cfg);
             assert!(l.machines.get("old").is_none());
             assert_eq!(l.notes.len(), 1, "{:?}", l.notes);
-            assert!(l.notes[0].contains("machines/old") && l.notes[0].contains("no safe Z"));
+            assert!(l.notes[0].contains("machines/old") && l.notes[0].contains("no safe height"));
             // what is saved then does not touch it
             l.store.save(&mut l.machines).unwrap();
             assert_eq!(
@@ -489,7 +489,7 @@ mod tests_4c {
             let zip = zip_files(&files).unwrap();
             let mut ms = Machines::default();
             let e = Store::none().import(&mut ms, &zip, "x").unwrap_err();
-            assert!(e.contains("no safe Z") && ms.list.len() == 1, "{e}");
+            assert!(e.contains("no safe height") && ms.list.len() == 1, "{e}");
             let _ = std::fs::remove_dir_all(&cfg);
             std::fs::create_dir_all(&dir).unwrap();
         }

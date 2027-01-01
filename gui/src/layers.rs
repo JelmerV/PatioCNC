@@ -173,10 +173,11 @@ impl crate::app::App {
                     ui.set_width(crate::csd::dialog_w(400.0));
                     cancel |= crate::csd::dialog_header(ui, ask.edit.label(), true);
                     machining_changes(ui, self.doc.data(), &ask.changes);
-                    ui.horizontal(|ui| {
-                        accept = ui.button(tr("Apply")).clicked();
-                        cancel |= ui.button(tr("Cancel")).clicked();
-                    });
+                    ui.add_space(8.0);
+                    let apply = crate::theme::components::primary(ui, tr("Apply"));
+                    let pressed = crate::csd::footer(ui, apply, None, tr("Cancel"));
+                    accept = pressed.go;
+                    cancel |= pressed.leave;
                 }),
             );
         if accept && !cancel {

@@ -40,7 +40,8 @@ pub(super) struct OpListState<'a> {
 
 #[derive(Default)]
 pub(super) struct OpListOut {
-    pub open_tools: bool,
+    /// The tool setting whose list asked for the tool library.
+    pub open_tools: Option<Setting>,
     pub saved_preset: Option<(OperationId, Preset)>,
     pub preset_update: Option<Operation>,
     /// The pocket, the plug, and where the plug goes.

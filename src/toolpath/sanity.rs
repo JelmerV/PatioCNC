@@ -23,7 +23,7 @@ pub(super) fn sanity(data: &ProjectData) -> Result<(), GenError> {
         return refused(tr("The stock size is out of range (up to 100 m).").into());
     }
     if !ok(data.job.safe, 1e4) {
-        return refused(tr("The safe Z is out of range.").into());
+        return refused(tr("The safe height is out of range.").into());
     }
     if !data
         .machine

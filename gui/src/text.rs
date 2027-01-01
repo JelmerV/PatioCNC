@@ -1026,7 +1026,7 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
         ui.set_width(crate::csd::dialog_w(376.0));
         let found = app.tools.text.found;
         if crate::csd::dialog_header_help(ui, if editing { tr("Edit text") } else { tr("Text") }, true, |ui| help_text(ui, editing, found)) { cancel = true; }
-        crate::csd::scroll(ui, 96.0, |ui| {
+        crate::csd::scroll(ui, 96.0 + crate::csd::footer_room(ui), |ui| {
         let t = &mut app.tools.text;
         let te = crate::theme::components::field(ui, egui::TextEdit::multiline(&mut t.content).desired_rows(3).desired_width(f32::INFINITY).hint_text(tr("Type your text")));
         if t.focus { te.request_focus(); t.focus = false; }
@@ -1229,12 +1229,13 @@ pub fn dialog(ctx: &egui::Context, app: &mut App) {
             });
         });
         if let Some(e) = &t.err { ui.add_space(4.0); ui.colored_label(ui.visuals().warn_fg_color, e); }
+        });
         ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            if ui.add_enabled(!t.preview.is_empty(), egui::Button::new(if editing { tr("Update") } else { tr("Place") })).on_disabled_hover_text(tr("Type some text first")).clicked() { do_place = true; }
-            if ui.button(tr("Cancel")).clicked() { cancel = true; }
-        });
-        });
+        let go = crate::theme::components::primary(ui, if editing { tr("Update") } else { tr("Place") });
+        let why = app.tools.text.preview.is_empty().then(|| tr("Type some text first"));
+        let pressed = crate::csd::footer(ui, go, why, tr("Cancel"));
+        do_place = pressed.go;
+        cancel |= pressed.leave;
     }));
     if do_place {
         place(app);

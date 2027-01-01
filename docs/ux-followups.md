@@ -8,7 +8,7 @@
 
 4. Drag a selected shape past the edges and centres of another. Object snapping aligns either axis; dashed guides and nearest non-overlapping gaps appear only during the move. Toggle View → Alignment guides and spacing, then undo the move.
 
-5. Drag an operation’s type icon to another row or a list edge. Check the insertion marker, edge scrolling, resulting execution order and scroll target. Undo once restores the whole order; Escape or dropping outside cancels. Release over Job setup and below the footer. Check that the order, undo history and saved state stay the same. Repeat with Alt+Up/Down and the row menu.
+5. Drag an operation by any part of its row to another row or a list edge. Check the insertion marker, edge scrolling, resulting execution order and scroll target. Undo once restores the whole order; Escape or dropping outside cancels. Release over Job setup and below the footer. Check that the order, undo history and saved state stay the same. Repeat with Alt+Up/Down and the row menu.
 
 6. Right-click an outline operation row → Save as preset, name it, then select geometry and apply it from Preset beside Add operation. Check links to older operations survive, cutter settings are preserved, and undo removes the added operation. Reopen the app to check presets persist; delete a preset using ×.
 
@@ -57,11 +57,5 @@
 ## Open after the workspace sprint
 
 - **Skip an operation**: a switch that keeps it in the project and leaves it out of the program. [Planned](plans/skip-operation.md) (SK1 to SK3).
-- **Tools that keep a window** over the drawing: Array, Tile fill, Surface and Relief from shapes. They are not on the tool host; when one
-  moves there it gets its place in the inspector.
-- **After an import**, a short summary with the likely next steps: check the scale, clean up, place, cut whole layers.
-- **A cutter added from an operation's tool list** is not chosen for that operation on the way back.
-- **One English text for two things**: "Fit" (a wave that fits the path; how tight a joint is), "None" (no tool; no pattern) and "Square" (a
-  wave; a tile). Italian needs two words for each, so each needs a text of its own.
 - **Not checked yet**, for the maintainer to decide: an operation's second tool whose cutting length is not set (its depth is compared
   with the length only when that is set), and a loose part cut out by open lines alone.

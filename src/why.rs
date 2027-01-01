@@ -466,15 +466,6 @@ pub fn corners(d: &ProjectData, sel: &Selection, has_corners: bool) -> Reason {
     })
 }
 
-/// Finger joints and other tools that need one closed outline.
-pub fn closed_outline(d: &ProjectData, sel: &Selection) -> Reason {
-    if picked(d, sel).any(|l| l.closed() && l.pt.is_none()) {
-        None
-    } else {
-        Some(n_("Select a closed outline"))
-    }
-}
-
 /// Placing the tabs of an operation by hand: a tab is held by a shape linked to it. What it cuts because of its layer would have none.
 pub fn manual_tabs(p: &crate::model::OpParams) -> Reason {
     let by_layer = !p.layers.is_empty() && p.tab_pts.is_none();
@@ -767,10 +758,6 @@ mod tests {
         assert_eq!(
             offset(&d, &at(&[2])),
             Some("Select an outline: a drill point has nothing to offset")
-        );
-        assert_eq!(
-            closed_outline(&d, &at(&[3])),
-            Some("Select a closed outline")
         );
         assert_eq!(
             corners(&d, &at(&[0]), false),

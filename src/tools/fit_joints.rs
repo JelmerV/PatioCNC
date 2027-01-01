@@ -226,7 +226,7 @@ pub(crate) const FIELDS: &[FieldSpec] = &[
     ),
     FieldSpec {
         key: FIT,
-        label: n_("Fit"),
+        label: n_("Joint fit"),
         tip: Some(n_(
             "Room added to the width of each slot and mortise over the sheet",
         )),

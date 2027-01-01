@@ -228,6 +228,50 @@ fn switching_rows_ends_manual_tabs() {
     assert_eq!(list.app.canvas.tab_edit, None);
 }
 
+fn press(pos: Pos2, pressed: bool) -> Event {
+    Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    }
+}
+
+/// From any place on the row: its left edge, its name, its depth and its eye.
+#[test]
+fn an_operation_is_dragged_by_its_whole_row_and_a_click_still_selects_it() {
+    let mut list = List::new();
+    for x in [0.04, 0.3, 0.7, 0.96] {
+        let ids: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+        let (steps, chosen) = (list.app.doc.history().undo_len(), list.app.doc.data().act);
+        let rows = list.rows().0;
+        let from = rows[1].1.lerp_inside(egui::vec2(x, 0.5));
+        let to = rows[3].1.center_bottom() - egui::vec2(0., 4.);
+        list.frame(vec![Event::PointerMoved(from)], Modifiers::NONE);
+        list.frame(vec![press(from, true)], Modifiers::NONE);
+        list.frame(vec![Event::PointerMoved(to)], Modifiers::NONE);
+        assert!(crate::opdrag::active(&list.ctx), "from {x}");
+        list.frame(vec![press(to, false)], Modifiers::NONE);
+        list.settle();
+        let now: Vec<_> = list.app.doc.data().ops.iter().map(|o| o.id).collect();
+        assert_eq!(now[..4], [ids[0], ids[2], ids[3], ids[1]], "from {x}");
+        assert_eq!(list.app.doc.history().undo_len(), steps + 1);
+        assert_eq!(list.app.doc.data().act, chosen, "a drag selects nothing");
+        assert!(list.app.doc.data().hidden_ops.is_empty());
+    }
+    // a hand that shakes a little still clicks
+    let (id, row) = list.rows().0[1];
+    let steps = list.app.doc.history().undo_len();
+    list.frame(vec![Event::PointerMoved(row.center())], Modifiers::NONE);
+    list.frame(vec![press(row.center(), true)], Modifiers::NONE);
+    let near = row.center() + egui::vec2(2., 1.);
+    list.frame(vec![Event::PointerMoved(near)], Modifiers::NONE);
+    list.frame(vec![press(near, false)], Modifiers::NONE);
+    list.settle();
+    assert_eq!(list.app.doc.data().act, Some(id));
+    assert_eq!(list.app.doc.history().undo_len(), steps);
+}
+
 #[test]
 fn dropping_outside_the_list_never_changes_machine_order() {
     let mut list = List::new();

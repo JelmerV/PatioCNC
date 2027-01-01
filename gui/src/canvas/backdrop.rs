@@ -151,20 +151,12 @@ pub fn scale_dialog(ctx: &egui::Context, app: &mut App) {
                     ui.weak(crate::widgets::len_unit(ui));
                 });
                 ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(real > 0.0, egui::Button::new(tr("Apply")))
-                        .on_disabled_hover_text(tr(
-                            "Type the real distance between the two points first",
-                        ))
-                        .clicked()
-                    {
-                        apply = true;
-                    }
-                    if ui.button(tr("Cancel")).clicked() {
-                        cancel = true;
-                    }
-                });
+                let why = (real <= 0.0)
+                    .then(|| tr("Type the real distance between the two points first"));
+                let go = crate::theme::components::primary(ui, tr("Apply"));
+                let pressed = crate::csd::footer(ui, go, why, tr("Cancel"));
+                apply = pressed.go;
+                cancel |= pressed.leave;
             }),
         );
     app.canvas.bd_scale = Some(real);

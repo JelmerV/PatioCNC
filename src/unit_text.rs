@@ -29,11 +29,16 @@ pub fn tool_names<'a>(tools: impl IntoIterator<Item = &'a Tool>) -> Vec<String> 
     names
 }
 
+/// Whether `name` says more than a length ("Bracket 6 mm", not "6 mm" or "20 x 30 mm"), so that it is told from one in a text.
+pub fn is_name(name: &str) -> bool {
+    name.contains(|c: char| c.is_alphabetic() && c != 'm' && c != 'x')
+}
+
 /// Where these names stand in the text. `None` when one that is a mere length ("6 mm") may be there: nobody can tell it from one.
 fn places_of(text: &str, names: &[String]) -> Option<Vec<Range<usize>>> {
     let mut places: Vec<Range<usize>> = vec![];
     for name in names {
-        let length = !name.contains(|c: char| c.is_alphabetic() && c != 'm' && c != 'x');
+        let length = !is_name(name);
         for (start, _) in text.match_indices(name.as_str()) {
             let end = start + name.len();
             let part = |c: char| c.is_alphanumeric();

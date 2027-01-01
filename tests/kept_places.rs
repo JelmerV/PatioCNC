@@ -474,6 +474,9 @@ struct Tally {
     places: usize,
 }
 
+/// A series ends after an edit that makes an outline of more points than this.
+const MOST_POINTS: usize = 20_000;
+
 fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut Tally) {
     let show = std::env::var("KEPT_PLACES_SHOW").unwrap_or_default();
     let mut r = drawing::Rng::new(seed);
@@ -545,6 +548,11 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         }
         for by in whose {
             *tally.bad.entry(by).or_default() += 1;
+        }
+        // (dogbones on many fingers: looking for every place on such an outline takes hours)
+        if let Some(x) = b.iter().find(|x| x.line.pts.len() > MOST_POINTS) {
+            println!("{seed}.{n} {name}: ends here, {:?} is too large", x.shape);
+            return;
         }
     }
 }

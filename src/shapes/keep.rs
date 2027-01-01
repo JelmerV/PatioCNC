@@ -13,9 +13,6 @@ type P = [f64; 2];
 /// What became of places on shapes that go on under their ids.
 type Went = HashMap<ObjectId, Vec<(Place, Now)>>;
 
-/// How far (mm) a place may be from the piece that has it; farther from all pieces, its part was cut away. A piece of a curve
-/// that became a polyline lies within 0.01 mm of it.
-const REACH_MM: f64 = 0.1;
 /// Two tabs this near each other (mm) are at one place.
 const ON_MM: f64 = 0.01;
 
@@ -48,9 +45,8 @@ fn once<'a>(
 pub(crate) enum Became {
     /// The same shape with another outline: it goes on under its id.
     Itself,
-    /// These pieces of it, among which the one with its id may be. A part that none of them has was cut away.
-    Pieces(Vec<ObjectId>),
-    /// Its segments went to these shapes, as the moves say (their pieces are the shapes here).
+    /// Its segments went to these shapes, as the moves say (their pieces are the shapes here), among which the one with its id may be. A
+    /// segment that went nowhere was cut away.
     Moved(Vec<ObjectId>, Moves),
     /// It was joined into this shape, or was the same outline.
     Into(ObjectId),
@@ -139,7 +135,7 @@ impl Succession {
         for (old, became) in &self.0 {
             let ids = match became {
                 Became::Itself => std::slice::from_ref(&old.id),
-                Became::Pieces(ids) | Became::Moved(ids, _) => ids,
+                Became::Moved(ids, _) => ids,
                 // the shape that stays has its own, or takes this one (a joined path was open and has none)
                 Became::Into(id) if at.get(id).is_some_and(|i| loops[*i].start.is_none()) => &[],
                 Became::Into(_) | Became::CopyOf(_) | Became::Gone => continue,
@@ -189,11 +185,11 @@ fn successor(
     let find = |id: &ObjectId| at.get(id).copied();
     let may = |i: &usize| takes(&loops[*i]);
     let on = |i: usize, p: P| Some((i, nearest(&loops[i], p)?));
-    let piece = |ids: &[ObjectId], reach: f64| {
+    let end = |ids: &[ObjectId]| {
         let was = point_at(old, &place)?.0;
         let away = |i: usize| nearest_on_loop(&loops[i], was).map_or(f64::INFINITY, |n| n.1);
         let near = (ids.iter().filter_map(find).filter(may)).map(|i| (i, away(i)));
-        let near = near.filter(|(_, d)| *d <= reach);
+        let near = near.filter(|(_, d)| *d <= ON_MM);
         let near = near.min_by(|a, b| a.1.total_cmp(&b.1));
         on(near?.0, was)
     };
@@ -206,7 +202,6 @@ fn successor(
         Became::Into(id) | Became::CopyOf(id) => {
             on(find(id).filter(may)?, point_at(old, &place)?.0)
         }
-        Became::Pieces(ids) => piece(ids, REACH_MM),
         // the first edit of an older shape makes a curve of it
         Became::Moved(..) if !old.is_native() => {
             let curve = old.lifted().ok().filter(|l| l.is_native())?;
@@ -218,7 +213,7 @@ fn successor(
             let seg = n.numbers().find(place.node, n.node_count())?;
             let Some((k, seg, at)) = moves.place(seg, place.at) else {
                 // on a segment that is gone, but at its end another one may have it too
-                return piece(ids, ON_MM);
+                return end(ids);
             };
             let i = ids.get(k).and_then(find).filter(may)?;
             let node = loops[i].native()?.contour().numbers().at(seg);

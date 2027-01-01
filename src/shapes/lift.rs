@@ -13,6 +13,7 @@ use crate::curve::{dist, Contour, Pt};
 use crate::i18n::{self, n_};
 use crate::model::native::NativeError;
 use crate::model::LoopData;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
@@ -142,6 +143,21 @@ impl LoopData {
             l.lift_native()?;
         }
         Ok(l)
+    }
+}
+
+impl LoopData {
+    /// The outline as it is drawn: the curve of a curve shape, the lines of a polyline. `None` for a drill point and a shape without two
+    /// different points.
+    pub fn outline(&self) -> Option<Cow<'_, Contour>> {
+        match self.native() {
+            Some(n) => Some(Cow::Borrowed(n.contour())),
+            None if self.pt.is_some() => None,
+            None => {
+                let pts: Vec<Pt> = iter_points(self).collect();
+                lines(&pts, self.closed()).map(Cow::Owned)
+            }
+        }
     }
 }
 

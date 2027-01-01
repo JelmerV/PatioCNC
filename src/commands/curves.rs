@@ -23,7 +23,7 @@ use super::reshape::reshape;
 use super::Outcome;
 
 mod convert;
-mod nodes;
+pub(super) mod nodes;
 pub(crate) use convert::can_become_curve;
 pub use convert::{
     convert_to_curves, convert_to_paths, convert_to_polylines, set_primitive_value, Converted,

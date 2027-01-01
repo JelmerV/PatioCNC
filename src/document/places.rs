@@ -867,16 +867,12 @@ fn in_part(
     gesture: &mut Option<&mut Gesture>,
     told: &mut Told,
 ) {
+    lost_in_part(old, new, copied, told);
     let held = |l: &&LoopData| l.start.is_some() || old.tabs.iter().any(|t| t.s == l.id);
-    let mut gone: Vec<&LoopData> = vec![];
     let added = copies.added(|id| old.loops.iter().any(|l| l.id == id));
     let of_old = old.loops.iter().filter(held).map(|l| (l, false));
     for (was, added) in of_old.chain(added.into_iter().map(|l| (l, true))) {
         let Some(k) = new.loops.iter().position(|l| l.id == was.id) else {
-            // (what a tool took away for another shape was told)
-            if !added && !copied.has(was.id) {
-                gone.push(was);
-            }
             continue;
         };
         let batch = Places::in_group(new, &new.loops[k]);
@@ -904,9 +900,24 @@ fn in_part(
             place.map(|p| t.place = p).is_some()
         });
     }
-    let made = |l: &LoopData| old.loops.iter().all(|o| o.id != l.id);
-    let instead: Vec<&LoopData> = new.loops.iter().filter(|l| made(l)).collect();
-    if gone.is_empty() || instead.is_empty() {
+}
+
+/// [`lost`] for a group: what an edit of its shapes left out itself, before the places on those that go on are followed.
+fn lost_in_part(old: &PartDef, new: &PartDef, copied: &Copied, told: &mut Told) {
+    let of = |loops: &[LoopData], id: ObjectId| loops.iter().position(|l| l.id == id);
+    let held = |l: &&LoopData| l.start.is_some() || old.tabs.iter().any(|t| t.s == l.id);
+    let (mut gone, mut changed): (Vec<&LoopData>, Vec<&LoopData>) = (vec![], vec![]);
+    for was in old.loops.iter().filter(held) {
+        match of(&new.loops, was.id) {
+            Some(k) if !places::same_edges(was, &new.loops[k]) => changed.push(was),
+            // (what a tool took away for another shape was told)
+            None if !copied.has(was.id) => gone.push(was),
+            _ => {}
+        }
+    }
+    let made = |l: &&LoopData| of(&old.loops, l.id).is_none();
+    let instead: Vec<&LoopData> = new.loops.iter().filter(made).collect();
+    if changed.is_empty() && (gone.is_empty() || instead.is_empty()) {
         return;
     }
     if gone.iter().any(|l| l.start.is_some()) && !instead.iter().any(|l| l.start.is_some()) {
@@ -921,8 +932,9 @@ fn in_part(
     };
     let ops: std::collections::BTreeSet<OperationId> = old.tabs.iter().map(|t| t.op).collect();
     for op in ops {
-        let away = |t: &&PartTabPt| t.op == op && gone.iter().any(|l| l.id == t.s);
-        let away = points(&old.loops, &mut old.tabs.iter().filter(away));
+        let away = |id: ObjectId| gone.iter().chain(&changed).any(|l| l.id == id);
+        let away = (old.tabs.iter()).filter(|t| t.op == op && away(t.s));
+        let away = points(&old.loops, &mut away.into_iter());
         let count = |p: &PartDef| p.tabs.iter().filter(|t| t.op == op).count();
         let fewer = copied.lost(old.id, op, count(old), count(new));
         let fewer = fewer.min(away.len());

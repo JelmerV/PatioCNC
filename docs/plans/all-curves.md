@@ -1,6 +1,6 @@
 # Curves everywhere: one geometry model, curve-keeping tools and node editing
 
-**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). Part 1 is on `main` (#356): AC1b (#357), AC2a (#360, #366) and the first increment of AC4a (#372). Part 2 started on 31 December 2026; [AC2b](#7-node-ids-and-places) (#397, #398) is built, AC3a is next. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
+**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). Part 1 is on `main` (#356): AC1b (#357), AC2a (#360, #366) and the first increment of AC4a (#372). Part 2 started on 31 December 2026; [AC2b](#7-node-ids-and-places) (#397, #398) and AC3a are built. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
 
 ## Outcomes and scope
 
@@ -135,7 +135,6 @@ Every commit checks that all places exist. In tests a place that does not is a f
 
 | Until | What | Today |
 |---|---|---|
-| AC3a | Trim | the nearest place on the pieces of the shape |
 | AC3b | Dogbones | tabs and start are lost |
 | AC3c | Offset without the originals, an unlinked plug made again | tabs and start are lost |
 | AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round (an offset turned to another sheet: up to 80 mm off) |

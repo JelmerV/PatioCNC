@@ -82,7 +82,7 @@ relying on it. Decisions live in the plans, not here.
 - A drag keeps the contour it began with and builds every frame from it; a frame that makes no valid curve is skipped.
 - `shapes::bbox` and `parts::part_bbox` must read a native shape by its exact curve bounds. The 0.005 mm lowering put a circle's top 0.005 mm low (inspector showed 39.995) and a placed circle turned 30° measured 0.002 mm short per side. CAM reads the box too: Drill's centre on a non-circle and an array's pitch and mirror centre.
 - Use `shapes::is_circle` (legacy `cr` mark or a native circle contour) wherever code asks "is this a circle"; a native circle has no `cr` hint.
-- Snap to a curve through `curve::snap`, never its derived points: the flattening offered 316 false midpoints on one slot and no arc centres. Crossings with other shapes are still found on the flattened points.
+- Snap to a curve through `curve::snap`, never its derived points: the flattening offered 316 false midpoints on one slot and no arc centres. So are its crossings (`CrossingsNear`), with the search Trim cuts by.
 - Per-frame snap queries must filter by reach before removing duplicates, and deduplicate with a grid. Two quadratic versions cost 99 ms a frame for 8000 arcs and 0.6 s zoomed out (`many_arcs_on_their_own_circles_stay_cheap...`, `many_centres_in_reach_are_kept_once_in_linear_time`). Their 0.25 s and 0.5 s timing guards could flake on a loaded runner.
 - Arc to cubics uses the source share of the job accuracy at conversion time (0.005 mm default, 0.00125 mm at the finest) and does not add to `ce`: it is a deliberate choice, announced by tip and message. A stated tolerance is rounded up so it is always a true bound.
 - A cubic's midpoint snap is at half its arclength, not parameter 0.5.
@@ -100,7 +100,7 @@ relying on it. Decisions live in the plans, not here.
 ## Design tools on a curve shape
 
 - Keeps the curve, exact: Move, Rotate, Mirror, Duplicate, Align, uniform Resize, Array, Make part, Nest, Fit joints, Extend (along the exact tangent), Offset of a circle (any side, copies, corner style), Clean up Join of curves with curves. One-way Resize keeps it with arcs turned into cubics (≤ 0.001 mm, added to `ce`). Simplify leaves curves alone.
-- Makes a named polyline (Undo restores): Offset of other curves, Combine, Fillet, Chamfer, Dogbone, Trim, point edits on the outline, Join of a curve with a polyline. Linked offset and fillet leave the source untouched; their result is a polyline.
+- Makes a named polyline (Undo restores): Offset of other curves, Combine, Fillet, Chamfer, Dogbone, point edits on the outline, Join of a curve with a polyline. Linked offset and fillet leave the source untouched; their result is a polyline.
 - Refuses: Fillet or Chamfer on a circle (no corners), Finger joint (needs a rectangle). Tests: `tests/curve_tools.rs`, `tests/curve_cleanup.rs`.
 - Tools that remove sources and add polylines (Combine, a splitting Offset, copies) were invisible to the lost-curve notice; a plan must declare them (`ToolPlan::consumed`, `to_polyline`).
 - Curve edits use `shapes::CURVE_EDIT_TOL_MM` (0.00215 mm), fixed at the default accuracy's share. Derived points are within 0.0057 mm of the curve; a polyline made by an edit is within about 0.0107 mm, but operations then cut it with polyline tolerances, outside the job accuracy budget.

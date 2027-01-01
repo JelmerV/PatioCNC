@@ -49,7 +49,7 @@ pub use nodes::{
 pub use numbers::{Numbers, MAX_NUMBER};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
-pub use snap::{SnapKind, SnapPoint};
+pub use snap::{CrossingsNear, SnapKind, SnapPoint};
 
 /// A point or vector in millimetres.
 pub type Pt = [f64; 2];

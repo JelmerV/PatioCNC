@@ -1,5 +1,6 @@
 //! Where each place has to be after an edit, worked out from the outlines alone: contract 7, "What is kept", of
 //! `docs/plans/all-curves.md`. Nothing here asks the project how it stores a place.
+use super::cut::{self, Cut};
 use super::follow::{Follow, Now};
 use super::seen::{far, Line, Maker, Seen, P};
 use patiocnc_core::ids::{ObjectId, OperationId};
@@ -12,8 +13,10 @@ pub const SAME: f64 = 0.0075;
 pub const CHANGED: f64 = 0.05;
 /// And where the corner beside it was cut off, on what is left of the edge or on the corner.
 pub const CUT_OFF: f64 = 0.3;
-/// And on a copy, wherever it lies: only a chain of short lines is measured there.
-const COPY: f64 = 0.02;
+/// And on a copy of `line`, wherever it lies: only a chain of short lines is measured there, which on a large curve are longer.
+fn on_copy(line: &Line) -> f64 {
+    0.02 + line.len() / 40_000.0
+}
 /// And on a corner of a linked fillet with another radius: it begins and ends elsewhere on the sides.
 const CORNER: f64 = 3.0;
 /// A place that goes no farther than this stays: its shape is in a turned group, or its box was measured again.
@@ -50,6 +53,8 @@ pub struct Did {
     pub taken_over: bool,
     /// The new shapes are pieces of this one, which may be one of them.
     pub pieces: Option<ObjectId>,
+    /// A click of Trim made them.
+    pub cut: Option<Cut>,
     /// The outlines were opened and closed again: a tab waited, and the start is automatic again.
     pub opened: bool,
     /// It made linked outlines again from other settings.
@@ -78,6 +83,7 @@ impl Did {
             gone: Selection::new(),
             taken_over: false,
             pieces: None,
+            cut: None,
             opened: false,
             remade: false,
             set: 0,
@@ -530,7 +536,13 @@ pub fn judge(
     let mut bad = vec![];
     let mut used = vec![false; after.len()];
     let linked = |m: &Maker| !matches!(m, Maker::Text | Maker::Set);
-    for b in before {
+    let trimmed = did
+        .cut
+        .as_ref()
+        .map(|cut| cut::judge(before, after, did, cut, &mut used));
+    let (faults, judged) = trimmed.unwrap_or_default();
+    bad.extend(faults);
+    for (_, b) in before.iter().enumerate().filter(|b| !judged.contains(&b.0)) {
         let taken = did.gone.contains(&b.shape) || b.top.is_some_and(|t| did.gone.contains(&t));
         if taken && !after.iter().any(|a| (a.shape, a.top) == (b.shape, b.top)) {
             if did.taken_over && !did.said {
@@ -899,8 +911,12 @@ fn copy(a: &Seen, before: &[Seen], ops: &BTreeSet<OperationId>) -> Vec<Fault> {
                     a.line.at(a.line.node((k + first) % n).1 + on(k) * scale)
                 };
                 let want = Wanted {
-                    tabs: b.tabs.iter().map(|t| (t.0, place(t.1), COPY)).collect(),
-                    start: b.start.map(|p| (place(p), COPY)),
+                    tabs: b
+                        .tabs
+                        .iter()
+                        .map(|t| (t.0, place(t.1), on_copy(&b.line)))
+                        .collect(),
+                    start: b.start.map(|p| (place(p), on_copy(&b.line))),
                     // a copy of the source is no source
                     corners: a.corners.iter().map(|c| (*c, SAME)).collect(),
                 };

@@ -15,6 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod alike;
 mod boards;
+mod cut;
 mod drawing;
 mod follow;
 mod judge;
@@ -361,7 +362,6 @@ const KNOWN: &[(&str, &str)] = &[
     ("combine", "AC3d"),
     ("offset (without the originals)", "AC3c"),
     ("tool corners (dogbone)", "AC3b"),
-    ("trim::trim", "AC3a"),
 ];
 
 /// An edit on that list that ran this often without a fault does not belong there. Only the series that CI runs count: they are the

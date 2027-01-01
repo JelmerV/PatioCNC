@@ -9,9 +9,10 @@
 //! - the **quadrant points** of every arc: where its circle is furthest left, right, up or down, when that lies on the
 //!   arc itself and is not one of its ends, in the arc's direction.
 //!
-//! Crossings with other shapes are not here: the GUI finds them on the flattened points, which lie within the shape's
-//! lowering tolerance of the curve.
-use super::{arc_geom, dist, seg_eval, Contour, Pt, Seg};
+//! Where outlines cross near the pointer is found by [`CrossingsNear`], on the segments themselves and with the search Trim cuts
+//! by, so a point drawn on a crossing is where Trim cuts.
+use super::nodes::{box_distance, nearest_on};
+use super::{arc_geom, dist, seg_crossings, seg_eval, Contour, CrossLimits, Pt, Seg};
 use std::f64::consts::{FRAC_PI_2, TAU};
 
 /// What a snap point of a contour is.
@@ -63,6 +64,99 @@ impl Centres {
         }
     }
 }
+/// Most segments within reach of the pointer that are crossed with each other, the nearest ones.
+const MOST_NEAR: usize = 400;
+/// Most pairs with a curve among those, the nearest first: however many curves go through one point, a frame takes a few milliseconds.
+const MOST_PAIRS: usize = 300;
+/// Most pairs of pieces of two segments that are looked at: two that go along each other for long give no point to snap to.
+const PAIR_WORK: usize = 4_000;
+
+/// Where the outlines near a point cross or touch. Built up for one query: the outlines first, then [`CrossingsNear::points`].
+pub struct CrossingsNear {
+    at: Pt,
+    reach: f64,
+    /// The segments within reach: how far, where it starts, and the segment.
+    near: Vec<(f64, Pt, Seg)>,
+}
+
+impl CrossingsNear {
+    /// Those within `reach` (mm) of `at`.
+    pub fn new(at: Pt, reach: f64) -> Self {
+        Self {
+            at,
+            reach,
+            near: vec![],
+        }
+    }
+
+    /// Adds a segment of an outline, that starts at `from`.
+    pub fn add(&mut self, from: Pt, s: &Seg) {
+        if box_distance(from, s, self.at) > self.reach {
+            return;
+        }
+        let d = dist(nearest_on(from, s, self.at).1, self.at);
+        if d <= self.reach {
+            self.near.push((d, from, *s));
+        }
+    }
+
+    /// Adds every segment of `c`.
+    pub fn add_contour(&mut self, c: &Contour) {
+        (c.segs.iter().enumerate()).for_each(|(i, s)| self.add(c.seg_from(i), s));
+    }
+
+    /// The crossings within reach, but for those at the end of a segment: that is a node, which is a point to snap to itself.
+    pub fn points(mut self) -> Vec<Pt> {
+        self.near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        self.near.truncate(MOST_NEAR);
+        let limits = CrossLimits {
+            max_work: PAIR_WORK,
+        };
+        let (mut out, mut pairs) = (vec![], 0);
+        for (i, (_, from, s)) in self.near.iter().enumerate() {
+            let mut keep = |p: Pt, ends: &[Pt]| {
+                if dist(p, self.at) <= self.reach && ends.iter().all(|e| dist(*e, p) >= SAME_MM) {
+                    out.push(p);
+                }
+            };
+            if matches!(s, Seg::Cubic { .. }) {
+                let one = Contour::of(*from, vec![*s], false);
+                let own = one.self_crossings(limits, &|| false).unwrap_or_default();
+                own.iter().for_each(|x| keep(x.p, &[*from, s.to()]));
+            }
+            // with those nearer than it
+            for (_, other, t) in &self.near[..i] {
+                if apart(*from, s, *other, t) {
+                    continue;
+                }
+                if !matches!((s, t), (Seg::Line { .. }, Seg::Line { .. })) {
+                    pairs += 1;
+                    if pairs > MOST_PAIRS {
+                        return out;
+                    }
+                }
+                let met = seg_crossings(*from, s, *other, t, limits, &|| false);
+                let ends = [*from, s.to(), *other, t.to()];
+                (met.unwrap_or_default().iter()).for_each(|x| keep(x.p, &ends));
+            }
+        }
+        out
+    }
+}
+
+/// Whether two segments are both lines, of which one is wholly beside the other.
+fn apart(a: Pt, s: &Seg, c: Pt, t: &Seg) -> bool {
+    let (Seg::Line { to: b }, Seg::Line { to: d }) = (*s, *t) else {
+        return false;
+    };
+    let one_side = |a: Pt, b: Pt, c: Pt, d: Pt| {
+        let of = |p: Pt| (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+        let (u, v, by) = (of(c), of(d), SAME_MM * dist(a, b));
+        u.min(v) > by || u.max(v) < -by
+    };
+    one_side(a, b, c, d) || one_side(c, d, a, b)
+}
+
 /// How many chords a cubic's half length is found on.
 const CHORDS: usize = 256;
 

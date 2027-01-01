@@ -3,7 +3,8 @@
 //!
 //! A native curve shape (CV2d) offers the points of its contour (`Contour::snap_points_near`): its nodes, the centres,
 //! midpoints and quadrant points of its arcs and the midpoints of its other segments, never a vertex or chord middle of
-//! its flattened points. Its crossings with other shapes are still found on those points (within its lowering tolerance).
+//! its flattened points. Crossings are those of the curves and the lines as they are drawn ([`CrossingsNear`]), where Trim cuts too.
+use patiocnc_core::curve::{CrossingsNear, Seg};
 use patiocnc_core::i18n::tr;
 use patiocnc_core::model::LoopData;
 use patiocnc_core::shapes::{self, S};
@@ -174,22 +175,6 @@ fn points_of(l: &LoopData, p: [f64; 2], tol: f64, out: &mut Vec<Hit>) {
     }
 }
 
-fn seg_cross(a: [f64; 2], b: [f64; 2], c: [f64; 2], d: [f64; 2]) -> Option<[f64; 2]> {
-    let (r, s) = ([b[0] - a[0], b[1] - a[1]], [d[0] - c[0], d[1] - c[1]]);
-    let den = r[0] * s[1] - r[1] * s[0];
-    if den.abs() < 1e-12 {
-        return None;
-    }
-    let (qp0, qp1) = (c[0] - a[0], c[1] - a[1]);
-    let t = (qp0 * s[1] - qp1 * s[0]) / den;
-    let u = (qp0 * r[1] - qp1 * r[0]) / den;
-    if (0.0..=1.0).contains(&t) && (0.0..=1.0).contains(&u) {
-        Some([a[0] + t * r[0], a[1] + t * r[1]])
-    } else {
-        None
-    }
-}
-
 /// The snap point nearest to `p` within `tol` mm, ignoring the shapes listed in `skip`
 /// (the ones being moved or edited). `sheets` are the boxes of the sheets.
 #[cfg(test)]
@@ -240,7 +225,7 @@ pub fn find_in<'a>(
         }));
     }
     // segments close enough to the pointer, for crossings
-    let mut segs: Vec<([f64; 2], [f64; 2])> = Vec::new();
+    let mut crossings = CrossingsNear::new(p, tol);
     for l in loops {
         let Some(b) = shapes::bbox(l) else { continue };
         if p[0] < b[0] - tol || p[0] > b[2] + tol || p[1] < b[1] - tol || p[1] > b[3] + tol {
@@ -258,37 +243,16 @@ pub fn find_in<'a>(
         if l.pt.is_some() {
             continue;
         }
-        let v = pts(l);
-        let n = v.len();
-        let m = if l.closed() { n } else { n.saturating_sub(1) };
-        for k in 0..m {
-            let (a, c) = (v[k], v[(k + 1) % n]);
-            if a[0].min(c[0]) - tol <= p[0]
-                && a[0].max(c[0]) + tol >= p[0]
-                && a[1].min(c[1]) - tol <= p[1]
-                && a[1].max(c[1]) + tol >= p[1]
-                && segs.len() < 400
-            {
-                segs.push((a, c));
-            }
+        match l.native() {
+            Some(n) => crossings.add_contour(n.contour()),
+            None => segments(&pts(l), l.closed())
+                .for_each(|(a, to)| crossings.add(a, &Seg::Line { to })),
         }
     }
-    for i in 0..segs.len() {
-        for j in i + 1..segs.len() {
-            if let Some(x) = seg_cross(segs[i].0, segs[i].1, segs[j].0, segs[j].1) {
-                // shapes that merely share an end point are already caught as corners
-                let at_end = [segs[i].0, segs[i].1, segs[j].0, segs[j].1]
-                    .iter()
-                    .any(|e| (e[0] - x[0]).hypot(e[1] - x[1]) < 1e-6);
-                if !at_end && near(x) <= tol {
-                    cand.push(Hit {
-                        p: x,
-                        kind: Kind::Crossing,
-                    });
-                }
-            }
-        }
-    }
+    cand.extend(crossings.points().into_iter().map(|p| Hit {
+        p,
+        kind: Kind::Crossing,
+    }));
     // nearest wins; on a tie (within a hair) corners beat crossings beat centres beat midpoints
     let rank = |k: Kind| match k {
         Kind::Corner | Kind::Node => 0,
@@ -353,7 +317,7 @@ pub fn edge<'a>(
 }
 
 /// Where the horizontal (`held` 1) or vertical (`held` 0) line through `p` crosses an edge, within `tol` mm of `p`. An edge that
-/// lies along the line is not crossed. The crossing with a curve shape is found on its outline, like [`Kind::Crossing`].
+/// lies along the line is not crossed. With a curve shape it is found on its points, which are within 0.005 mm of the curve.
 pub fn edge_across<'a>(
     loops: impl Iterator<Item = &'a LoopData>,
     sheets: &[[f64; 4]],
@@ -543,6 +507,32 @@ mod tests {
         );
         // the moving shape is ignored
         assert!(find(&l, &[0], ST, [51.3, 50.3], 1.0).is_none());
+    }
+
+    #[test]
+    fn a_curve_that_crosses_or_touches_itself_or_another_has_a_point_there() {
+        use patiocnc_core::curve::Contour;
+        let dist = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let curve = |c: Contour| {
+            let mut l = LoopData::default();
+            l.set_native(c, None).unwrap();
+            l
+        };
+        // a loop, the same left and right of x = 50
+        let own = curve(Contour::new([20.0, 20.0]).cubic([100.0, 90.0], [0.0, 90.0], [80.0, 20.0]));
+        let top = curve(Contour::circle_of([50.0, 110.0], 20.0).unwrap());
+        let side = new_poly(&[[30.0, 90.0], [90.0, 90.0]], false, None).unwrap();
+        let hit = |p| find(&[own.clone(), top.clone(), side.clone()], &[], &[], p, 2.0);
+        // (the quadrant of the circle is there too, and a crossing comes first)
+        let h = hit([50.3, 90.4]).unwrap();
+        assert_eq!(h.kind, Kind::Crossing);
+        assert!(dist(h.p, [50.0, 90.0]) < 1e-6, "{:?}", h.p);
+        let c = own.native().unwrap().contour().clone();
+        let y = (0..=900).map(|k| c.eval(0, f64::from(k) / 2000.0).unwrap());
+        let y = y.min_by(|a, b| (a[0] - 50.0).abs().total_cmp(&(b[0] - 50.0).abs()));
+        let h = hit([50.3, y.unwrap()[1]]).unwrap();
+        assert_eq!(h.kind, Kind::Crossing);
+        assert!((h.p[0] - 50.0).abs() < 1e-9, "{:?}", h.p);
     }
 
     #[test]

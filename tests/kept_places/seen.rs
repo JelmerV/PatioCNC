@@ -19,7 +19,7 @@ pub fn far(a: P, b: P) -> f64 {
 pub struct Line {
     pub pts: Vec<P>,
     /// The length up to each point, and with a closed one the whole at the end.
-    along: Vec<f64>,
+    pub along: Vec<f64>,
     pub closed: bool,
     /// Which of `pts` are nodes.
     pub nodes: Vec<usize>,
@@ -95,6 +95,12 @@ impl Line {
         let t = if len2 > 0.0 { t.clamp(0.0, 1.0) } else { 0.0 };
         let off = far(p, [a[0] + t * d[0], a[1] + t * d[1]]);
         (self.along[k] + t * len2.sqrt(), off)
+    }
+
+    /// How far along each of its short pieces is nearest to `p`, when that is within `within` (mm).
+    pub fn beside(&self, p: P, within: f64) -> Vec<f64> {
+        let pieces = (0..self.along.len() - 1).map(|k| self.on_piece(k, p));
+        pieces.filter(|x| x.1 <= within).map(|x| x.0).collect()
     }
 
     /// Every place within `within` (mm) of `p`, one for each time the outline passes: how far along.
@@ -206,6 +212,10 @@ pub struct Seen {
     pub frame: Option<[P; 3]>,
     /// Only those of a closed outline: on an open one they wait.
     pub tabs: Vec<(OperationId, P)>,
+    /// Those that wait on an open one.
+    pub waiting: Vec<(OperationId, P)>,
+    /// What cuts it.
+    pub ops: Vec<OperationId>,
     pub start: Option<P>,
     /// The corners linked fillets round.
     pub corners: Vec<P>,
@@ -309,11 +319,15 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
             .expect("the shape it is of");
         let own = loops.iter().find(|l| l.id == r.shape).expect("there");
         let g = own.grp.and_then(|g| groups.iter().find(|x| x.id == g));
-        let mut tabs = vec![];
+        let (mut tabs, mut waiting) = (vec![], vec![]);
         for o in &e.data.ops {
             for t in o.p.tab_pts.iter().flatten().filter(|t| t.s == l.id) {
                 let on = shapes::tab_resolve(std::slice::from_ref(l), o.id, t);
                 tabs.extend(on.map(|(p, _)| (o.id, p)));
+                if !l.closed() {
+                    let at = shapes::places::point_at(l, &t.place);
+                    waiting.extend(at.map(|(p, _)| (o.id, p)));
+                }
             }
         }
         let local = corners(own, groups);
@@ -340,6 +354,8 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
             frame: lifted.as_ref().and_then(frame),
             line,
             tabs,
+            waiting,
+            ops: all.cut_by(own),
             start: shapes::places::start_point(l),
             // (not on the copies of an array)
             corners: if nth == 0 { placed } else { vec![] },

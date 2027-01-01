@@ -5,13 +5,16 @@ use crate::selection::Selection;
 
 use super::reshape::reshape;
 use super::{run, run_selecting, Outcome};
+use crate::curve::{dist, Moves};
 use crate::document::edit::EditError;
 use crate::document::Document;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
 use crate::shapes::keep::{Became, Succession};
-use crate::{shapes, why};
-use std::collections::HashMap;
+use crate::shapes::places;
+use crate::trim::{TrimPlan, MEET_MM};
+use crate::why;
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Whether shape `id` is on the drawing or in a group.
@@ -96,58 +99,74 @@ pub fn from_group(doc: &Document, id: ObjectId) -> Option<Result<LoopData, &'sta
     Some(why.map_or_else(|| Ok(shape.clone()), Err))
 }
 
-/// Trim: shape `id` is replaced by `pieces` (none: it goes, with its manual tabs); pieces whose ends meet other open shapes'
-/// ends join them. A manual tab goes to the piece with its place, and one on a part that was cut away goes. The result becomes
-/// the selection.
-pub fn trim(
-    doc: &mut Document,
-    id: ObjectId,
-    pieces: Vec<LoopData>,
-) -> Result<Outcome<()>, EditError> {
+/// Trim: shape `id`, which `plan` was made for, is replaced by the pieces that stay (none: it goes, with its manual tabs); pieces whose
+/// ends meet other open shapes' ends join them. A manual tab goes along with its segment, and one on the part that was cut away goes. The
+/// result becomes the selection.
+pub fn trim(doc: &mut Document, id: ObjectId, plan: TrimPlan) -> Result<Outcome<()>, EditError> {
     let one = Selection::from([id]);
     if !there(doc.data(), id) || lift_refusal(doc.data(), &one).is_some() {
         return run(doc, None, |_| ());
     }
-    let consumed = if pieces.is_empty() {
-        vec![]
-    } else {
-        doc.consumed_curves(&[id])
-    };
+    // a piece only joins what lies where the shape does: on the drawing, or in the same group
+    let loose: HashSet<ObjectId> = doc.data().loops.iter().map(|l| l.id).collect();
     let o = run_selecting(
         doc,
         None,
-        |d| {
-            through(d, &one, |d| {
-                let Some(t) = d.loops.iter().position(|l| l.id == id) else {
-                    return Selection::new();
-                };
-                let n_before = d.loops.len();
-                let mut it = pieces.into_iter();
-                let mut became = Succession::default();
-                match it.next() {
-                    // the first piece takes the shape's place, so every other shape keeps its position
-                    Some(first) => {
-                        let old = std::mem::replace(&mut d.loops[t], first);
-                        d.loops.extend(it);
-                        crate::flute::normalize_ids(d);
-                        let made = std::iter::once(&d.loops[t]).chain(&d.loops[n_before..]);
-                        let ids = made.map(|l| l.id).collect();
-                        became.say(old, Became::Pieces(ids));
-                    }
-                    None => became.say(d.loops.remove(t), Became::Gone),
-                }
-                became.carry(d);
-                join_after_trim(d, t, n_before)
-            })
-        },
+        |d| through(d, &one, |d| trimmed(d, id, plan, &loose)),
         |sel| Some(sel.clone()),
     )?;
-    doc.note_consumed_curves(consumed);
     Ok(Outcome {
         value: (),
         changed: o.changed,
         revision: o.revision,
     })
+}
+
+/// [`trim`] on the project, with the shape loose: what is made of it.
+fn trimmed(
+    d: &mut ProjectData,
+    id: ObjectId,
+    plan: TrimPlan,
+    loose: &HashSet<ObjectId>,
+) -> Selection {
+    let Some(t) = d.loops.iter().position(|l| l.id == id) else {
+        return Selection::new();
+    };
+    if plan.pieces.is_empty() {
+        let mut became = Succession::default();
+        became.say(d.loops.remove(t), Became::Gone);
+        became.carry(d);
+        return Selection::new();
+    }
+    // first the same outline with a node at each cut, on which every place stays; then its segments go to the pieces
+    let whole = LoopData {
+        id,
+        ..plan.whole.clone()
+    };
+    let mut became = Succession::default();
+    became.replace(&mut d.loops[t], plan.whole);
+    became.carry(d);
+    let start = start_on(&d.loops[t], &plan.moves);
+    let made = super::curves::nodes::put_pieces(d, whole, plan.pieces, plan.moves);
+    let here = loose.contains(&id);
+    let now = join_after_trim(d, &made, |l| loose.contains(&l.id) == here);
+    // an open path has no start; a piece that the join closed again keeps the one on it
+    if let Some((piece, p)) = start {
+        let closed = |l: &&mut LoopData| now.get(piece) == Some(&l.id) && l.closed();
+        if let Some(l) = d.loops.iter_mut().find(closed) {
+            l.start = l.start.or_else(|| places::nearest(l, p));
+        }
+    }
+    now.into_iter().collect()
+}
+
+/// The piece that the chosen start of `whole` is on, and where.
+fn start_on(whole: &LoopData, moves: &Moves) -> Option<(usize, [f64; 2])> {
+    let start = whole.start?;
+    let c = whole.native()?.contour();
+    let seg = c.numbers().find(start.node, c.node_count())?;
+    let (piece, ..) = moves.place(seg, start.at)?;
+    Some((piece, places::point_at(whole, &start)?.0))
 }
 
 /// Extend: shape `id` is replaced by its extended version `r`; the selection is cleared. Its manual tabs, which wait for the
@@ -172,75 +191,73 @@ pub fn extend(doc: &mut Document, id: ObjectId, r: LoopData) -> Result<Outcome<(
     Ok(o)
 }
 
-/// After a trim, the pieces whose ends meet (the cut points of two shapes trimmed against each other)
-/// become one path, closed when it comes round, and the result is selected, so what you see is what you get. The tabs of all of
-/// them go to the path.
-fn join_after_trim(d: &mut crate::model::ProjectData, t: usize, n_before: usize) -> Selection {
-    let n = d.loops.len();
-    // the pieces made now: the one in the shape's place (if the shape is still there) and the appended ones
-    let mut made: std::collections::BTreeSet<usize> = (n_before..n).collect();
-    if n >= n_before {
-        made.insert(t);
-    }
-    made.retain(|&i| i < n);
-    let tol = 0.01;
-    let loops = &d.loops;
-    let ends = |l: &crate::model::LoopData| -> Vec<[f64; 2]> {
-        if l.closed() || l.pts.len() < 4 || l.pt.is_some() {
-            return Vec::new();
-        }
-        let k = l.pts.len();
-        vec![
-            [l.pts[0] as f64 / shapes::S, l.pts[1] as f64 / shapes::S],
-            [
-                l.pts[k - 2] as f64 / shapes::S,
-                l.pts[k - 1] as f64 / shapes::S,
-            ],
-        ]
+/// After a trim, the pieces whose ends meet (the cut points of two shapes trimmed against each other) become one path, closed when it
+/// comes round. The tabs of all of them go to the path. Returns what each piece of `made` is now.
+///
+/// A shape next to the cut that may not be changed, or that `beside` says lies elsewhere, stays as it is. A polyline that joins becomes
+/// a curve of lines first, so that the pieces stay curves.
+fn join_after_trim(
+    d: &mut ProjectData,
+    made: &[ObjectId],
+    beside: impl Fn(&LoopData) -> bool,
+) -> Vec<ObjectId> {
+    let ends = |l: &LoopData| -> Option<[[f64; 2]; 2]> {
+        let c = l.outline().filter(|c| !c.closed && !l.closed())?;
+        Some([c.start, c.end()])
     };
-    let mine: Vec<[f64; 2]> = made.iter().flat_map(|&i| ends(&loops[i])).collect();
-    let mut scope = made.clone();
-    for (j, l) in loops.iter().enumerate() {
-        if made.contains(&j) {
-            continue;
+    let is_made: Vec<bool> = d.loops.iter().map(|l| made.contains(&l.id)).collect();
+    let slot = |id: &ObjectId| d.loops.iter().position(|l| l.id == *id);
+    let slots: Vec<usize> = made.iter().filter_map(slot).collect();
+    let pieces = d.loops.iter().zip(&is_made).filter(|x| *x.1);
+    let mine: Vec<[f64; 2]> = pieces.filter_map(|(l, _)| ends(l)).flatten().collect();
+    let meets = |l: &LoopData| {
+        let near = |e: &[f64; 2]| mine.iter().any(|m| dist(*m, *e) <= MEET_MM);
+        ends(l).is_some_and(|e| e.iter().any(near))
+    };
+    // the shapes as they join: all of them curves
+    let mut all = d.loops.clone();
+    let mut scope = BTreeSet::new();
+    for (j, l) in d.loops.iter().enumerate() {
+        if !is_made[j] {
+            let kept = crate::locks::shape(d, l) || d.shape_hidden(l) || !beside(l);
+            if kept || !meets(l) || why::reshape(d, l).is_some() {
+                continue;
+            }
+            let Ok(curve) = l.lifted() else { continue };
+            all[j] = curve;
         }
-        if ends(l)
-            .iter()
-            .any(|e| mine.iter().any(|m| (m[0] - e[0]).hypot(m[1] - e[1]) <= tol))
-        {
-            scope.insert(j);
-        }
+        scope.insert(j);
     }
-    // a curve shape next to the cut keeps its curve: Clean up's Join would make a polyline of it with the pieces, and
-    // nothing here names it (Trim's own pieces are polylines, native curves CV4a). One of straight lines alone, as the Line tool draws,
-    // has no curve to lose
-    let curved = |l: &LoopData| l.native().is_some_and(|n| !n.contour().only_lines());
-    scope.retain(|&j| !curved(&d.loops[j]));
     let opts = crate::cleanup::Options {
         join: true,
         duplicates: false,
         tiny: false,
-        tol,
+        tol: MEET_MM,
     };
-    let (mut res, removed, rep) =
-        crate::cleanup::clean_alike(&d.loops, &d.cut_alike(&d.loops), &[], Some(&scope), opts);
+    let alike = d.cut_alike(&d.loops);
+    let (res, removed, rep) = crate::cleanup::clean_alike(&all, &alike, &[], Some(&scope), opts);
     let remap = |i: usize| i - removed.iter().filter(|&&r| r < i).count();
-    if res != d.loops {
-        let mut became = Succession::default();
-        let into: HashMap<usize, usize> = rep.into.iter().copied().collect();
-        for (i, old) in std::mem::take(&mut d.loops).into_iter().enumerate() {
-            match into.get(&i) {
-                Some(&j) => became.say(old, Became::Into(res[remap(j)].id)),
-                None if removed.contains(&i) => became.say(old, Became::Gone),
-                None if res[remap(i)] != old => became.say(old, Became::Itself),
-                None => {}
-            }
-        }
-        d.loops = std::mem::take(&mut res);
-        became.carry(d);
+    let into: HashMap<usize, usize> = rep.into.iter().copied().collect();
+    let joined: BTreeSet<usize> = (into.values().copied())
+        .chain((0..all.len()).filter(|i| !removed.contains(i) && res[remap(*i)] != all[*i]))
+        .collect();
+    let stays_curve = joined.iter().all(|&i| res[remap(i)].is_native());
+    if joined.is_empty() || !stays_curve {
+        return made.to_vec();
     }
-    made.iter()
-        .filter(|i| !removed.contains(i))
-        .filter_map(|&i| d.loops.get(remap(i)).map(|l| l.id))
-        .collect()
+    let mut became = Succession::default();
+    let mut res = res;
+    for (i, old) in std::mem::take(&mut d.loops).into_iter().enumerate() {
+        match into.get(&i) {
+            Some(&j) => became.say(old, Became::Into(res[remap(j)].id)),
+            None if removed.contains(&i) => became.say(old, Became::Gone),
+            None if joined.contains(&i) => became.say(old, Became::Itself),
+            // (one that was not joined after all is still the polyline it was)
+            None => res[remap(i)] = old,
+        }
+    }
+    d.loops = res;
+    became.carry(d);
+    let of = |i: usize| d.loops[remap(into.get(&i).copied().unwrap_or(i))].id;
+    slots.into_iter().map(of).collect()
 }

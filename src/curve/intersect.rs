@@ -533,6 +533,29 @@ fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
     a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
+/// The segments by their left edge, each with the farthest right that it or one before it goes: those that can reach a box are one run.
+fn by_left_edge(g: &[(Geo, [f64; 4])]) -> Vec<(usize, f64)> {
+    let mut order: Vec<usize> = (0..g.len()).collect();
+    order.sort_by(|&x, &y| g[x].1[0].total_cmp(&g[y].1[0]));
+    let mut right = f64::NEG_INFINITY;
+    let with_right = order.into_iter().map(|j| {
+        right = right.max(g[j].1[2]);
+        (j, right)
+    });
+    with_right.collect()
+}
+
+/// The segments of [`by_left_edge`] that can reach the box `b`, from left to right.
+fn beside<'a>(
+    order: &'a [(usize, f64)],
+    g: &[(Geo, [f64; 4])],
+    b: &[f64; 4],
+) -> impl Iterator<Item = usize> + 'a {
+    let to = order.partition_point(|x| g[x.0].1[0] <= b[2]);
+    let from = order.partition_point(|x| x.1 < b[0]);
+    order[from.min(to)..to].iter().map(|x| x.0)
+}
+
 /// The place `(seg, t)` with the end of a segment written as the start of the next one, so that a node has one name.
 fn place(c: &Contour, seg: usize, t: f64) -> Along {
     if t >= 1.0 {
@@ -603,12 +626,10 @@ impl Contour {
         };
         let (ga, gb) = (geos(self, origin, tol), geos(other, origin, tol));
         // the other contour's segments by their left edge, so that each of ours only meets those that can reach it
-        let mut order: Vec<usize> = (0..gb.len()).collect();
-        order.sort_by(|&x, &y| gb[x].1[0].total_cmp(&gb[y].1[0]));
+        let order = by_left_edge(&gb);
         let mut out = Vec::new();
         for (i, (a, abox)) in ga.iter().enumerate() {
-            let reach = order.partition_point(|&j| gb[j].1[0] <= abox[2]);
-            for &j in &order[..reach] {
+            for j in beside(&order, &gb, abox) {
                 let (b, bbox) = &gb[j];
                 if !boxes_meet(abox, bbox) {
                     continue;
@@ -645,8 +666,7 @@ impl Contour {
         };
         let g = geos(self, origin, tol);
         let n = g.len();
-        let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by(|&x, &y| g[x].1[0].total_cmp(&g[y].1[0]));
+        let order = by_left_edge(&g);
         let mut out = Vec::new();
         for (i, (a, abox)) in g.iter().enumerate() {
             for h in own_hits(a, &mut ctx)? {
@@ -661,8 +681,7 @@ impl Contour {
                     kind: h.kind,
                 });
             }
-            let reach = order.partition_point(|&j| g[j].1[0] <= abox[2]);
-            for &j in &order[..reach] {
+            for j in beside(&order, &g, abox) {
                 let (b, bbox) = &g[j];
                 if j <= i || !boxes_meet(abox, bbox) {
                     continue;

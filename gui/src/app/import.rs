@@ -36,6 +36,8 @@ fn import_file_dialog(kind: Kind) -> rfd::FileDialog {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NextSteps {
     pub selection: Selection,
+    /// What was imported, as the summary calls it.
+    pub name: String,
     /// What the inspections of the drawing offer, and the version of the project they looked at.
     pub offers: Vec<Preview>,
     pub version: u64,
@@ -442,6 +444,7 @@ impl App {
         self.ui.notes.push((summary, note.swap_remove(0)));
         self.ui.import_offers = Some(NextSteps {
             selection,
+            name: gname,
             offers,
             version: self.doc.edit_ver(),
         });
@@ -512,11 +515,13 @@ impl App {
         }
     }
 
-    /// Takes the keyboard to the width of what is selected, in the inspector.
+    /// Takes the keyboard to the width of what is selected, in the inspector. The height goes along: a wrong size is wrong both ways,
+    /// and a width alone would stretch the drawing.
     fn check_size(&mut self, ctx: &egui::Context) {
         self.ui.step = super::Step::Design;
         self.ui.inspector = None;
         self.ui.reveal_panel(crate::frame::Side::Right);
+        self.canvas.selection_aspect_lock = true;
         crate::panels::type_width(ctx);
     }
 }

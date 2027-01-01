@@ -445,7 +445,17 @@ impl App {
             | ((a.rev_x as u64) << 5)
             | ((a.rev_y as u64) << 6)
             | ((a.virtual_array as u64) << 7);
+        // the array as it is now, which an undo changes too
+        let edited = self
+            .doc
+            .data()
+            .arrays
+            .iter()
+            .find(|g| Some(g.id) == a.editing);
+        let mut now = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(&format!("{edited:?}"), &mut now);
         let params = [
+            std::hash::Hasher::finish(&now),
             a.circular as u64,
             a.along as u64,
             a.path.map_or(u64::MAX, |p| p.get()),
@@ -900,5 +910,65 @@ mod tests {
         a.tools.array.cols = 2.0;
         assert!(a.run_tool("array", |a| a.array_selection()));
         assert!(a.tools.note.is_none());
+    }
+
+    /// While a live array is edited, the copies that stay as they are keep being drawn; the preview holds the others only.
+    #[test]
+    fn the_preview_replaces_only_the_copies_that_change() {
+        let mut a = app_with_rect();
+        a.tools.array.open = true;
+        (a.tools.array.cols, a.tools.array.gap_x) = (3.0, 5.0);
+        let seen = |a: &mut App| {
+            a.follow_array();
+            let g = &a.canvas.ghost;
+            let replaced: Vec<u32> = g.hide_copies.iter().map(|c| c.2 .1).collect();
+            (g.loops.len(), replaced)
+        };
+        assert_eq!(seen(&mut a), (2, vec![]), "nothing is made yet");
+        a.apply_array();
+        assert!(a.tools.array.editing.is_some());
+        assert_eq!(seen(&mut a), (0, vec![]), "as it was applied");
+        a.tools.array.cols = 4.0;
+        assert_eq!(seen(&mut a), (1, vec![]), "one more");
+        a.tools.array.cols = 2.0;
+        assert_eq!(seen(&mut a), (0, vec![2]), "one less");
+        (a.tools.array.cols, a.tools.array.gap_x) = (3.0, 6.0);
+        assert_eq!(seen(&mut a), (2, vec![1, 2]), "both move");
+        // what an undo takes back is shown as the change it is
+        a.tools.array.gap_x = 5.0;
+        assert_eq!(seen(&mut a), (0, vec![]));
+        a.tools.array.cols = 4.0;
+        a.apply_array();
+        assert_eq!(seen(&mut a), (0, vec![]));
+        a.run_action(
+            &egui::Context::default(),
+            crate::app::actions::ActionId::Undo,
+        );
+        assert_eq!(seen(&mut a), (1, vec![]));
+    }
+
+    /// A group in a live array: what the preview replaces is found among the copies that are drawn.
+    #[test]
+    fn the_copies_of_a_group_are_replaced_too() {
+        let mut a = app_with_rect();
+        let l = shapes::new_rect([20.0, 0.0], [30.0, 4.0], 0.0, None);
+        patiocnc_core::commands::modify::add_shape(&mut a.doc, l).unwrap();
+        let both: Selection = a.doc.data().loops.iter().map(|l| l.id).collect();
+        patiocnc_core::commands::groups::group(&mut a.doc, &both).unwrap();
+        let group = a.doc.data().instances[0].id;
+        a.doc.set_selection([group].into());
+        a.tools.array.open = true;
+        (a.tools.array.cols, a.tools.array.gap_x) = (3.0, 5.0);
+        a.apply_array();
+        a.tools.array.gap_x = 9.0;
+        a.follow_array();
+        let g = &a.canvas.ghost;
+        assert_eq!((g.loops.len(), g.hide_copies.len()), (4, 4));
+        assert!(g.hide_placed.is_empty(), "the original stays as it is");
+        let drawn = patiocnc_core::expand::for_display(a.doc.data()).shapes;
+        let drawn: std::collections::BTreeSet<_> = (drawn.iter())
+            .filter_map(|s| crate::preview::array_copy(&s.source))
+            .collect();
+        assert_eq!(drawn, g.hide_copies);
     }
 }

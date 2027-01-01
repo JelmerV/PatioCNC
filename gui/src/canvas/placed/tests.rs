@@ -244,6 +244,7 @@ fn what_changes_in_every_frame_is_drawn_directly_and_looks_the_same() {
     }
 }
 
+/// Only the copies that the preview replaces are not drawn: the others stay on the drawing while the Array tool is open.
 #[test]
 fn an_array_being_edited_shows_its_own_preview() {
     let mut r = Rig::new();
@@ -252,6 +253,11 @@ fn an_array_being_edited_shows_its_own_preview() {
     r.app.tools.array.editing = Some(7);
     assert_eq!(r.paint(), before, "no preview yet");
     r.app.canvas.ghost.owner = "array";
+    assert_eq!(r.paint(), before, "a preview that replaces no copy");
+    let shown = r.app.placed_shapes().expect("placed shapes");
+    let copies = shown.shapes.iter().filter_map(|s| array_copy(&s.source));
+    r.app.canvas.ghost.hide_copies.extend(copies);
+    assert_eq!(r.app.canvas.ghost.hide_copies.len(), 1);
     let during = r.paint();
     assert!(during.vertices.len() < before.vertices.len());
     assert_eq!(during, r.fresh());

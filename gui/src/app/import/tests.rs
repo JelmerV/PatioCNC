@@ -156,6 +156,28 @@ fn an_import_ends_with_a_summary_and_the_next_steps() {
     assert_eq!(a.ui.error, None);
 }
 
+/// The name of a drawing with a size in it is a name: only the lengths of the message are said in inches.
+#[test]
+fn the_summary_keeps_the_name_of_the_drawing_in_inches() {
+    let mut a = clean_drawing();
+    let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="254mm" height="127mm" viewBox="0 0 254 127"><rect x="0" y="0" width="254" height="127"/></svg>"#;
+    a.edit(None, |d| (d.stock.w, d.stock.h) = (400.0, 300.0));
+    a.place_import(
+        patiocnc_core::svg::import(svg).unwrap(),
+        "bracket 6 mm".to_string(),
+    );
+    let text = a.ui.error.clone().unwrap();
+    let ctx = egui::Context::default();
+    crate::widgets::set_inches(&ctx, true);
+    let mut said = String::new();
+    let _ = crate::headless::run_ui(&ctx, Default::default(), |ui| {
+        let imported = a.ui.import_offers.as_ref().map(|i| &i.name);
+        crate::widgets::set_names(ui.ctx(), a.doc.data(), None, imported);
+        said = crate::widgets::localize(ui, &text);
+    });
+    assert_eq!(said, "Imported bracket 6 mm: 1 shape, 10 × 5 in.");
+}
+
 #[test]
 fn what_is_wrong_with_an_import_stays_when_the_summary_goes() {
     let mut a = App::new(None);
@@ -178,6 +200,10 @@ fn check_the_size_takes_the_keyboard_to_the_width() {
     press(&mut a, "Check the size");
     assert_eq!(a.ui.step, crate::app::Step::Design);
     assert!(a.ui.panel_visible(crate::frame::Side::Right));
+    assert!(
+        a.canvas.selection_aspect_lock,
+        "another width makes the drawing larger or smaller, it does not stretch it"
+    );
     // and the inspector gives the width the focus
     let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
     a.check_size(&ctx);

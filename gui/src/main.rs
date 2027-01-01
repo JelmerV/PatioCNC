@@ -399,7 +399,8 @@ impl App {
         widgets::set_inches(ctx, self.ui.disp_in);
         if self.ui.disp_in {
             let made = self.tp.state.out_from.as_ref().map(|d| &d.tools[..]);
-            widgets::set_tools(ctx, &self.doc.data().tools, made);
+            let imported = self.ui.import_offers.as_ref().map(|i| &i.name);
+            widgets::set_names(ctx, self.doc.data(), made, imported);
         }
         widgets::set_fractions(ctx, self.ui.frac_in);
         widgets::set_card_notes(ctx, self.ui.show_card_notes);

@@ -78,7 +78,8 @@ which is not changed. PutiaCNC projects still open.
 - **Fixed for large transparent pictures:** no dark edge or groove any more around the picture when you trace it or make a relief of it.
 - **Fixed:** a new operation no longer misses its holding tabs after one with tabs placed by hand, *Save as* no longer replaces another
   project without asking, `Ctrl+S` works while you type in a field, windows can be moved by their header again, zooming in stops at the
-  stock, Windows shows the PatioCNC icon (unpin and pin it again), and copying an inlay no longer cuts too many plugs.
+  stock, Windows shows the PatioCNC icon (unpin and pin it again), copying an inlay no longer cuts too many plugs, and the copies of a live
+  array stay on the drawing while you change it.
 
 ## 0.9.1
 

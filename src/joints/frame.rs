@@ -396,18 +396,20 @@ fn counterparts(old: &[Vec<P>], new: &[Vec<P>]) -> Vec<Option<usize>> {
             .collect()
     };
     let (was, now) = (centres(old, a), centres(new, b));
-    let mut near: Vec<(f64, usize, usize)> = (now.iter().enumerate())
-        .flat_map(|(k, p)| {
-            was.iter()
-                .enumerate()
-                .map(move |(j, q)| (dist2(*p, *q), k, j))
-        })
-        .collect();
-    near.sort_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))));
     let mut taken = vec![false; was.len()];
-    for (_, k, j) in near {
-        if out[k + 1].is_none() && !taken[j] {
-            (out[k + 1], taken[j]) = (Some(j + 1), true);
+    // the nearest pair first. Most slots lie nearly where they were: only the others are compared with all that are left
+    for most in [1.0 / was.len().max(1) as f64, f64::INFINITY] {
+        let mut near: Vec<(f64, usize, usize)> = vec![];
+        for (k, p) in now.iter().enumerate().filter(|(k, _)| out[k + 1].is_none()) {
+            let left = was.iter().enumerate().filter(|(j, _)| !taken[*j]);
+            let pairs = left.map(|(j, q)| (dist2(*p, *q), k, j));
+            near.extend(pairs.filter(|x| x.0 <= most));
+        }
+        near.sort_by(|x, y| x.0.total_cmp(&y.0).then((x.1, x.2).cmp(&(y.1, y.2))));
+        for (_, k, j) in near {
+            if out[k + 1].is_none() && !taken[j] {
+                (out[k + 1], taken[j]) = (Some(j + 1), true);
+            }
         }
     }
     out

@@ -120,6 +120,8 @@ pub struct Chrome {
     pub import_offers: Option<(u64, Selection, Vec<patiocnc_core::imports::passes::Preview>)>,
     /// The document version that the message tells of a change to, for its Undo button.
     pub undo_offer: Option<u64>,
+    /// The document version that a message without that button is about: it goes with the next edit as well.
+    pub true_at: Option<u64>,
     /// What the last size typed for a sheet said.
     pub board_told: Option<super::sheets::BoardTold>,
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
@@ -241,6 +243,7 @@ impl Chrome {
             note: None,
             import_offers: None,
             undo_offer: None,
+            true_at: None,
             board_told: None,
             notes: Vec::new(),
             radius_typed: None,
@@ -306,7 +309,7 @@ impl Chrome {
             self.after_save.take_if(|a| matches!(a, Action::Quit));
         }
         self.import_offers = None;
-        self.undo_offer = None;
+        (self.undo_offer, self.true_at) = (None, None);
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);
     }

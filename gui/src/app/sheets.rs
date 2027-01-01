@@ -6,6 +6,7 @@ use eframe::egui;
 use patiocnc_core::commands::panel::Note;
 use patiocnc_core::commands::{sheets as commands, Outcome};
 use patiocnc_core::document::edit::EditError;
+use patiocnc_core::history::journal::Budget;
 use patiocnc_core::i18n::{tr, tr_n, tr_nf};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::selection::Selection;
@@ -232,6 +233,7 @@ impl App {
             self.say_of_sheets(say);
         } else if !say.is_empty() {
             self.say(Level::Warning, say.join(" "));
+            self.ui.true_at = Some(self.doc.edit_ver());
         }
     }
 
@@ -285,8 +287,11 @@ impl App {
                     if let Some(o) = &mut kept {
                         o.steps += usize::from(!was.joins && now != was.ver);
                     }
-                    // the history may no longer go back that far
-                    kept = kept.filter(|o| o.steps <= self.doc.history().undo_len());
+                    // the history may no longer go back that far; the step that is open is not in it yet
+                    let steps = self.doc.history().undo_len();
+                    let steps = steps + usize::from(self.doc.in_continuous());
+                    let steps = steps.min(Budget::default().entries.get());
+                    kept = kept.filter(|o| o.steps <= steps);
                 }
                 let all: Vec<String> = takes.into_iter().chain(done.note).collect();
                 ((!all.is_empty()).then(|| all.join(" ")), true)
@@ -407,6 +412,9 @@ impl App {
 
     /// The Undo button of a message about a change of the sheets. The message goes with the next change.
     pub(crate) fn undo_button(&mut self, ui: &mut egui::Ui) {
+        if (self.ui.true_at).is_some_and(|v| v != self.doc.edit_ver()) {
+            (self.ui.true_at, self.ui.error) = (None, None);
+        }
         let Some(version) = self.ui.undo_offer else {
             return;
         };

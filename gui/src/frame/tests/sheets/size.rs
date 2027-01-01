@@ -311,6 +311,33 @@ fn a_new_sheet_for_a_plug_is_shown_and_says_what_waits() {
     assert!(!rig.app.part_editing());
     assert_eq!(rig.app.doc.data().sheets.len(), 1);
     assert_eq!((said(&rig), rig.app.ui.undo_offer), (want, None));
+    // the message goes once it may no longer be so
+    let ctx = rig.ctx.clone();
+    rig.app.run_action(&ctx, A::Undo);
+    rig.settle();
+    assert!(rig.app.doc.data().sheets.is_empty());
+    assert_eq!(said(&rig), "");
+}
+
+/// The first size of a project that was just opened counts as a step while it is still open.
+#[test]
+fn what_a_sheet_took_in_stays_said_in_a_project_just_opened() {
+    let (mut rig, _) = with_group(&[10., 260., 701., 720.], false);
+    let mut file = patiocnc_core::shapes::blank_project();
+    file.data = rig.app.doc.data().clone();
+    rig.app.doc = patiocnc_core::document::Document::new(file, String::new());
+    let third = sheets::all(rig.app.doc.data())[2].id;
+    rig.app.pick_sheet(third);
+    rig.settle();
+    assert_eq!(rig.app.doc.history().undo_len(), 0);
+    enter(&mut rig, "215");
+    rig.type_over("h", "120");
+    rig.frame(vec![press(egui::Key::Enter, egui::Modifiers::NONE)]);
+    rig.settle();
+    assert_eq!(said(&rig), ONE);
+    rig.undo_in_banner();
+    let s = sheets::all(rig.app.doc.data())[2].stock;
+    assert_eq!(([s.w, s.h], said(&rig)), ([200., 100.], ""));
 }
 
 /// The drawing of an opened group does not show what a larger sheet would push away: the size waits until the group is closed.

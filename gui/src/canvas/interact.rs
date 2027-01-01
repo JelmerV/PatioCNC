@@ -15,7 +15,8 @@ use super::snap::{resolve_point, FrameInput, Resolved, Sample};
 pub(crate) struct InteractOut {
     pub editing_tabs: Option<OperationId>,
     pub editing_nodes: Option<ObjectId>,
-    pub clamp_hot: Option<usize>,
+    /// The clamp the pointer is on or drags, with the sheet it lies on.
+    pub clamp_hot: Option<(ObjectId, usize)>,
     pub draw_eval: Option<DrawEval>,
     pub hover_target: Option<Resolved>,
     pub typed_at: Option<[f64; 2]>,
@@ -26,9 +27,11 @@ pub(crate) struct InteractOut {
 pub(crate) struct CanvasFrame {
     pub policy: patiocnc_core::workflow::CanvasPolicy,
     pub rect: Rect,
-    pub sw: f64,
-    pub sh: f64,
+    /// The active sheet, `[x0, y0, x1, y1]` in the drawing (mm), and its work zero there: what the coordinates count from.
+    pub sheet: [f64; 4],
     pub zero: (f64, f64),
+    /// The labels above the sheets, when there are several.
+    pub labels: std::sync::Arc<Vec<super::sheets::Label>>,
     pub view: View,
     pub hover_w: Option<[f64; 2]>,
     pub input: FrameInput,
@@ -50,6 +53,7 @@ impl CanvasFrame {
     pub fn tool_frame(&self) -> super::tools::ToolFrame<'_> {
         super::tools::ToolFrame {
             view: &self.view,
+            labels: &self.labels,
             hover: self.hover_w,
             pointer: self.input.pointer,
             keys: self.input.keys,
@@ -73,7 +77,6 @@ impl App {
     ) -> InteractOut {
         let app = self;
         let rect = frame.rect;
-        let zero = frame.zero;
         let view = frame.view;
         let hover_w = frame.hover_w;
         let input = &frame.input;
@@ -127,7 +130,14 @@ impl App {
         } else {
             None
         };
-        if let Some(h) = on_shape {
+        let on_label = (right_click && on_shape.is_none() && session.is_none())
+            .then(|| frame.tool_frame().label_hit())
+            .flatten()
+            .filter(|_| app.canvas.mode == Mode::Select);
+        if let Some(id) = on_label {
+            app.pick_sheet(id);
+            app.canvas.sheet_menu = resp.interact_pointer_pos();
+        } else if let Some(h) = on_shape {
             if !app.doc.selection().contains(&h) {
                 app.doc
                     .set_selection(app.text_siblings(h).into_iter().collect());
@@ -143,8 +153,10 @@ impl App {
         }
         if app.ui.overlay().is_some() {
             app.canvas.ctx_menu = None;
+            app.canvas.sheet_menu = None;
         } else {
             selection_menu(ctx, app);
+            super::sheets::menu(ctx, app);
         }
         // the tool or its options changed in the middle of a drawing drag: drop it rather than make another shape
         if let Drag::Draw { kind, .. } = app.canvas.drag {
@@ -155,7 +167,13 @@ impl App {
         // the active tool answers the frame's typed events and sets the pointer
         if let Some(mode) = interaction_mode {
             if let Some(h) = &held {
+                if mode != Mode::Select {
+                    app.draw_on_sheet(&h.frame.tool_frame(), &h.events);
+                }
                 super::tools::dispatch(ctx, app, mode, &h.frame.tool_frame(), &h.events);
+            }
+            if mode != Mode::Select {
+                app.draw_on_sheet(&frame.tool_frame(), &events);
             }
             super::tools::dispatch(ctx, app, mode, &frame.tool_frame(), &events);
         }
@@ -194,7 +212,7 @@ impl App {
         // Preserve precision input without letting its foreground form paint over
         // a panel or consume the panel's Tab and Enter keys.
         if app.ui.overlay().is_none() {
-            crate::dynin::drive(ctx, app, resp.hovered(), typed_at, zero, rect);
+            crate::dynin::drive(ctx, app, resp.hovered(), typed_at, rect);
         } else if let Some(input) = app.canvas.dyn_in.as_mut() {
             input.focus = true;
         }

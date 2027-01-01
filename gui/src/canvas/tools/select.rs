@@ -17,6 +17,8 @@ use crate::canvas::snap::resolve_translation;
 use eframe::egui;
 use patiocnc_core::commands::modify::TurnStart;
 use patiocnc_core::i18n::tr;
+use patiocnc_core::ids::ObjectId;
+use patiocnc_core::sheets;
 
 pub(super) const HOOKS: Hooks = Hooks {
     event,
@@ -140,6 +142,9 @@ fn press(app: &mut App, f: &ToolFrame) {
                     }
                     app.doc.sel_mut().extend(sib);
                 }
+                app.go_to_sheet_of(h, w);
+                // before the drag, during which the active sheet stays
+                app.follow_selection();
                 if let Some(b) =
                     patiocnc_core::parts::selection_bbox(app.doc.data(), app.doc.selection())
                 {
@@ -158,13 +163,14 @@ fn press(app: &mut App, f: &ToolFrame) {
             }
             // empty space over the 3D model drags the model (Shift box-selects instead)
             None if !shift && policy.clamps && clamp_at(app, w, tol).is_some() => {
-                let idx = clamp_at(app, w, tol).unwrap_or(0);
-                let cl = &app.doc.data().clamps[idx];
-                app.canvas.drag = Drag::Clamp {
-                    idx,
-                    start: w,
-                    orig: [cl.x, cl.y],
-                };
+                if let Some(hot) = clamp_at(app, w, tol) {
+                    app.canvas.drag = Drag::Clamp {
+                        sheet: hot.sheet,
+                        idx: hot.idx,
+                        start: w,
+                        orig: hot.at,
+                    };
+                }
             }
             None if policy.move_shapes
                 && bd_press(app, &view, w, f.press_at.unwrap_or_default(), shift) => {}
@@ -312,18 +318,25 @@ fn follow(app: &mut App, f: &ToolFrame) {
             app.command(r);
         }
     }
-    if let (Drag::Clamp { idx, start, orig }, Some(cur)) = (&app.canvas.drag, f.pointer) {
+    if let (
+        Drag::Clamp {
+            sheet,
+            idx,
+            start,
+            orig,
+        },
+        Some(cur),
+    ) = (&app.canvas.drag, f.pointer)
+    {
         let r = resolve_translation(app, *orig, *start, cur, keys);
         app.canvas.snap_hit.set(r.hit);
-        let (idx, t) = (*idx, r.p);
-        let moved = app
-            .doc
-            .data()
-            .clamps
-            .get(idx)
+        let on = sheets::or_first(app.doc.data(), *sheet);
+        // a clamp is kept from its sheet's corner
+        let (sheet, idx, t) = (*sheet, *idx, [r.p[0] - on.x, r.p[1] - on.y]);
+        let moved = (on.clamps.get(idx))
             .is_some_and(|c| (c.x - t[0]).abs() > 1e-9 || (c.y - t[1]).abs() > 1e-9);
         if moved {
-            let r = patiocnc_core::commands::edit_clamps(&mut app.doc, None, true, |cs| {
+            let r = patiocnc_core::commands::edit_clamps(&mut app.doc, sheet, None, true, |cs| {
                 if let Some(c) = cs.get_mut(idx) {
                     c.x = t[0];
                     c.y = t[1];
@@ -403,11 +416,13 @@ fn double_click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
         })
         .is_some();
     if !cycle_pick && !start_reset {
-        if let Some(h) = f
-            .hover
-            .and_then(|w| app.pick_target(w, tol))
-            .map(|h| h.id(policy.features))
-        {
+        let target = f.hover.and_then(|w| app.pick_target(w, tol));
+        if target.is_none() {
+            if let Some(id) = f.label_hit() {
+                app.zoom_to_sheet(id);
+            }
+        }
+        if let Some(h) = target.map(|h| h.id(policy.features)) {
             // a group opens in the group editor (Design)
             if app.doc.data().instances.iter().any(|i| i.id == h) {
                 if policy.move_shapes {
@@ -487,8 +502,10 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                         }
                     } else {
                         app.doc.sel_mut().extend(sib);
+                        app.go_to_sheet_of(h, w);
                     }
                 } else if app.doc.selection().contains(&h) && !cycle_pick {
+                    app.go_to_sheet_of(h, w);
                     // clicking a selected shape again swaps the resize handles for rotate handles and back
                     // resize handles are for real shapes only: never for a locked drawing, and a selection of
                     // only drill points has none (a point keeps its size); a placed Part is turned, not resized
@@ -508,11 +525,17 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
                 } else {
                     app.doc
                         .set_selection(app.text_siblings(h).into_iter().collect());
+                    app.go_to_sheet_of(h, w);
                 }
             }
             None => {
                 if !shift {
                     app.doc.sel_mut().clear();
+                }
+                // beside every shape: the sheet itself, or its label
+                let under = || sheets::under_point(app.doc.data(), w);
+                if let Some(id) = f.label_hit().or_else(under) {
+                    app.set_active_sheet(id);
                 }
             }
         }
@@ -520,10 +543,13 @@ fn click(app: &mut App, f: &ToolFrame, cycle_pick: bool) {
 }
 
 /// The clamp the pointer is on or drags, which the drawing highlights.
-pub(in crate::canvas) fn clamp_hot(app: &App, f: &ToolFrame) -> Option<usize> {
+pub(in crate::canvas) fn clamp_hot(app: &App, f: &ToolFrame) -> Option<(ObjectId, usize)> {
     match app.canvas.drag {
-        Drag::Clamp { idx, .. } => Some(idx),
-        Drag::None if f.policy.clamps => f.hover.and_then(|w| clamp_at(app, w, f.tol)),
+        Drag::Clamp { sheet, idx, .. } => Some((sheet, idx)),
+        Drag::None if f.policy.clamps => f
+            .hover
+            .and_then(|w| clamp_at(app, w, f.tol))
+            .map(|c| (c.sheet, c.idx)),
         _ => None,
     }
 }

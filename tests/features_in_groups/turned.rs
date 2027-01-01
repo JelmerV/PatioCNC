@@ -1,7 +1,7 @@
 //! The place of a plug that came out of a turned group (G15): it stays where it is, linked.
 use super::super::group_cuts::Rng;
 use super::*;
-use patiocnc_core::commands::project::put_plug_on_piece;
+use patiocnc_core::commands::project::put_plug_on_sheet;
 use patiocnc_core::commands::{groups, modify};
 
 /// Pockets of every kind of outline, one in the other, and their plug beside them or on a blank.
@@ -33,7 +33,7 @@ fn pockets(rng: &mut Rng, blank: bool) -> ProjectData {
     linked::add_inlay(&mut d, &all, None).unwrap();
     if !blank {
         let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-        shapes::put_plug_on_piece(&mut d, pocket, plug, None);
+        shapes::put_plug_on_sheet(&mut d, pocket, plug, &PlugPlace::BesidePocket).unwrap();
     }
     let mut f = shapes::blank_project();
     f.data = d;
@@ -161,9 +161,9 @@ fn a_group_with_an_inlay_is_broken_up_at_any_angle() {
         assert!(as_made(held.data()), "{seed} {turn}");
         // to the other place and back: an ordinary plug
         let (pocket, op) = (d.ops[0].id, d.ops[1].id);
-        let piece = patiocnc_core::pieces::default_piece(&d.stock);
-        for to in [Some(piece.clone()), None, Some(piece), None] {
-            put_plug_on_piece(&mut held, pocket, op, to).unwrap();
+        let (own, beside) = (PlugPlace::OwnBoard, PlugPlace::BesidePocket);
+        for to in [&own, &beside, &own, &beside] {
+            put_plug_on_sheet(&mut held, pocket, op, to).unwrap();
             assert_eq!(check_cutting(held.data()), Ok(()), "{seed} {turn}");
         }
         let plain = matches!(plug(held.data()), Feature::InlayPlug { turn_deg: None, .. });
@@ -185,7 +185,7 @@ fn row(n: usize) -> (Document, Selection) {
     let all: Selection = d.loops.iter().map(|l| l.id).collect();
     linked::add_inlay(&mut d, &all, None).unwrap();
     let (pocket, plug) = (d.ops[0].id, d.ops[1].id);
-    shapes::put_plug_on_piece(&mut d, pocket, plug, None);
+    shapes::put_plug_on_sheet(&mut d, pocket, plug, &PlugPlace::BesidePocket).unwrap();
     let mut f = shapes::blank_project();
     f.data = d;
     let mut held = Document::new(f, String::new());
@@ -355,7 +355,7 @@ fn a_turned_plug_comes_out_of_a_mirrored_group_in_its_place() {
     }
 }
 
-/// A plug that turned with its group until it does not fit on its blank: the refusal names that, and what it says to do helps.
+/// A plug that turned with its group until it does not fit on its sheet: the refusal names that, and what it says to do helps.
 #[test]
 fn a_plug_that_turned_off_its_blank_is_said_to() {
     let mut f = shapes::blank_project();
@@ -366,13 +366,15 @@ fn a_plug_that_turned_off_its_blank_is_said_to() {
     let square = Selection::from([d.loops[0].id]);
     linked::add_inlay(d, &square, None).unwrap();
     (d.stock.w, d.stock.h) = (200.0, 200.0);
-    let piece = |d: &ProjectData| d.ops[1].p.piece.clone().unwrap();
-    assert_eq!((piece(d).w, piece(d).h), (91.0, 91.0));
+    let board = |d: &ProjectData| (d.sheets[0].stock.w, d.sheets[0].stock.h);
+    assert_eq!(board(d), (91.0, 91.0));
+    // out of the way of the stock
+    d.sheets[0].x = 250.0;
     let mut loose = Document::new(f.clone(), String::new());
     let mut doc = Document::new(f, String::new());
     let all = doc.data().loops.iter().map(|l| l.id).collect();
     let top = group(&mut doc, &all);
-    let refused = |doc: &Document| generate_parts(doc.data(), Units::Metric).err();
+    let refused = |doc: &Document| sheets::generate(doc.data(), Units::Metric).err();
     let turn = |doc: &mut Document, deg: f64| {
         edit(doc, |d| {
             let i = d.instances.iter_mut().find(|i| i.id == top);
@@ -388,7 +390,7 @@ fn a_plug_that_turned_off_its_blank_is_said_to() {
     };
     let off = |doc: &Document| {
         let said = refused(doc).expect("a refusal");
-        assert!(said.contains("does not fit on its blank"), "{said}");
+        assert!(said.contains("does not fit on its sheet"), "{said}");
         said.contains("Turn its group back")
     };
     edit(&mut loose, |d| enlarge(&mut d.loops));
@@ -399,8 +401,8 @@ fn a_plug_that_turned_off_its_blank_is_said_to() {
     turn(&mut doc, 30.0);
     assert!(off(&doc));
     let said = refused(&doc).expect("a refusal");
-    assert!(said.contains("does not fit on its blank"), "{said}");
-    // the ways out that it gives: the group back, a smaller pocket, or a larger blank with the plug in its middle
+    assert!(said.contains("does not fit on its sheet"), "{said}");
+    // the ways out that it gives: the group back, a smaller pocket, or a larger sheet with the plug in its middle
     turn(&mut doc, 0.0);
     assert_eq!(refused(&doc), None);
     turn(&mut doc, 30.0);
@@ -415,13 +417,10 @@ fn a_plug_that_turned_off_its_blank_is_said_to() {
     assert_eq!(refused(&doc), None);
     doc.undo(Scope::All).unwrap();
     assert_eq!(refused(&doc).as_ref(), Some(&said));
-    let (pocket, op) = (doc.data().ops[0].id, doc.data().ops[1].id);
-    let larger = PlugPiece {
-        w: 120.0,
-        h: 120.0,
-        ..piece(doc.data())
-    };
-    put_plug_on_piece(&mut doc, pocket, op, Some(larger)).unwrap();
+    let mut larger = doc.data().sheets[0].stock.clone();
+    (larger.w, larger.h) = (120.0, 120.0);
+    let id = doc.data().sheets[0].id;
+    patiocnc_core::commands::sheets::set_stock(&mut doc, id, larger).unwrap();
     assert_eq!(refused(&doc), Some(said), "the plug keeps its place");
     edit(&mut doc, |d| {
         let mut all = d.parts[0].groups.iter_mut();

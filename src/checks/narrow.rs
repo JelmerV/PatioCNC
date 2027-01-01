@@ -83,6 +83,7 @@ pub(super) fn narrow(data: &ProjectData, out: &Output, op: usize) -> Option<Find
         ],
     );
     Some(Finding {
+        sheet: None,
         remedy: Some(Remedy::Tool { op: Some(op), role }),
         clamps: vec![],
         kind: Kind::TooSmall,

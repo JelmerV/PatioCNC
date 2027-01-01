@@ -4,7 +4,7 @@ use patiocnc_core::opkind::Setting;
 use patiocnc_core::toolpath::{
     generate_cached, Cache, Cancel, GenError, Note, NoteCode, NoteLevel, Remedy,
 };
-use patiocnc_core::{load_project, ProjectData, Units};
+use patiocnc_core::{load_project, sample::Kind, ProjectData, Units};
 use std::path::PathBuf;
 
 fn project(name: &str) -> ProjectData {
@@ -40,8 +40,12 @@ fn failure(d: &ProjectData) -> Note {
 /// the same diagnostics, context included.
 #[test]
 fn notes_name_their_operation_by_position_and_id_deterministically() {
-    for name in FIXTURES {
-        let d = project(name);
+    let mut all: Vec<(&str, ProjectData)> = FIXTURES.iter().map(|n| (*n, project(n))).collect();
+    let mut f = shapes::blank_project();
+    patiocnc_core::sample::fill_kind(&mut f.data, false, Kind::TwoSheets).unwrap();
+    let jobs = patiocnc_core::sheets::jobs(&f.data).into_iter();
+    all.extend(jobs.map(|job| ("a sheet of the box", job.data.into_owned())));
+    for (name, d) in all {
         let a = generate_cached(&d, Units::Metric, &Cache::new(), &Cancel::never())
             .unwrap_or_else(|e| panic!("{name}: {e}"));
         let b = generate_cached(&d, Units::Metric, &Cache::new(), &Cancel::never()).unwrap();
@@ -197,7 +201,7 @@ fn cancellation_is_not_a_failure() {
     assert!(e.note().is_none());
 }
 
-/// The linked-shape refusal has its code whichever entry point runs it: the pieces split (the GUI and CLI path) checks it first.
+/// The linked-shape refusal has its code whichever entry point runs it: the sheets' preparation (the GUI and CLI path) checks it first.
 #[test]
 fn a_linked_shape_refusal_is_coded_on_every_entry_point() {
     use patiocnc_core::shapes::linked::Feature;
@@ -215,12 +219,8 @@ fn a_linked_shape_refusal_is_coded_on_every_entry_point() {
     cut.unwrap().grp = Some(900);
     let n = failure(&d);
     assert_eq!(n.code, NoteCode::LinkedShape, "{n}");
-    match patiocnc_core::pieces::generate_parts_cached(
-        &d,
-        Units::Metric,
-        &Cache::new(),
-        &Cancel::never(),
-    ) {
+    match patiocnc_core::sheets::generate_cached(&d, Units::Metric, &Cache::new(), &Cancel::never())
+    {
         Err(GenError::Failed(p)) => {
             assert_eq!(p.code, NoteCode::LinkedShape, "{p}");
             assert_eq!(p.text, n.text);
@@ -237,7 +237,7 @@ fn setting_names_in_diagnostics_are_pinned() {
     assert_eq!(
         names.join(" "),
         "Shapes Layers Preset Dir Tool Ramp Rest Corners WallLeave FinishPass CutThrough Depth PassDepth BoreAngle ChamferSide Overrun Lift Repeat Dwell Join \
-         Hatch HatchLines Tool2 Fit Piece PieceStock Flat FlatPass FlatStock FlatCusp VbitPass Tabs TabLayout Helix Clearing Adaptive \
+         Hatch HatchLines Tool2 Fit Sheet SheetStock Flat FlatPass FlatStock FlatCusp VbitPass Tabs TabLayout Helix Clearing Adaptive \
          Trochoidal CornerSlow Lead Air Pause Custom Custom2 Rough RoughStepover RoughLeave Finish FinishStepover FinishLines \
          DetailStepover FluteProfile FlutePattern"
     );

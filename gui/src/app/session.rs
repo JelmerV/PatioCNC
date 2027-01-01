@@ -137,8 +137,10 @@ impl App {
         self.doc.sel_mut().clear();
         self.canvas.pick_cycle = None;
         self.canvas.solo_op = None;
+        self.canvas.sheet = patiocnc_core::ids::ObjectId::NONE;
+        self.canvas.sheet_for = None;
+        self.canvas.sheet_menu = None;
         (self.ui.v3.goto_op, self.ui.v3.goto_line) = (None, None);
-        self.ui.v3.part = 0;
         self.canvas.drag = Drag::None;
         self.canvas.poly.clear();
         self.canvas.pen.clear();
@@ -149,6 +151,8 @@ impl App {
         // a toolpath still being worked out belongs to the project that was open before: cancel and forget it, and its results
         self.tp.clear_on_load();
         self.ui.win.compare = false;
+        // (the export window can be open: its ticks are of the sheets of the other project)
+        self.ui.export_ticks = Default::default();
         self.ui.check_sel = None;
         self.libs.keep_project_tools = false;
         self.libs.keep_project_machine = false;

@@ -1,12 +1,13 @@
-//! Every warning is in the one list, once, with the operation, the piece and the place it is about.
+//! Every warning is in the one list, once, with the operation, the sheet and the place it is about.
 use super::*;
 use crate::ids::normalize;
 use crate::opkind::{OpKind, Setting};
 use crate::role::ToolRole;
 use crate::shapes;
+use crate::toolpath::note::Remedy;
 use crate::Units;
 
-/// A square to cut out, and an inlay whose plug is cut from a piece of its own.
+/// A square to cut out, and an inlay whose plug is cut from a sheet of its own.
 pub(crate) fn job() -> ProjectData {
     let load = |text| crate::load_project(text).unwrap().data;
     let mut d = load(include_str!(
@@ -27,17 +28,17 @@ pub(crate) fn job() -> ProjectData {
     shapes::add_inlay(&mut d, &[shape].into_iter().collect());
     let n = d.ops.len();
     let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
-    let piece = pieces::default_piece(&d.stock);
-    shapes::put_plug_on_piece(&mut d, pocket, plug, Some(piece));
+    let own = sheets::PlugPlace::OwnBoard;
+    shapes::put_plug_on_sheet(&mut d, pocket, plug, &own).unwrap();
     d
 }
 
-fn made(d: &ProjectData) -> Vec<PartOutput> {
-    pieces::generate_parts(d, Units::Metric).unwrap()
+fn made(d: &ProjectData) -> Vec<SheetOutput> {
+    sheets::generate(d, Units::Metric).unwrap()
 }
 
 /// The findings about the programs of `parts`, with `notes` said by each.
-fn found(d: &ProjectData, mut parts: Vec<PartOutput>, notes: &[(usize, Note)]) -> Found {
+fn found(d: &ProjectData, mut parts: Vec<SheetOutput>, notes: &[(usize, Note)]) -> Found {
     for p in &mut parts {
         p.out.notes.clear();
     }
@@ -49,13 +50,11 @@ fn found(d: &ProjectData, mut parts: Vec<PartOutput>, notes: &[(usize, Note)]) -
 
 fn run_parts(
     d: &ProjectData,
-    parts: &[PartOutput],
-    run: fn(&ProjectData, &Output, &[Piece<'_>]) -> Found,
+    parts: &[SheetOutput],
+    run: fn(&ProjectData, &[Program<'_>]) -> Found,
 ) -> Found {
-    let rest: Vec<Piece<'_>> = (parts[1..].iter())
-        .map(|p| (p.piece.as_ref().unwrap(), &p.out))
-        .collect();
-    run(d, &parts[0].out, &rest)
+    let programs: Vec<Program<'_>> = parts.iter().map(Program::from).collect();
+    run(d, &programs)
 }
 
 fn said(found: &Found, words: &str) -> Vec<(usize, Finding)> {
@@ -99,9 +98,11 @@ fn a_warning_of_each_program_is_a_finding_of_it() {
     assert_eq!(f.op, Some(plug));
     assert_eq!(f.msg, format!("Operation {}: the plug", plug + 1));
     assert!(said(&got, "only news").is_empty());
-    // the same words about two programs are two problems
+    // the same words about two programs are two problems, each with its sheet
     let lines = said(&got, "line 9");
     assert_eq!(lines.iter().map(|x| x.0).collect::<Vec<_>>(), [0, 1]);
+    let of: Vec<_> = lines.iter().map(|(_, f)| f.sheet).collect();
+    assert_eq!(of, [Some(0), Some(1)]);
     assert!(lines.iter().all(|(_, f)| f.kind == Kind::Program));
 }
 
@@ -113,12 +114,48 @@ fn a_line_about_the_whole_job_is_said_once() {
     let both = |n: Note| [(0, n.clone()), (1, n)];
     let held = Note::warning("⚠ feed held to 900").code(NoteCode::MachineLimits);
     let got = found(&d, made(&d), &both(held));
-    assert_eq!(said(&got, "held to 900").len(), 1);
+    let once = said(&got, "held to 900");
+    assert_eq!((once.len(), once[0].1.sheet), (1, None));
     let post = Note::warning("⚠ no pauses here").code(NoteCode::PostNote);
     assert_eq!(
         said(&found(&d, made(&d), &both(post)), "no pauses").len(),
         1
     );
+    // a sheet that does not have it is not one it is said of
+    let mut three = d.clone();
+    let mut last = d.sheets[0].clone();
+    (last.id, last.x) = (crate::ids::ObjectId::NONE, last.x + last.stock.w + 500.);
+    let mut cut = d.loops[0].clone();
+    crate::shapes::translate(&mut cut, last.x, 0.);
+    three.sheets.push(last);
+    three.loops.push(cut);
+    normalize(&mut three);
+    let parts = made(&three);
+    assert_eq!(parts.len(), 3);
+    let op = three
+        .ops
+        .iter()
+        .position(|o| three.loops[0].uses_operation(o.id));
+    let of = |notes: &[usize], op: Option<usize>| {
+        let note = |k: &usize| {
+            let n = Note::warning("⚠ held").code(NoteCode::CustomFeedsHeld);
+            (*k, op.map_or(n.clone(), |op| n.op(op)))
+        };
+        let notes: Vec<_> = notes.iter().map(note).collect();
+        let said = said(&found(&three, parts.clone(), &notes), "held");
+        said.iter().map(|(_, f)| f.sheet).collect::<Vec<_>>()
+    };
+    // the first operation cuts on the first and the last sheet
+    assert_eq!(of(&[0, 2], op), [None]);
+    assert_eq!(of(&[2], op), [Some(2)]);
+    let machine = Note::warning("⚠ limits").code(NoteCode::MachineLimits);
+    let on = |parts_: &[usize]| {
+        let notes: Vec<_> = parts_.iter().map(|k| (*k, machine.clone())).collect();
+        let said = said(&found(&three, parts.clone(), &notes), "limits");
+        said.iter().map(|(_, f)| f.sheet).collect::<Vec<_>>()
+    };
+    assert_eq!(on(&[0, 1, 2]), [None]);
+    assert_eq!(on(&[0, 2]), [Some(0), Some(2)]);
     // of an operation, it goes with the program that cuts it
     let feeds = Note::warning("⚠ held")
         .code(NoteCode::CustomFeedsHeld)
@@ -239,10 +276,10 @@ fn a_plug_that_is_taller_than_its_blank_is_told_once() {
         let low = parts[1].out.moves.iter().map(|m| m.to[2]);
         -low.fold(0., f64::min)
     };
-    d.ops[plug].p.piece.as_mut().unwrap().t = 1.;
+    d.sheets[0].stock.t = 1.;
     let deep = need(&d);
     for (t, warned) in [(1., true), (deep - 0.4, true), (deep - 0.2, false)] {
-        d.ops[plug].p.piece.as_mut().unwrap().t = t;
+        d.sheets[0].stock.t = t;
         let parts = made(&d);
         let got = run_parts(&d, &parts, run);
         let of: Vec<_> = (got.iter())
@@ -264,7 +301,7 @@ fn what_the_drawing_says_is_not_said_again_of_the_program() {
         .moving()
         .iter_mut()
         .step_by(2)
-        .for_each(|x| *x += 5_000_000);
+        .for_each(|x| *x -= 40_000);
     let parts = made(&d);
     assert!(parts[0]
         .out
@@ -362,7 +399,7 @@ fn unchecked_keeps_what_the_generator_said() {
 }
 
 #[test]
-fn the_warnings_of_a_job_are_the_most_serious_first_and_name_their_piece() {
+fn the_warnings_of_a_job_are_the_most_serious_first_and_name_their_sheet() {
     let mut d = job();
     let plug = d.ops.len() - 1;
     d.ops[0].p.depth = d.stock.t + 2.;
@@ -381,16 +418,14 @@ fn the_warnings_of_a_job_are_the_most_serious_first_and_name_their_piece() {
     let all = warnings(&d, &parts);
     let ranks: Vec<u8> = all.iter().map(|(_, f)| f.kind.rank()).collect();
     assert!(ranks.is_sorted() && ranks[0] == 0 && ranks.contains(&1));
-    let (part, f) = &all[all
-        .iter()
-        .position(|(_, f)| f.msg.contains("of the plug"))
-        .unwrap()];
+    let of = all.iter().find(|(_, f)| f.msg.contains("of the plug"));
+    let mut f = of.unwrap().1.clone();
     let n = plug + 1;
-    assert_eq!(
-        sentence(&parts, *part, f, Units::Metric, &[]),
-        format!("Plug piece (operation {n}): Operation {n}: of the plug")
-    );
-    assert_eq!(sentence(&parts, 0, f, Units::Metric, &[]), f.msg);
+    let told = format!("{}: Operation {n}: of the plug", sheets::label(&d, 1));
+    assert_eq!(sentence(&d, &f, Units::Metric, &[]), told);
+    assert_eq!(f.told(&d), told);
+    f.sheet = None;
+    assert_eq!(sentence(&d, &f, Units::Metric, &[]), f.msg);
 }
 
 /// What is written for a job in inches says its lengths in inches.
@@ -400,11 +435,11 @@ fn a_warning_is_said_in_the_units_of_the_job() {
     d.ops[0].p.depth = d.stock.t + 2.54;
     let parts = made(&d);
     let all = warnings(&d, &parts);
-    let (part, deep) = all
+    let (_, deep) = all
         .iter()
         .find(|(_, f)| f.kind == Kind::Spoilboard)
         .unwrap();
-    let said = |units| sentence(&parts, *part, deep, units, &[]);
+    let said = |units| sentence(&d, deep, units, &[]);
     assert!(
         said(Units::Metric).contains(" 2.54 mm "),
         "{}",
@@ -423,7 +458,7 @@ fn a_warning_is_said_in_the_units_of_the_job() {
 fn a_fault_in_the_checks_is_said_and_stops_nothing() {
     let mut d = job();
     d.ops[0].p.depth = d.stock.t + 2.;
-    shapes::translate(&mut d.loops[0], -150.0, 0.0);
+    shapes::translate(&mut d.loops[0], -40.0, 0.0);
     let mut parts = made(&d);
     parts[1].out.notes = vec![Note::warning("⚠ of the plug").op(d.ops.len() - 1)];
     let info = crate::setupsheet::SheetInfo {
@@ -485,13 +520,15 @@ fn a_new_warning_of_split_files_is_said_once() {
             ],
         ),
     ];
-    let files: Vec<_> = made.iter().map(|(n, o)| (n.clone(), o)).collect();
+    let files: Vec<_> = (made.iter())
+        .map(|(n, o)| (n.clone(), o, &known[..]))
+        .collect();
     assert_eq!(
-        of_files(&files, &known),
+        of_files(&files),
         ["of all", "b.nc, c.nc: of two", "c.nc: G-code line 7: x"]
     );
     // of one file, it is named
-    assert_eq!(of_files(&files[2..], &known)[0], "c.nc: of two");
+    assert_eq!(of_files(&files[2..])[0], "c.nc: of two");
 }
 
 fn clamped(kind: Kind, op: usize, clamps: &[usize]) -> Finding {
@@ -533,34 +570,63 @@ fn the_same_clamps_are_one_line() {
     assert!(said(3).starts_with("The tool holder of operations 1 and 5 runs into clamps 1 and 2."));
 }
 
-/// The blank of a plug that the machine cannot hold is named, and the main stock beside it is another line.
+/// Every sheet that the machine cannot hold has a line of its own, with its name.
 #[test]
-fn each_stock_that_is_too_large_is_named_once() {
+fn each_sheet_that_is_too_large_is_named_once() {
     let mut d = job();
-    let plug = d.ops.len() - 1;
     let machine = d.machine.clone().unwrap_or_default();
     let large = |d: &ProjectData| -> Vec<_> {
         let all = warnings(d, &made(d));
         let of = all.into_iter().map(|(_, f)| f);
-        of.filter(|f| f.kind == Kind::StockExceedsMachine).collect()
+        let of = of.filter(|f| f.kind == Kind::StockExceedsMachine);
+        of.map(|f| (f.sheet, f.leads_to(), f.told(d))).collect()
     };
     assert!(large(&d).is_empty());
-    d.ops[plug].p.piece.as_mut().unwrap().w = machine.x + 1.;
+    d.sheets[0].stock.w = machine.x + 1.;
     let got = large(&d);
-    let [f] = &got[..] else { panic!("{got:#?}") };
-    assert_eq!(f.op, Some(plug));
-    let name = super::super::op_name(&d, plug);
-    assert!(
-        f.msg.starts_with(&format!("The blank of {name} (")),
-        "{}",
-        f.msg
-    );
-    let on_card = f.leads_to().setting(&d.ops[plug].p);
-    assert_eq!(on_card, Some(Setting::PieceStock));
+    let [(Some(1), Remedy::Stock, told)] = &got[..] else {
+        panic!("{got:#?}")
+    };
+    let name = sheets::label(&d, 1);
+    assert!(told.starts_with(&format!("{name}: The stock (")), "{told}");
     d.stock.w = machine.x + 2.;
-    let got = large(&d);
-    assert_eq!(got.iter().filter(|f| f.op.is_none()).count(), 1, "{got:#?}");
-    assert_eq!(got.len(), 2, "{got:#?}");
+    let of: Vec<_> = large(&d).into_iter().map(|x| x.0).collect();
+    assert_eq!(of, [Some(0), Some(1)]);
+}
+
+/// An operation that cuts on two sheets is told of each of them, and of the one it is wrong on only.
+#[test]
+fn an_operation_of_two_sheets_is_told_of_the_sheet_it_is_wrong_on() {
+    let mut d = shapes::blank_project().data;
+    (d.stock.w, d.stock.h, d.stock.t) = (300., 200., 12.);
+    d.tools = crate::setup::starter_tools(Default::default());
+    d.loops = vec![shapes::new_circle([60., 60.], 20., None)];
+    normalize(&mut d);
+    let sel = [d.loops[0].id].into_iter().collect();
+    shapes::add_operation(&mut d, &sel, OpKind::Pocket);
+    d.ops[0].p.depth = 6.;
+    let mut second = d.stock.clone();
+    second.t = 5.;
+    d.sheets.push(crate::model::Sheet {
+        id: Default::default(),
+        x: 320.,
+        y: 0.,
+        stock: second,
+        clamps: None,
+    });
+    let mut copy = d.loops[0].clone();
+    shapes::translate(&mut copy, 320., 0.);
+    copy.id = Default::default();
+    d.loops.push(copy);
+    normalize(&mut d);
+    let deep = |d: &ProjectData| -> Vec<Option<usize>> {
+        let of = warnings(d, &made(d)).into_iter().map(|(_, f)| f);
+        let of = of.filter(|f| matches!(f.kind, Kind::Spoilboard | Kind::DeeperThanStock));
+        of.map(|f| f.sheet).collect()
+    };
+    assert_eq!(deep(&d), [Some(1)]);
+    d.stock.t = 5.;
+    assert_eq!(deep(&d), [Some(0), Some(1)]);
 }
 
 /// The programs of a tool changer that give one number to two tools: whoever runs them one after the other gets the wrong cutter.
@@ -665,8 +731,8 @@ fn a_cutters_name_is_not_a_length() {
     let parts = made(&d);
     let names = crate::unit_text::tool_names(&d.tools);
     let mut all = String::new();
-    for (part, f) in warnings(&d, &parts) {
-        all += &sentence(&parts, part, &f, Units::Imperial, &names);
+    for (_, f) in warnings(&d, &parts) {
+        all += &sentence(&d, &f, Units::Imperial, &names);
         all.push('\n');
     }
     let has = |t: &str| assert!(all.contains(t), "{t}\n{all}");

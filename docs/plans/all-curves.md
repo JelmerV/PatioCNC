@@ -60,7 +60,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 ### 2. File format
 
 - Two optional keys, both only on a curve shape: `n` inside `cv` (node types, one letter per node: `c`, `s`, `y`) and `pr` beside it (the primitive record).
-- There is one project format, now 7 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` to 6 for both keys and AC2b to 7 for the node ids and places (contract 7); the samples and fixtures were saved again each time.
+- There is one project format, now 8 ([G21](groups-and-layers-decisions.md#no-compatibility-with-earlier-patiocnc-versions)): AC1b raised `CURRENT_VERSION` to 6 for both keys and AC2b to 8 for the node ids and places (contract 7); the samples and fixtures were saved again each time.
 - Validation is central, in `model::native`: a `pr` whose contour is not the one its record builds is refused, never repaired silently (compared within 1e-6 mm, because sin and cos differ between computers); `n` of the wrong length is refused; unknown letters are refused.
 
 ### 3. Curve intersection (`src/curve/intersect.rs`, new)
@@ -138,7 +138,7 @@ Every commit checks that all places exist. In tests a place that does not is a f
 | AC3a | Trim | the nearest place on the pieces of the shape |
 | AC3b | Dogbones | tabs and start are lost |
 | AC3c | Offset without the originals, an unlinked plug made again | tabs and start are lost |
-| AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round |
+| AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round (an offset turned to another sheet: up to 80 mm off) |
 | AC3d | Combine | tabs and start are lost |
 
 Linked Offset waits because order is not enough for it. Its outline begins at the lowest corner, so with the source turned by 20 degrees it has as many points as before and another corner first. It needs the match of result edges to source edges, which AC3c builds (contract 4, step 1).
@@ -182,7 +182,7 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 
 - **One open contract at a time:** `src/model.rs`, `src/model/native.rs` and `src/persistence/` (AC2b); `gui/src/app/actions.rs` and the locale files (one GUI increment at a time); `gui/src/canvas/` (AC4a, then AC4b).
 - **Parallel leaves:** `src/trim.rs` (AC3a); `src/shapes/fillet.rs` (AC3b); `src/shapes/offset.rs` and `src/shapes/linked_offset.rs` (AC3c); `src/tools/combine.rs` (AC3d). AC3a to AC3d each add rows to `tests/curve_tools.rs`: serialize those edits or give each increment its own test file.
-- **Overlap with open PRs,** checked on 31 December 2026. #324 (several sheets) changes `src/model.rs`, `src/persistence/`, `src/shapes/` and `src/tools/`, and raises the format too: whichever reaches `main` second takes the next number. Verify again at each claim.
+- **Overlap with open PRs.** #324 (several sheets) is on `main` and took format 7, so this sprint has 8. Verify again at each claim.
 
 ## Ordered increments
 

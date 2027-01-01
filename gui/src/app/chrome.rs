@@ -118,6 +118,10 @@ pub struct Chrome {
     pub note: Option<String>,
     /// Preview actions are valid only for the revision and selection just imported.
     pub import_offers: Option<(u64, Selection, Vec<patiocnc_core::imports::passes::Preview>)>,
+    /// The document version that the message tells of a change to, for its Undo button.
+    pub undo_offer: Option<u64>,
+    /// What the last size typed for a sheet said.
+    pub board_told: Option<super::sheets::BoardTold>,
     /// Sentences of the banner that describe the state of a drawing, with the condition that makes each obsolete: they leave the
     /// banner as soon as the problem is fixed.
     pub notes: Vec<(NoteUntil, String)>,
@@ -127,7 +131,7 @@ pub struct Chrome {
     pub empty_ops: Vec<OperationId>,
     /// Set by a right-click on the drawing; the next frame treats it as the Esc key.
     pub esc_request: bool,
-    /// *Save* asked for from a field, for the next frame, and the text field that gets the keyboard back then
+    /// An action asked for from a field, for the next frame, and the text field that gets the keyboard back then
     /// (`App::save_from_field`).
     pub after_field: Option<(super::actions::ActionId, Option<egui::Id>)>,
     pub last_title: String,
@@ -178,6 +182,8 @@ pub struct Chrome {
     /// How the exported program is split, and the program with its warnings that the person already said "Export anyway" to (a hash, see
     /// `checks_key`). These belong to the export window but outlive it, so they stay here.
     pub export_split: patiocnc_core::split::Split,
+    /// Which sheets are not ticked in the export window. All are when it opens.
+    pub export_ticks: crate::exportui::ticks::Ticks,
     pub export_ack: Option<u64>,
     /// The warning picked in the list: drawn larger in the 3D preview.
     pub check_sel: Option<usize>,
@@ -234,6 +240,8 @@ impl Chrome {
             banner_level: None,
             note: None,
             import_offers: None,
+            undo_offer: None,
+            board_told: None,
             notes: Vec::new(),
             radius_typed: None,
             empty_ops: Vec::new(),
@@ -267,6 +275,7 @@ impl Chrome {
             want_quit: false,
             win: Default::default(),
             export_split: Default::default(),
+            export_ticks: Default::default(),
             export_ack: None,
             check_sel: None,
             delete_ask: None,
@@ -297,6 +306,7 @@ impl Chrome {
             self.after_save.take_if(|a| matches!(a, Action::Quit));
         }
         self.import_offers = None;
+        self.undo_offer = None;
         self.banner_level = Some((level, msg.clone()));
         self.error = Some(msg);
     }

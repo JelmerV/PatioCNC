@@ -1,6 +1,8 @@
 //! A random drawing of everything that can hold a tab, a chosen start or a rounded corner: polylines, curves, primitives, a text, a box
 //! and linked outlines, on the drawing, in groups in groups, mirrored and turned, and in linked copies.
+use super::boards;
 use super::seen::{self, shape, P};
+use crate::sheet_tools::{fingers_right, slotted, work};
 use patiocnc_core::commands::{self, generate, groups, linked, modify, scripted, tabs};
 use patiocnc_core::curve::Contour;
 use patiocnc_core::document::Document;
@@ -13,8 +15,11 @@ use patiocnc_core::shapes::linked::Feature;
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, Preset, TileFill};
 use patiocnc_core::shapes::{self, Drawing, LinkedOffset, OffsetSide};
 use patiocnc_core::text::{text_loops, Align, Flow, TextStyle};
+use patiocnc_core::tools::fingers::FINGERS;
+use patiocnc_core::tools::fit_joints::FIT_JOINTS;
 use patiocnc_core::tools::{boxes, ShapeTool, ToolContext};
 
+#[derive(Clone)]
 pub struct Rng(u64);
 
 impl Rng {
@@ -304,6 +309,11 @@ pub fn assign(doc: &mut Document, ids: &[ObjectId], op: OperationId) {
 
 /// A drawing with two operations that hold tabs.
 pub fn drawing(r: &mut Rng, seed: u64) -> Document {
+    drawing_with(r, seed, [120.0, 80.0, 60.0])
+}
+
+/// [`drawing`] with a box of this size, when it has one.
+pub fn drawing_with(r: &mut Rng, seed: u64, [w, depth, h]: [f64; 3]) -> Document {
     let mut d = shapes::blank_project().data;
     (d.stock.w, d.stock.h) = (1500.0, 1500.0);
     let mut doc = document(d);
@@ -363,9 +373,9 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
     }
     if seed.is_multiple_of(4) {
         let set = [
-            (boxes::WIDTH, FieldValue::Length(120.0)),
-            (boxes::DEPTH, FieldValue::Length(80.0)),
-            (boxes::HEIGHT, FieldValue::Length(60.0)),
+            (boxes::WIDTH, FieldValue::Length(w)),
+            (boxes::DEPTH, FieldValue::Length(depth)),
+            (boxes::HEIGHT, FieldValue::Length(h)),
         ];
         let v = values(&boxes::BOX, &set);
         doc.sel_mut().clear();
@@ -373,7 +383,11 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
         commands::tools::commit(&mut doc, &plan).expect("a box");
         let plates: Selection = doc.selection().clone();
         commands::translate_selection(&mut doc, &plates, 0.0, 600.0).expect("moves");
-        let made: Vec<ObjectId> = plates.into_iter().collect();
+        let mut made: Vec<ObjectId> = plates.into_iter().collect();
+        if !seed.is_multiple_of(8) {
+            made.extend(sets(&mut doc));
+            scripted::run(&mut doc, None, |d| at_the_edge(d, &made)).expect("moves");
+        }
         assign(&mut doc, &made, ops[0]);
         all.extend(made);
     }
@@ -381,7 +395,44 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
         mark(&mut doc, r, id);
     }
     group(&mut doc, r);
+    if !seed.is_multiple_of(8) {
+        scripted::run(&mut doc, None, |d| boards::divide(d, seed)).expect("sheets");
+    }
     document(doc.data().clone())
+}
+
+/// A plate with finger joints and two boards fitted into each other, besides the box.
+fn sets(doc: &mut Document) -> Vec<ObjectId> {
+    let mut made = vec![];
+    let plate = shapes::new_rect([0.0, 1200.0], [90.0, 1270.0], 0.0, None);
+    let boards = slotted().into_iter().map(|mut l| {
+        shapes::translate(&mut l, 0.0, 1300.0);
+        l
+    });
+    for (tool, set, drawn) in [
+        (
+            &FINGERS as &dyn ShapeTool,
+            &fingers_right()[..],
+            vec![plate],
+        ),
+        (&FIT_JOINTS, &[], boards.collect()),
+    ] {
+        let ids = commands::add_shapes(doc, None, drawn).expect("shapes");
+        let sel: Selection = ids.value.into_iter().collect();
+        work(doc, tool, set, sel, ObjectId::NONE);
+        made.extend(doc.selection().iter().copied());
+    }
+    made
+}
+
+/// Puts shapes in a column over the edge between the first two sheets, just on the first, so that a small move brings them onto the other.
+fn at_the_edge(d: &mut ProjectData, ids: &[ObjectId]) {
+    let mut y = 430.0;
+    for l in d.loops.iter_mut().filter(|l| ids.contains(&l.id)) {
+        let b = shapes::bbox(l).expect("an outline");
+        shapes::translate(l, boards::EDGE - 3.0 - (b[0] + b[2]) / 2.0, y - b[1]);
+        y += b[3] - b[1] + 10.0;
+    }
 }
 
 /// Puts some of the shapes in groups: mirrored, turned, in each other, with linked copies.

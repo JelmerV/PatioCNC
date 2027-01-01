@@ -61,6 +61,9 @@ impl Stage {
 
     /// One to three things on the drawing, whole texts and features.
     pub fn some(&mut self) -> Selection {
+        if let Some(sel) = self.sets.clone() {
+            return sel;
+        }
         let d = self.doc.data();
         let all: Vec<ObjectId> = (d.loops.iter().map(|l| l.id))
             .chain(d.instances.iter().map(|i| i.id))
@@ -499,7 +502,7 @@ pub fn fingers(s: &mut Stage) -> Option<Did> {
 
 pub fn box_edited(s: &mut Stage) -> Option<Did> {
     use patiocnc_core::tools::boxes;
-    let is = |g: &&ShapeGroup| g.generated.is_some();
+    let is = |g: &&ShapeGroup| matches!(g.generated, Some(Generated::Box(_)));
     let g = s.doc.data().groups.iter().find(is)?.id;
     let ids: Selection = (s.doc.data().loops.iter())
         .filter(|l| l.grp == Some(g))

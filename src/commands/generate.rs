@@ -296,21 +296,24 @@ pub(crate) fn outside_cut(d: &mut ProjectData, sel: &Selection, depth: f64) -> B
     BoxCut::Added
 }
 
-/// Surface the stock: a surfacing operation as `spec` asks; with `fill_area` the stock first takes the machine's whole area.
-/// Nothing changes when it cannot be added (the reason comes back).
+/// Surface the stock, or the sheet `spec` names: a surfacing operation as `spec` asks; with `fill_area` it first takes the machine's whole area.
+/// Nothing changes when it cannot be added (the reason comes back). Otherwise what the larger sheet takes in comes back, if anything.
 pub fn add_surfacing(
     doc: &mut Document,
     spec: &crate::surface::SurfaceSpec,
     fill_area: bool,
-) -> Result<Outcome<Result<(), String>>, EditError> {
+) -> Result<Outcome<Result<Option<String>, String>>, EditError> {
     let (r, changes) = super::derived(doc.data(), |d| {
+        let mut takes = None;
         if fill_area {
             if let Some(m) = d.machine.clone() {
-                d.stock.w = m.x;
-                d.stock.h = m.y;
+                // other sheets make room with what lies on them; as no thickness changes, no set is made again (no `Document::remaking`)
+                let e = crate::sheets::layout::set_size(d, spec.sheet, m.x, m.y)
+                    .map_err(|e| e.to_string())?;
+                takes = crate::sheets::taken_in(e.started.len());
             }
         }
-        crate::surface::add_surfacing(d, spec).map(|_| ())
+        crate::surface::add_surfacing(d, spec).map(|_| takes)
     });
     let changes = if r.is_ok() { changes } else { Vec::new() };
     let changed = doc.apply(Some(tr("Surface the stock")), changes)?;

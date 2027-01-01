@@ -35,7 +35,7 @@ shows, and a feature registers into a slot instead of changing the layout.
 | Slot | Its one job | Rules |
 |---|---|---|
 | **Header** | The program and the job as a whole: menus, Undo and Redo, project name, stage tabs, search, Checks, *Export G-code…*, panel toggles | When narrow, in this order: the menus fold into `☰`, the project name hides, Undo and Redo go, *Export G-code…* becomes an icon, the tabs become numbers, Generate goes, then the palette. Checks and Export never go |
-| **Navigator** (left) | What the job consists of: the job card, then *Objects* or *Operations* | No forms. The stage picks the view on entry; a switch by hand is remembered per stage |
+| **Navigator** (left) | What the job consists of: the job card, from two sheets on the list of sheets (the active sheet is that of the inspector, the 3D view, the replay and the G-code; picking a part, an operation or a sheet in the drawing makes its sheet active too), then *Objects* or *Operations* | No forms. The stage picks the view on entry; a switch by hand is remembered per stage |
 | **Context bar** | What can be done to the selection, the options of the active tool, or where the replay is | One row at every width; what does not fit goes into `⋯` by priority |
 | **Tools** | Choosing a drawing mode | One column in Design and Operations, none in Preview |
 | **Canvas footer** | How the view is shown | View state only |

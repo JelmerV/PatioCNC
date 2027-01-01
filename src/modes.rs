@@ -6,7 +6,7 @@
 //! documented policy for any other value, the same in the generator, the setup sheet, the summary and the GUI. The independent reader
 //! (`replay`) keeps its own copy of the stock-zero rules, read from the text's stock.
 
-/// Where X0 Y0 is on the stock (`Stock::zr`, `PlugPiece::zr`).
+/// Where X0 Y0 is on the stock (`Stock::zr`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum XyZero {
     /// `ll`, and any value this version does not know.
@@ -76,7 +76,7 @@ impl XyZero {
     }
 }
 
-/// Where Z0 is (`Stock::zm`, `PlugPiece::zm`).
+/// Where Z0 is (`Stock::zm`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum ZZero {
     /// `top`: the top surface of the stock.

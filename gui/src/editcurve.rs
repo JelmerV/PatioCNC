@@ -272,7 +272,7 @@ fn which_node(ui: &mut egui::Ui, c: &Contour, sel: &BTreeSet<usize>) -> Option<u
 
 /// What can be typed of node `n` at `p`. Only a value that was typed is set: the shown ones are never written back.
 fn fields(ui: &mut egui::Ui, app: &mut App, c: &Contour, n: usize, p: [f64; 2]) {
-    let zero = app.doc.data().stock.work_zero_xy();
+    let zero = app.sheet().work_zero();
     let zero = [zero.0, zero.1];
     let len = |ui: &mut egui::Ui, v: &mut f64, lo: f64| {
         let was = *v;

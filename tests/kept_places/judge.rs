@@ -371,7 +371,8 @@ fn wanted(
     };
     let frames = (old.frame.zip(seen.frame)).filter(|f| sized && !turned(f));
     let along = |p| frames.map_or_else(|| to(p), |(a, b)| stretched(a, b, p));
-    let f = Follow::new(line.unwrap_or(&old.line), new, &along, sized);
+    let rounded = sized && frames.is_none() && !seen.native;
+    let f = Follow::new(line.unwrap_or(&old.line), new, &along, [sized, rounded]);
     let mut want = Wanted::default();
     let mut say = None;
     let on_it = |op: OperationId| -> Vec<P> {

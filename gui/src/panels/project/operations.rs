@@ -7,13 +7,13 @@ use eframe::egui::{self, Ui};
 use patiocnc_core::commands::panel::Intent;
 use patiocnc_core::i18n::{tr, tr_f, tr_n};
 use patiocnc_core::ids::OperationId;
-use patiocnc_core::model::{Operation, PlugPiece, ProjectData};
+use patiocnc_core::model::{Operation, ProjectData};
 use patiocnc_core::op_presets::Preset;
 use patiocnc_core::opkind::{self, Setting};
 use patiocnc_core::opstate::OpState;
 use patiocnc_core::selection::Selection;
 
-use super::cards::{self, show_card_body, CardCtx};
+use super::cards::{self, show_card_body, CardCtx, CardSheet};
 use crate::app::{actions::ActionId, App};
 use crate::panels::{clean, elide, operation_name, opstate as badge};
 
@@ -24,6 +24,9 @@ pub(super) struct OpListCtx<'a> {
     pub edit_ver: u64,
     /// The state of each operation, in order (`App::op_states`).
     pub op_states: &'a [patiocnc_core::opstate::OpState],
+    /// The sheets each operation cuts from (`App::cuts`), and the active one.
+    pub cuts: &'a patiocnc_core::sheets::Cuts,
+    pub sheet: patiocnc_core::ids::ObjectId,
     pub op_notes: &'a [(usize, String)],
     pub presets: &'a [Preset],
     pub spd: (&'a str, f64),
@@ -40,7 +43,8 @@ pub(super) struct OpListOut {
     pub open_tools: bool,
     pub saved_preset: Option<(OperationId, Preset)>,
     pub preset_update: Option<Operation>,
-    pub piece_act: Option<(OperationId, OperationId, Option<PlugPiece>)>,
+    /// The pocket, the plug, and where the plug goes.
+    pub plug_act: Option<(OperationId, OperationId, patiocnc_core::sheets::PlugPlace)>,
 }
 
 fn active(d: &ProjectData) -> Option<usize> {
@@ -57,6 +61,26 @@ fn state_badge(state: OpState) -> badge::Badge {
 }
 
 impl App {
+    /// How long operation `i` takes. With several sheets also on the active one, when it is not cut from that one alone.
+    fn operation_time(&mut self, i: usize) -> Option<String> {
+        let of = |t: Option<patiocnc_core::toolpath::Timing>| Some(t?.ops.get(i)?.total());
+        let all = of(crate::timeui::total_timing(&mut self.tp, &self.doc))?;
+        let all_text = crate::app::fmt_time(all);
+        if !patiocnc_core::sheets::several(self.doc.data()) {
+            return Some(all_text);
+        }
+        let (n, sheet) = (self.doc.data().ops.len(), self.active_sheet());
+        let here = of(self.tp.sheet_timing(n, sheet)).unwrap_or(0.0);
+        if here == all {
+            return Some(all_text);
+        }
+        let here = crate::app::fmt_time(here);
+        Some(tr_f(
+            "this sheet {here}, all sheets {all}",
+            &[("here", &here), ("all", &all_text)],
+        ))
+    }
+
     /// Reserve one line outside the scrollable form. The estimate belongs to the
     /// generated toolpath, never to an edit still waiting to be generated.
     pub(super) fn pinned_result(&mut self, ui: &mut Ui) {
@@ -70,14 +94,9 @@ impl App {
             return;
         };
         let b = state_badge(state);
-        let time = if self.gen_stale()
-            || matches!(state, OpState::Updating | OpState::NothingToCut { .. })
-        {
-            None
-        } else {
-            crate::timeui::total_timing(&mut self.tp, &self.doc)
-                .and_then(|timing| timing.ops.get(i).map(|op| crate::app::fmt_time(op.total())))
-        };
+        let known =
+            !self.gen_stale() && !matches!(state, OpState::Updating | OpState::NothingToCut { .. });
+        let time = known.then(|| self.operation_time(i)).flatten();
         let h = ui.spacing().interact_size.y.max(
             ui.text_style_height(&egui::TextStyle::Button) + 2. * ui.spacing().button_padding.y,
         );
@@ -287,7 +306,23 @@ pub(super) fn operations_section(
     let mut picked = patiocnc_core::parts::feature_ids(d, sel);
     picked.extend(sel.iter().copied());
     let held_tabs = patiocnc_core::parts::part_tab_count(d, id);
-    let stock_t = d.stock.t;
+    let boards = ctx.cuts.thicknesses(d, i);
+    // the feeds are for the active sheet's material, when it is cut from that one
+    let mut cut_mats = ctx.cuts.materials(d, i);
+    let active_mat = patiocnc_core::sheets::or_first(d, ctx.sheet)
+        .stock
+        .cut
+        .as_str();
+    if let Some(at) = cut_mats.iter().position(|m| *m == active_mat) {
+        cut_mats[..=at].rotate_right(1);
+    }
+    let sheets: Vec<CardSheet> = (patiocnc_core::sheets::all(d).iter().enumerate())
+        .map(|(k, s)| CardSheet {
+            id: s.id,
+            name: patiocnc_core::sheets::label(d, k),
+            stock: s.stock,
+        })
+        .collect();
     // The form edits a copy. Only a difference requests a Document command.
     let mut edited = o.clone();
     // a relief follows the model's height until a depth is typed in: the card shows that depth without asking for an
@@ -332,9 +367,10 @@ pub(super) fn operations_section(
         rack_tools: &rack_tools,
         job_tools: &job_tools,
         machine_now: d.machine.as_ref(),
-        cut_mat: &d.stock.cut,
-        main_stock: &d.stock,
-        stock_t,
+        cut_mats: &cut_mats,
+        sheets: &sheets,
+        size_why: crate::panels::stock::size_why(d),
+        boards: &boards,
         model_h,
         held_tabs,
         flute_len,
@@ -353,7 +389,10 @@ pub(super) fn operations_section(
     crate::fields::row::focus::finish(ui);
     crate::csd::card_end(ui, trap);
     result.open_tools = res.open_tools;
-    result.piece_act = res.piece_act;
+    result.plug_act = res.sheet.act;
+    if let Some((sheet, stock)) = res.sheet.stock {
+        out.push(Intent::Sheet(sheet, stock));
+    }
     if edited != before {
         out.push(Intent::Operation(Box::new(edited)));
     }

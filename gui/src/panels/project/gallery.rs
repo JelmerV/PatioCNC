@@ -7,13 +7,15 @@ use patiocnc_core::i18n::{tr, tr_f};
 
 impl App {
     pub(super) fn apply_panel_intent(&mut self, ui: &mut Ui, intent: &Intent) {
+        let was = (self.doc.in_continuous()).then(|| self.doc.edit_ver());
         let r = patiocnc_core::commands::panel::apply(&mut self.doc, intent);
-        match self.command(r).flatten() {
-            Some(Note::Fingers(m)) => {
-                if self.ui.error.is_none() {
-                    self.say(crate::app::Level::Warning, m);
-                }
-            }
+        let note = self.command(r).flatten();
+        if let Intent::Stock(_) | Intent::Sheet(..) = intent {
+            return self.say_of_board(was, intent, note);
+        }
+        match note {
+            Some(Note::Fingers(m) | Note::Sheet(m)) => self.say(crate::app::Level::Warning, m),
+            Some(Note::Reboard(_)) => {}
             // Existing references survive: the new operation reuses the selected geometry.
             Some(Note::GeometryReused) => {
                 let now = ui.input(|i| i.time);

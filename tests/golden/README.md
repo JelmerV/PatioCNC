@@ -29,9 +29,9 @@ File names: `<dialect>-<units>-<arcs>[-tool-<n>].nc`
 | arcs | `noarcs`, `arcs` (`machine.arcs`) |
 | split | none: the whole program as one file; `-tool-<n>`: file n of "a file per tool", only for projects where that makes more than one file |
 
-The text is what `patio-gcode -o` and File → Export G-code write (`pieces::generate_parts`, `split::generate_files`,
-including the summary header from `summary::add_header`), with no newline added at the end. A project with inlay plugs
-on a separate piece also gets `-plug` files, as the export names them (the `plug-piece/` case below).
+The text is what `patio-gcode -o` and File → Export G-code write (`sheets::generate`, `split::generate_files`,
+including the summary header from `summary::add_header`), with no newline added at the end. A project with several
+sheets gets a file for each, `-sheet-<n>-<name>`, as the export names them (the `plug-piece/` case below).
 
 Next to each `.nc` is a `.notes.txt`: the generator's notes (`Output.notes`), one per line. Warnings are behaviour too;
 an empty file means "no notes".
@@ -60,7 +60,7 @@ than one tool.
 | `rest-pocket/` | a 60 x 40 mm pocket, 6 mm cutter with a 2 mm Corners tool (as `PATIOCNC_SHOW_REST` makes it) | the pocket rest pass (`rest_pass`, "corners and narrow parts") |
 | `trochoidal/` | `tests/data/pocket_island.project.json` with trochoidal clearing, as `tests/trochoidal.rs` sets it | with arcs off, only the loops are fitted as G2/G3 (the per-range fitter) |
 | `photo-vcarve/` | a gradient picture, as `tests/photo_vcarve.rs` makes it | photo V-carve |
-| `plug-piece/` | an inlay with its plug on a separate 8 mm piece, as the tests in `src/pieces.rs` make it | the `-plug` file of `pieces::generate_parts` |
+| `plug-piece/` | an inlay with its plug on a second sheet, 8 mm thick | the `-sheet-1` and `-sheet-2-plug` files of `sheets::generate` |
 | `rack/` | `tests/data/rack_two_tools.project.json`: the two-tool job of `two_ops_toolchange` on a Mach3 / LinuxCNC machine whose tool rack (`toolTable`) has the 1/8" end mill in slot 5 and the 6 mm end mill in slot 7. **Mach3 / LinuxCNC only** (the one built-in that writes tool numbers) | `T5 M6` / `T7 M6` from the rack, also in each per-tool file |
 | `rack-first-use/` | the same project without its rack, the 6 mm end mill numbered 1 on the tool itself. **Mach3 / LinuxCNC only** | The 1/8" end mill, used first, is numbered by first use and skips the taken 1 (`T2 M6`, then `T1 M6`); in its own per-tool file it is `T1` (each file is numbered on its own) |
 | `arc-start-after-stop/` | two profiles round the same 16 mm circle (3 mm cutter, 1 mm deep, one pass, no ramp), a pause after the first with the message "move X10 Y2 away". **Arcs on only** | The second profile starts where the first ended, so no XY move stands between the stop line (`M0 ; move X10 Y2 away`, Mach3 `M0 (…)`) and its cuts; the arc fitter's position comes from the program, not from the X/Y words of the stop's text |
@@ -92,7 +92,7 @@ Three things about Marlin in these files. The pen's dwell is `G4 P` in **millise
 Marlin's `G4` reads `P` as milliseconds (`S` as seconds); the other dialects read `P` as seconds and write `G4 P0.13`.
 Marlin has no spindle wait (the operator runs the spindle), so the pen's dwell is the only `G4` the post writes there; the
 `G4 P1` in `opt-start-end-code*/` is the machine's own start code, written as given. Its comments are `; ` comments, also in
-the summary and the split files' annotations, and the `-plug` file's header names the piece (`; Plug piece …`) as the other
+the summary and the split files' annotations, and the header of a project with several sheets names the sheet (`; Sheet 2 Plug: …`) as the other
 dialects' do.
 
 ## Regenerating

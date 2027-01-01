@@ -18,6 +18,7 @@ fn place(
     label: &str,
     f: impl FnOnce(&mut crate::model::ProjectData) -> Placed,
 ) -> Result<Outcome<Placed>, EditError> {
+    // no set is made again here, so this needs no `Document::remaking`: a feature that is placed or set moves no other shape
     let (placed, changes) = derived(doc.data(), f);
     // a refused feature leaves the project as it was, whatever the helper touched on its working copy
     let Ok(outlines) = placed else {

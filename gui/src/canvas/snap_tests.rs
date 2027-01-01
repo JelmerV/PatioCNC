@@ -621,6 +621,7 @@ mod cases {
             focus: true,
             diam: false,
             inch: false,
+            on: Default::default(),
             pos: Pos2::ZERO,
         };
         let Some(crate::dynin::Out::Box(a, b)) =

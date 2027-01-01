@@ -1110,6 +1110,14 @@ pub fn dialog_layer(ctx: &egui::Context) -> Option<egui::Id> {
 
 /// Call before every frame (`eframe::App::raw_input_hook`): remembers which way Tab was pressed and sends the key a wrap asked for.
 pub fn tab_hook(ctx: &egui::Context, raw: &mut egui::RawInput) {
+    // what waits for a typed number comes to `tab_keys` when it is given to the window
+    if !crate::widgets::typed::waiting(ctx) {
+        tab_keys(ctx, raw);
+    }
+}
+
+/// [`tab_hook`] for the events that the window is given now.
+pub(crate) fn tab_keys(ctx: &egui::Context, raw: &mut egui::RawInput) {
     for e in &raw.events {
         // focus that came from the keyboard is drawn; a click on something does not make a ring
         match e {

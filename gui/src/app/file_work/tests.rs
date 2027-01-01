@@ -967,12 +967,16 @@ fn a_second_export_cannot_replace_the_pending_dialog_snapshot() {
     a.start_generation();
     a.finish_generation();
     a.ui.export_split = patiocnc_core::split::Split::One;
-    Arc::make_mut(a.tp.state.output.as_mut().unwrap()).extension = "frozen".into();
+    let ending = |a: &mut App, to: &str| {
+        let first = a.tp.state.first.as_mut().unwrap();
+        Arc::make_mut(&mut first.output).extension = to.into();
+    };
+    ending(&mut a, "frozen");
     a.choose_export_file();
     // Hold the first picker open while the current output and split mode change.
     let (tx, job) = crate::jobs::Job::pending();
     a.ui.dlg.as_mut().unwrap().job = job;
-    Arc::make_mut(a.tp.state.output.as_mut().unwrap()).extension = "later".into();
+    ending(&mut a, "later");
     a.ui.export_split = patiocnc_core::split::Split::PerOperation;
     a.choose_export_file();
     let path = temp("frozen").join("first");

@@ -1,4 +1,4 @@
-//! compat(L-PROJ-06): a project as PutiaCNC would have written it: a manual tab as a point of the box of its shape, or of its Part in
+//! compat(L-PROJ-07): a project as PutiaCNC would have written it: a manual tab as a point of the box of its shape, or of its Part in
 //! mm, and a chosen start as the part of the way round.
 use patiocnc_core::model::{LoopData, Place, ProjectData, ProjectFile};
 use patiocnc_core::shapes::{self, places};

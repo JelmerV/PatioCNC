@@ -72,7 +72,7 @@ pub(super) fn carry(f: &mut Feature, inst: &PartInstance, out: bool) {
 }
 
 impl Feature {
-    /// The centre of a plug as its window shows it: on a blank from its lower-left corner, else from the pocket's centre, in the
+    /// The centre of a plug as its window shows it: on a sheet from its lower-left corner, else from the pocket's centre, in the
     /// directions of the drawing. None for another feature.
     pub fn plug_center(&self) -> Option<[f64; 2]> {
         match self {

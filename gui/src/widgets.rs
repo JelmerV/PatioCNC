@@ -1,5 +1,6 @@
 //! Small shared widgets.
 pub mod number;
+pub(crate) mod typed;
 use eframe::egui::{
     self,
     text::{CCursor, CCursorRange},
@@ -377,6 +378,15 @@ pub fn fmt_len(ui: &Ui, mm: f64) -> String {
         )
     } else {
         format!("{} mm", fmt_val(mm, mm_decimals(2)))
+    }
+}
+
+/// Selects all `n` characters of the text field `id`, so that what is typed next replaces them.
+pub(crate) fn select_all(ctx: &egui::Context, id: egui::Id, n: usize) {
+    if let Some(mut st) = egui::TextEdit::load_state(ctx, id) {
+        let all = CCursorRange::two(CCursor::new(0), CCursor::new(n));
+        st.cursor.set_char_range(Some(all));
+        st.store(ctx, id);
     }
 }
 
@@ -762,6 +772,7 @@ fn num_impl(
             .data(|d| d.get_temp::<bool>(id.with("first")))
             .unwrap_or(true);
         let te_id = id.with("te");
+        typed::typing(ui, te_id, rect);
         let mut child = ui.new_child(
             egui::UiBuilder::new()
                 .max_rect(text_rect)
@@ -780,13 +791,7 @@ fn num_impl(
         out.clone().on_hover_text(&help);
         if first {
             out.request_focus();
-            if let Some(mut st) = egui::TextEdit::load_state(ui.ctx(), te_id) {
-                st.cursor.set_char_range(Some(CCursorRange::two(
-                    CCursor::new(0),
-                    CCursor::new(text.chars().count()),
-                )));
-                st.store(ui.ctx(), te_id);
-            }
+            select_all(ui.ctx(), te_id, text.chars().count());
             ui.data_mut(|d| d.insert_temp(id.with("first"), false));
         }
         if !text.trim().is_empty()
@@ -807,7 +812,9 @@ fn num_impl(
             ));
         }
         let esc = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        if out.lost_focus() || esc {
+        // the keyboard went elsewhere while the field was not on screen: what was typed may be for another thing than it shows now
+        let gone = !first && !out.has_focus() && !out.lost_focus();
+        if out.lost_focus() || esc || gone {
             if esc {
                 if let Some(original) = ui.data(|d| d.get_temp::<f64>(id.with("original_value"))) {
                     if *v != original {
@@ -821,7 +828,7 @@ fn num_impl(
             let untouched = ui
                 .data(|d| d.get_temp::<String>(id.with("orig")))
                 .is_some_and(|o| o == text);
-            if !esc && !untouched {
+            if !esc && !gone && !untouched {
                 if let Some(x) = match unit_mm {
                     Some(k) => parse_length(&text, k),
                     None => parse_number(&text),
@@ -1020,12 +1027,14 @@ pub fn elide_text(ui: &Ui, s: &str, max_w: f32) -> String {
                 .x
         })
     };
-    if w(s) <= max_w {
+    // no letter is narrower than half a point: a name of a whole page is not laid out letter by letter
+    let most = ((max_w.max(0.0) * 2.0) as usize).saturating_add(1);
+    if s.chars().nth(most).is_none() && w(s) <= max_w {
         return s.to_string();
     }
     #[cfg(test)]
     tiplog::elided(ui.ctx(), s);
-    let mut t: Vec<char> = s.chars().collect();
+    let mut t: Vec<char> = s.chars().take(most).collect();
     while !t.is_empty() {
         t.pop();
         let c: String = t.iter().collect::<String>().trim_end().to_string() + "…";

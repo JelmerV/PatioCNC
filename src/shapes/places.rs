@@ -766,7 +766,9 @@ impl<'a> Stretches<'a> {
         let is_cut = || {
             let has = |n: &(u32, f64)| old.e.index(n.0).is_some();
             let on = |n: &(u32, f64)| old.on(0.0, old.len, new.at(n.1), ON_MM).is_some();
-            !new.nodes.iter().all(has) && new.nodes.iter().all(on)
+            // (a drawn rectangle with another radius is no such edit: its places keep their share)
+            let drawn = new.e.l.native().is_some_and(|n| n.primitive().is_some());
+            !drawn && !new.nodes.iter().all(has) && new.nodes.iter().all(on)
         };
         let is_cut = *self.is_cut.get_or_init(is_cut);
         let near = is_cut.then(|| new.on(from, to - from, old.at(s), new.len))?;

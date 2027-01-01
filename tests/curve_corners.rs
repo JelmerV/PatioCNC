@@ -1,7 +1,7 @@
 //! Curves everywhere AC3b: Fillet, Chamfer and Dogbone on curve shapes, from outside the crate. What they make is cut as arcs; another
 //! radius starts from the outline again; tabs and the start stay; a linked fillet is a curve wherever it is.
 use patiocnc_core::commands::{self, groups, modify, scripted, tools::commit};
-use patiocnc_core::curve::{arc_geom, Contour, Seg};
+use patiocnc_core::curve::{arc_geom, primitive::PrimitiveValue, Contour, Seg};
 use patiocnc_core::document::Document;
 use patiocnc_core::expand;
 use patiocnc_core::history::Scope;
@@ -335,6 +335,28 @@ fn a_chamfer_that_takes_every_side_keeps_places_beside_where_they_were() {
             let near = shapes::dist_to_loop(l, was);
             assert!(off < near + 0.01, "{k} {t}: {off} {near}");
         }
+    }
+}
+
+/// A drawn rectangle with a corner radius is no outline whose corners were cut off: a place keeps its share of the side.
+#[test]
+fn a_place_on_a_drawn_rectangle_comes_back_with_its_radius() {
+    for share in [0.02, 0.1, 0.3, 0.45] {
+        let was = [10.0 + 60.0 * share, 10.0];
+        let mut f = shapes::blank_project();
+        f.data.loops = vec![shapes::new_rect([10., 10.], [70., 50.], 0.0, None)];
+        let mut d = Document::new(f, String::new());
+        scripted::run(&mut d, None, |d| {
+            d.loops[0].start = places::nearest(&d.loops[0], was);
+        })
+        .expect("a start");
+        let id = d.data().loops[0].id;
+        for r in [20.0, 0.0] {
+            let to = PrimitiveValue::Radius(r);
+            commands::curves::set_primitive_value(&mut d, &[id].into(), to, false).expect("sets");
+        }
+        let now = places::start_point(shape(&d, id)).expect("still there");
+        assert!(apart(&[now], &[was]) < 0.01, "{share}: {now:?}");
     }
 }
 

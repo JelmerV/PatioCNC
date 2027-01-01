@@ -408,7 +408,6 @@ pub static ACTIONS: &[Action] = &[
         a.choose_tool(Mode::Text);
         // the key that opened the window must not be typed into it
         ctx.input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::Text(_))));
-        a.tools.text.focus = true;
     }),
     act!(ToolTrim, n_("Trim / extend"), Draw, Design, keys: [plain(Key::X)], palette: Some("tool cut lines"), why: ok, run: |a, _| a.choose_tool(Mode::Trim)),
     act!(ToolMeasure, n_("Measure"), Draw, Any, keys: [plain(Key::M)], palette: Some("distance angle"), why: ok, run: |a, _| { if a.ui.step == Step::Export { a.ui.step = Step::Design; } a.choose_tool(Mode::Measure) }),

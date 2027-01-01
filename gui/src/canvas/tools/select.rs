@@ -572,6 +572,8 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
         Drag::None => {}
         _ => return None,
     }
+    // what lies over the drawing (a notice, a window) has a pointer of its own
+    let w = f.hover?;
     if clamp_hot(app, f).is_some() {
         return Some(egui::CursorIcon::Grab);
     }
@@ -595,7 +597,6 @@ fn cursor(app: &App, f: &ToolFrame) -> Option<egui::CursorIcon> {
         }
     }
     // over a selected shape (its outline, or its inside): the four-way move cursor; unselected shapes keep the arrow
-    let w = f.hover?;
     let hit = app.pick_target(w, f.tol)?;
     let moves = f.policy.move_shapes && info.fixed.is_none();
     (moves && app.doc.selection().contains(&app.picked_id(&hit)))

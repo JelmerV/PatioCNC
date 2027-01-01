@@ -305,4 +305,53 @@ mod tests {
         assert!(matches(&b, &words("12.7")), "so does the size");
         assert!(!matches(&b, &words("flat 12.7")));
     }
+
+    /// The list opened with a click: what is typed then searches it, and chooses no drawing tool.
+    #[test]
+    fn the_search_has_the_keyboard_as_soon_as_the_list_opens() {
+        use eframe::egui::{pos2, vec2, Event, PointerButton, Rect};
+        let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+        let tools = vec![
+            tool("6 mm flat", "flat", 6.0, "mm"),
+            tool("3 mm flat", "flat", 3.0, "mm"),
+        ];
+        let mut at = None;
+        let button = |pressed| Event::PointerButton {
+            pos: pos2(40.0, 20.0),
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Default::default(),
+        };
+        let clicks = vec![
+            vec![Event::PointerMoved(pos2(40.0, 20.0))],
+            vec![button(true)],
+            vec![button(false)],
+        ];
+        for (i, events) in clicks.into_iter().chain(vec![vec![]; 3]).enumerate() {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(600.0, 600.0))),
+                time: Some(i as f64 * 0.1),
+                events,
+                ..Default::default()
+            };
+            let _ = crate::headless::run_ui(&ctx, input, |ui| {
+                let shown = "6 mm flat".to_string();
+                let _ = picker_with(
+                    ui,
+                    "t",
+                    200.0,
+                    shown,
+                    None,
+                    &[],
+                    &[],
+                    &tools,
+                    |_| true,
+                    None,
+                );
+                at = Some(ui.min_rect());
+            });
+        }
+        assert!(crate::widgets::any_popup_open(&ctx), "{at:?}");
+        assert!(ctx.egui_wants_keyboard_input());
+    }
 }

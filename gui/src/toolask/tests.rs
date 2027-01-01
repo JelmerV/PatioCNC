@@ -290,8 +290,10 @@ fn the_window_replaces_on_its_button_and_keeps_on_escape() {
     frame(&mut a, &ctx, &mut t, vec![esc()]);
     assert!(!crate::widgets::any_popup_open(&ctx));
     assert!(a.libs.tool_question.is_some(), "Esc closed the list only");
+    // the window behind it stays: one Esc answers one question
+    a.ui.win.export_warn = true;
     frame(&mut a, &ctx, &mut t, vec![esc()]);
     a.libs.libs_dirty = false;
-    assert!(a.libs.tool_question.is_none());
+    assert!(a.libs.tool_question.is_none() && a.ui.win.export_warn);
     assert_eq!(tools(&a), ["x6", "x40", "x6"]);
 }

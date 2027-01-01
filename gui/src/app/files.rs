@@ -867,10 +867,8 @@ impl App {
                 tr_f("Export failed: {e}", &[("e", &e)]),
             ),
             Ok(done) => {
-                self.ui.error = None;
-                if let Some((level, said)) = said::said(&done) {
-                    self.say(level, said);
-                }
+                let (level, said) = said::said(&done);
+                self.say(level, said);
             }
         }
         false

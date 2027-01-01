@@ -1,4 +1,3 @@
-use super::*;
 use crate::app::App;
 use eframe::egui::{self, Event, Key, Modifiers};
 
@@ -6,6 +5,7 @@ struct Screen {
     app: App,
     ctx: egui::Context,
     time: f64,
+    size: egui::Vec2,
 }
 
 impl Screen {
@@ -14,16 +14,14 @@ impl Screen {
             app: App::new(None),
             ctx: crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE),
             time: 0.0,
+            size: egui::vec2(1354.0, 640.0),
         }
     }
     fn frames(&mut self, n: usize, events: Vec<Event>) {
         for i in 0..n {
             self.time += 0.1;
             let input = egui::RawInput {
-                screen_rect: Some(egui::Rect::from_min_size(
-                    egui::Pos2::ZERO,
-                    egui::vec2(1354.0, 640.0),
-                )),
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, self.size)),
                 time: Some(self.time),
                 events: if i == 0 { events.clone() } else { vec![] },
                 ..Default::default()
@@ -78,4 +76,47 @@ fn escape_closes_one_window_at_a_time() {
     assert!(!s.app.libs.ready_open && s.app.ui.win.tools);
     s.esc();
     assert!(!s.app.ui.win.tools);
+}
+
+#[test]
+fn every_window_stays_whole_below_the_header() {
+    let windows: [(&str, Flag); 9] = [
+        ("Tool library", |a| &mut a.ui.win.tools),
+        ("Machines", |a| &mut a.ui.win.machines),
+        ("Preferences", |a| &mut a.ui.win.prefs),
+        ("History", |a| &mut a.ui.win.history),
+        ("Keyboard shortcuts", |a| &mut a.ui.win.shortcuts),
+        ("About PatioCNC", |a| &mut a.ui.win.about),
+        ("Estimated time", |a| &mut a.ui.win.time),
+        ("Export G-code", |a| &mut a.ui.win.export),
+        ("Before you export", |a| &mut a.ui.win.export_warn),
+    ];
+    let job = include_str!("../../../../tests/data/hardware_m0_aircut.project.json");
+    let mut bad = vec![];
+    for (title, open) in windows {
+        for width in [1354.0, 960.0, 680.0] {
+            // the two columns of its form need more
+            if title == "Machines" && width < 900.0 {
+                continue;
+            }
+            let mut s = Screen::new();
+            s.size.x = width;
+            let job = patiocnc_core::load_project(job).unwrap();
+            s.app.doc.replace(job, String::new());
+            s.app.regenerate();
+            s.app.finish_checks();
+            *open(&mut s.app) = true;
+            s.frames(6, vec![]);
+            let id = crate::csd::window_layer(title).id;
+            let Some(at) = s.ctx.memory(|m| m.area_rect(id)) else {
+                bad.push(format!("{title} is not shown"));
+                continue;
+            };
+            let room = crate::csd::dialog_bounds(&s.ctx).expand(0.5);
+            if !room.contains_rect(at) {
+                bad.push(format!("{title} at {width}: {at:?} outside {room:?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

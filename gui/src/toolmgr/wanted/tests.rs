@@ -147,3 +147,53 @@ fn surface_gets_the_flat_cutter_made_for_it() {
     let s = a.tools.surface.spec.as_ref().unwrap();
     assert_eq!((s.tool.as_str(), s.depth), (id.as_str(), 1.5));
 }
+
+/// The list of an operation's card, in the whole app: what is typed once it is open searches it.
+#[test]
+fn the_tool_list_of_an_operation_has_the_keyboard() {
+    let (mut a, op) = project();
+    let ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE);
+    a.inspect_operation(&ctx, op);
+    let mut time = 0.0;
+    let mut frame = |a: &mut App, events: Vec<egui::Event>| {
+        time += 0.1;
+        let input = egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(1354.0, 640.0),
+            )),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let out = crate::headless::run_ui(&ctx, input, |ui| a.ui_frame(ui));
+        crate::audit::texts(&out.shapes)
+    };
+    for _ in 0..5 {
+        frame(&mut a, vec![]);
+    }
+    let tool = a.doc.data().ops[0].p.tool.clone();
+    let name = (a.doc.data().tools.iter().find(|t| t.id == tool).unwrap())
+        .name
+        .clone();
+    let texts = frame(&mut a, vec![]);
+    let at = (texts.iter())
+        .filter(|t| t.text.contains(&name) && t.rect.left() > 900.0)
+        .map(|t| t.rect.center())
+        .next_back()
+        .unwrap_or_else(|| panic!("{:?}", texts.iter().map(|t| &t.text).collect::<Vec<_>>()));
+    let press = |pressed| egui::Event::PointerButton {
+        pos: at,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: Default::default(),
+    };
+    frame(&mut a, vec![egui::Event::PointerMoved(at)]);
+    frame(&mut a, vec![press(true)]);
+    frame(&mut a, vec![press(false)]);
+    for _ in 0..3 {
+        frame(&mut a, vec![]);
+    }
+    assert!(crate::widgets::any_popup_open(&ctx));
+    assert!(ctx.egui_wants_keyboard_input());
+}

@@ -953,7 +953,8 @@ pub fn dialog_frame(ctx: &egui::Context) -> egui::Frame {
 /// header reserves 96: the program's header bar (36) and the dialog's header, frame margins and border (60; egui counts the
 /// border into the frame's size since 0.31). The dialog audit checks that a long dialog stays on a 640-point high screen.
 pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R {
-    let h = (ui.ctx().content_rect().height() - reserve).max(160.0);
+    // (two points for the border, which egui counts into the size of the window)
+    let h = (ui.ctx().content_rect().height() - reserve - 2.0).max(160.0);
     // A window starts out 420 points tall and only grows to what its content asked for, and a scroll area asks for no more
     // than it is offered, so it would stay stuck at 420. Giving it its own room of `h` lets it take exactly what the content
     // needs, up to the window's height, and scroll only beyond that.
@@ -969,7 +970,7 @@ pub fn scroll<R>(ui: &mut Ui, reserve: f32, add: impl FnOnce(&mut Ui) -> R) -> R
 
 /// The layer egui draws `egui::Window::new(title)` on. egui makes the id from the title's text, which is an `Option` (a title can be
 /// only an icon): the id of the bare title is another one, and what is kept under it is never found again.
-fn window_layer(title: &str) -> egui::LayerId {
+pub(crate) fn window_layer(title: &str) -> egui::LayerId {
     egui::LayerId::new(egui::Order::Middle, egui::Id::unique(Some(title)))
 }
 

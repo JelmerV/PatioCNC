@@ -32,21 +32,24 @@ pub fn tool_manager(ctx: &egui::Context, app: &mut App) {
     }
     let mut open = true;
     let mut close = false;
+    let bounds = crate::csd::dialog_bounds(ctx);
+    // the frame's margins and border, and a point to spare on both sides
+    let width = (bounds.width() - 34.0).min(925.0);
     crate::csd::tall_dialog(
         ctx,
         "Tool library",
         egui::Window::new("Tool library")
             .frame(crate::csd::dialog_frame(ctx))
-            .constrain_to(crate::csd::dialog_bounds(ctx))
+            .constrain_to(bounds)
             .title_bar(false)
             .collapsible(false)
             .movable(false)
             .resizable(true)
-            .default_size([925.0, 650.0])
-            .min_width(925.0)
-            .max_width(925.0)
+            .default_size([width, 650.0])
+            .min_width(width)
+            .max_width(width)
             .min_height(340.0),
-        925.0,
+        width,
         650.0,
     )
     .pivot(egui::Align2::CENTER_CENTER)
@@ -119,7 +122,7 @@ fn body(ui: &mut Ui, app: &mut App) {
             ],
             ui.visuals().widgets.noninteractive.bg_stroke,
         );
-        let w = ui.available_width().max(380.0);
+        let w = ui.available_width().max(300.0);
         ui.allocate_ui_with_layout(egui::vec2(w, h), Layout::top_down(Align::LEFT), |ui| {
             egui::ScrollArea::vertical()
                 .id_salt("toolform")

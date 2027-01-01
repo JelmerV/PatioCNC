@@ -343,7 +343,10 @@ pub fn canvas(ui: &mut Ui, app: &mut App) {
         || key_act == Some(crate::zoomcard::Act::Fit)
         || (mine && !ctx.egui_wants_keyboard_input() && ctx.input(|i| i.key_pressed(Key::F)))
     {
-        let (scale, offset) = fit_view(app, rect);
+        // a notice over the top of the drawing hides what is under it: the sheet goes below it
+        let free = crate::notices::clear_of(&app.canvas, rect);
+        let (scale, offset) = fit_view(app, free);
+        let offset = offset + (free.min - rect.min);
         app.canvas.scale = scale;
         app.canvas.offset = offset;
         app.canvas.fit_pending = false;

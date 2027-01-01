@@ -356,7 +356,7 @@ fn summary(ui: &Ui, p: &OpParams, ctx: &CardCtx<'_>, section: Section) -> String
         }
     }
     if parts.is_empty() {
-        tr("None").into()
+        tr("Nothing set").into()
     } else {
         parts.join(" · ")
     }

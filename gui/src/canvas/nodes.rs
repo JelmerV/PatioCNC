@@ -35,6 +35,7 @@ pub(super) fn set_mode(app: &mut App, m: Mode) {
     // the text window opens with the tool, so a position can be typed without clicking first
     if m == Mode::Text {
         app.tools.text.open = true;
+        app.tools.text.focus = true;
     }
     if m == Mode::Node && app.doc.selection().len() == 1 {
         if let Some(&id) = app.doc.selection().iter().next() {
@@ -153,6 +154,7 @@ mod tool_window_tests {
         let mut a = App::new(None);
         set_mode(&mut a, Mode::Text);
         assert!(a.tools.text.open && a.canvas.mode == Mode::Text);
+        assert!(a.tools.text.focus, "its field takes the keyboard");
         a.open_tool_window(ToolWin::Shape(patiocnc_core::tools::combine::ID));
         assert!(
             !a.tools.text.open

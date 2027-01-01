@@ -275,6 +275,9 @@ pub(super) fn lib_row(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<L
 fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct> {
     let mut act: Option<LibAct> = None;
     ui.horizontal(|ui| {
+        // in a narrow window the list and the name give up what the buttons need
+        let short = (720.0 - ui.available_width()).clamp(0.0, 120.0) / 2.0;
+        let list_w = 212.0 - short;
         ui.label(tr("Library"));
         let cur = libs.tool_libs.current().clone();
         // a long library name is shortened, so the box keeps its width
@@ -286,10 +289,10 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
                 "{name} ({n} tools)",
                 &[("name", &cur.name)],
             ),
-            212.0,
+            list_w,
         );
         egui::ComboBox::from_id_salt("libsel")
-            .width(212.0)
+            .width(list_w)
             .selected_text(shown)
             .show_ui(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 1.0;
@@ -380,7 +383,7 @@ fn lib_row_inner(ui: &mut Ui, libs: &mut crate::app::Libraries) -> Option<LibAct
             let r = crate::theme::components::field(
                 ui,
                 egui::TextEdit::singleline(&mut libs.lib_name_buf)
-                    .desired_width(180.0)
+                    .desired_width(180.0 - short)
                     .hint_text(tr("Library name")),
             );
             if !r.has_focus() {

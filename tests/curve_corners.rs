@@ -1,8 +1,9 @@
 //! Curves everywhere AC3b: Fillet, Chamfer and Dogbone on curve shapes, from outside the crate. What they make is cut as arcs; another
 //! radius starts from the outline again; tabs and the start stay; a linked fillet is a curve wherever it is.
-use patiocnc_core::commands::{self, modify, scripted, tools::commit};
+use patiocnc_core::commands::{self, groups, modify, scripted, tools::commit};
 use patiocnc_core::curve::{arc_geom, Contour, Seg};
 use patiocnc_core::document::Document;
+use patiocnc_core::expand;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{LoopData, TabPt};
@@ -304,11 +305,108 @@ fn a_tab_on_a_side_that_a_chamfer_takes_away_stays_beside_it() {
             run(&mut d, id, corners::CHAMFER, size);
             let near = shapes::dist_to_loop(shape(&d, id), was);
             let off = apart(&spots(&d, id), &[was]);
-            println!("{short} {size} {share}: {off:.3} {near:.3}");
             assert!(
                 off < near + 0.1 * short,
                 "{short} {size} {share}: {off} {near}"
             );
         }
+    }
+}
+
+/// Two plates with a tab on every side and a start, whose dogbones are one outline: loose, in one group that is turned and mirrored,
+/// and each in its own group. What is not cut away keeps what it has, where it is on the sheet.
+#[test]
+fn plates_that_dogbones_join_keep_what_is_left_in_any_group() {
+    for way in ["loose", "one group", "two groups"] {
+        let (mut d, a) = doc_of(path(&[[10., 10.], [90., 10.], [90., 60.], [10., 60.]]));
+        held(&mut d, a, OpKind::Inside);
+        let b = scripted::run(&mut d, None, |d| {
+            let mut l = d.loops[0].clone();
+            l.id = ObjectId::NONE;
+            l.set_native(
+                path(&[[80., 30.], [170., 30.], [170., 90.], [80., 90.]]),
+                None,
+            )
+            .expect("valid");
+            l.start = places::nearest(&l, [130.0, 90.0]);
+            let on = [[140.0, 30.0], [170.0, 70.0], [84.0, 30.0]]
+                .map(|p| places::nearest(&l, p).expect("near"));
+            d.loops.push(l);
+            patiocnc_core::ids::normalize(d);
+            let id = d.loops[1].id;
+            let tabs = d.ops[0].p.tab_pts.get_or_insert_default();
+            tabs.extend(on.map(|place| TabPt { s: id, place }));
+            id
+        });
+        let b = b.expect("a second plate").value;
+        let groups: &[&[ObjectId]] = match way {
+            "loose" => &[],
+            "one group" => &[&[a, b]],
+            _ => &[&[a], &[b]],
+        };
+        for (k, g) in groups.iter().enumerate() {
+            // (a group has two shapes at least)
+            let more = scripted::run(&mut d, None, |d| {
+                let x = 300.0 + 50.0 * k as f64;
+                let mut l = LoopData::default();
+                l.set_native(path(&[[x, 200.], [x + 9., 200.], [x, 210.]]), None)
+                    .expect("valid");
+                d.loops.push(l);
+                patiocnc_core::ids::normalize(d);
+                d.loops[d.loops.len() - 1].id
+            });
+            let more = more.expect("another shape").value;
+            groups::group(&mut d, &g.iter().copied().chain([more]).collect()).expect("a group");
+        }
+        if way == "one group" {
+            scripted::run(&mut d, None, |d| {
+                let i = &mut d.instances[0];
+                ([i.x, i.y], i.rot_deg, i.mirror) = ([300.0, 200.0], 30.0, true);
+            })
+            .expect("turned");
+        }
+        let seen = |d: &Document| {
+            let d = expand::cutting(d.data());
+            let at = |t: &TabPt| {
+                let l = d.loops.iter().find(|l| l.id == t.s).expect("its shape");
+                places::point_at(l, &t.place).expect("on it").0
+            };
+            let tabs: Vec<P> = d
+                .ops
+                .iter()
+                .flat_map(|o| o.p.tab_pts.iter().flatten())
+                .map(at)
+                .collect();
+            let starts: Vec<P> = d.loops.iter().filter_map(places::start_point).collect();
+            (d.loops.to_vec(), tabs, starts)
+        };
+        let (_, tabs, starts) = seen(&d);
+        assert_eq!((tabs.len(), starts.len()), (7, 2), "{way}");
+        let was = d.data().clone();
+        d.set_selection([a, b].into());
+        let p = plan(&d, corners::DOGBONE, 6.0);
+        commit(&mut d, &p).expect("applies");
+        let (loops, now, begins) = seen(&d);
+        let near = |all: &[P], p: P| all.iter().any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.05);
+        let left: Vec<P> = (tabs.iter().copied())
+            .filter(|p| loops.iter().any(|l| shapes::dist_to_loop(l, *p) < 0.02))
+            .collect();
+        assert!(
+            left.len() >= 5 && left.iter().all(|p| near(&now, *p)),
+            "{way}: {left:?} {now:?}"
+        );
+        assert!(now.iter().all(|p| near(&tabs, *p)), "{way}: {now:?}");
+        assert!(
+            !begins.is_empty() && begins.iter().all(|p| near(&starts, *p)),
+            "{way}: {begins:?}"
+        );
+        d.undo(Scope::All).expect("one step back");
+        let now = d.data();
+        assert_eq!((&now.loops, &now.ops), (&was.loops, &was.ops), "{way}");
+        assert_eq!(
+            (&now.parts, &now.instances),
+            (&was.parts, &was.instances),
+            "{way}"
+        );
     }
 }

@@ -1,7 +1,8 @@
 //! The edits that change no outline: transforms, copies, groups and arrays, operations and layers, the tabs and starts themselves, and
 //! undo, save and open.
+use super::boards;
 use super::drawing::{self, assign, mark};
-use super::judge::Did;
+use super::judge::{Did, To};
 use super::seen::{self, Seen, P};
 use super::Stage;
 use patiocnc_core::commands::arrays::{self, Step};
@@ -17,7 +18,9 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldValue;
 use patiocnc_core::shapes::linked::Feature;
 use patiocnc_core::shapes::{self, Membership};
-use patiocnc_core::tools::{align, nest};
+use patiocnc_core::sheets::all;
+use patiocnc_core::tools::align;
+use patiocnc_core::tools::nest::{self, on_sheets};
 use patiocnc_core::{load_project, multiop, parts, save_project};
 
 /// Whether `s` goes along when `sel` is moved: it is selected, is in a group that is, or follows only shapes that are.
@@ -196,43 +199,38 @@ pub fn aligned(s: &mut Stage) -> Option<Did> {
         (align::HOW, FieldValue::Choice(align::LEFT)),
     ];
     s.tool(&align::ALIGN, &set, sel.clone());
-    each_moved(s, &sel)
+    each_moved(s, move |b| goes(&sel, b))
 }
 
+/// On one sheet or all of them, with and without taking groups apart.
 pub fn nested(s: &mut Stage) -> Option<Did> {
     let sel = s.some();
-    s.tool(&nest::NEST, &[], sel.clone());
-    each_moved(s, &sel)
+    let fill = s.r.of(&[on_sheets::THIS, on_sheets::ALL])?;
+    let turning = s.r.of(&[nest::STEP_NONE, nest::STEP_90])?;
+    let set = [
+        (on_sheets::SHEETS, FieldValue::Choice(fill)),
+        (on_sheets::KEEP_GROUPS, FieldValue::Bool(s.r.chance(2))),
+        (nest::STEP, FieldValue::Choice(turning)),
+    ];
+    s.tool(&nest::NEST, &set, sel);
+    each_moved(s, |_| true)
 }
 
-/// Each thing of `sel` went its own way: where its shapes are now says where.
-fn each_moved(s: &Stage, sel: &Selection) -> Option<Did> {
+/// Each thing `of` accepts went its own way: where its shapes are now says where.
+pub fn each_moved(s: &Stage, of: impl Fn(&Seen) -> bool) -> Option<Did> {
+    type Key = (ObjectId, Option<ObjectId>, usize);
+    let key = |x: &Seen| -> Key { (x.shape, x.within, x.nth) };
     let after = seen::seen(s.doc.data());
-    let mut to = vec![];
-    for b in seen::seen(s.before()).into_iter().filter(|b| goes(sel, b)) {
-        let same = |a: &&Seen| (a.shape, a.within, a.nth) == (b.shape, b.within, b.nth);
-        let a = after.iter().find(same)?;
-        // moved only: Align never turns, and a shape Nest turned is not followed here
-        let d = [
-            a.line.node(0).0[0] - b.line.node(0).0[0],
-            a.line.node(0).0[1] - b.line.node(0).0[1],
-        ];
-        if (a.line.nodes.len() != b.line.nodes.len())
-            || (0..a.line.nodes.len()).any(|k| {
-                let (p, q) = (b.line.node(k).0, a.line.node(k).0);
-                seen::far([p[0] + d[0], p[1] + d[1]], q) > 0.003
-            })
-        {
-            return None;
-        }
-        to.push((b.shape, b.within, b.nth, d));
+    let mut to: Vec<(Key, To)> = vec![];
+    for b in seen::seen(s.before()).into_iter().filter(|b| of(b)) {
+        let a = after.iter().find(|a| key(a) == key(&b))?;
+        let goes = boards::moved_as_one(&b, a)?;
+        to.push((key(&b), Box::new(move |_, p| goes(p))));
     }
     Some(Did {
         to: Box::new(move |s, p| {
-            let own = to
-                .iter()
-                .find(|t| (t.0, t.1, t.2) == (s.shape, s.within, s.nth));
-            own.map_or(p, |t| [p[0] + t.3[0], p[1] + t.3[1]])
+            let own = to.iter().find(|t| t.0 == key(s));
+            own.map_or(p, |t| t.1(s, p))
         }),
         ..Did::edit()
     })
@@ -438,7 +436,7 @@ pub fn inlay(s: &mut Stage) -> Option<Did> {
     };
     let linked = s.doc.data().groups.iter().filter_map(|g| g.linked.as_ref());
     if let Some((pocket, plug)) = linked.filter_map(op).next() {
-        let place = patiocnc_core::sheets::PlugPlace::OwnBoard;
+        let place = boards::plug_place(s)?;
         let _ = project::put_plug_on_sheet(&mut s.doc, pocket, plug, &place);
     }
     Some(Did::edit())
@@ -480,8 +478,16 @@ pub fn operations(s: &mut Stage) -> Option<Did> {
     let layer = s.doc.data().all_layers()[0].clone();
     let ids: Vec<ObjectId> = sel.iter().copied().collect();
     let mut stock = s.doc.data().stock.clone();
-    stock.w += 1.0;
-    let intent = match s.r.below(12) {
+    stock.w -= 1.0;
+    let sheet = all(s.doc.data()).last().map(|x| (x.id, x.stock.clone()))?;
+    let sheet = (
+        sheet.0,
+        Stock {
+            h: sheet.1.h + 1.0,
+            ..sheet.1
+        },
+    );
+    let intent = match s.r.below(13) {
         0 => Intent::AddOperation(sel, OpKind::Pocket),
         1 => Intent::AddLayerOperation(layer.id, OpKind::Pocket),
         2 => Intent::Operation(Box::new(deeper)),
@@ -493,6 +499,8 @@ pub fn operations(s: &mut Stage) -> Option<Did> {
         8 => Intent::Name(ids, "Name".into()),
         9 => Intent::Stock(stock),
         10 => Intent::UseShapes(sel, o.id, Membership::Add),
+        // as wide as it can be without the others in its way
+        11 => Intent::Sheet(sheet.0, sheet.1),
         _ => Intent::AddLayer,
     };
     panel::apply(&mut s.doc, &intent).ok()?;

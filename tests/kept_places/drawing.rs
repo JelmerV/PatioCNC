@@ -1,5 +1,6 @@
 //! A random drawing of everything that can hold a tab, a chosen start or a rounded corner: polylines, curves, primitives, a text, a box
 //! and linked outlines, on the drawing, in groups in groups, mirrored and turned, and in linked copies.
+use super::boards;
 use super::seen::{self, shape, P};
 use patiocnc_core::commands::{self, generate, groups, linked, modify, scripted, tabs};
 use patiocnc_core::curve::Contour;
@@ -381,6 +382,9 @@ pub fn drawing(r: &mut Rng, seed: u64) -> Document {
         mark(&mut doc, r, id);
     }
     group(&mut doc, r);
+    if !seed.is_multiple_of(4) {
+        scripted::run(&mut doc, None, |d| boards::divide(d, seed)).expect("sheets");
+    }
     document(doc.data().clone())
 }
 

@@ -12,6 +12,7 @@ use patiocnc_core::selection::Selection;
 use patiocnc_core::tools::REGISTRY;
 use std::collections::{BTreeMap, BTreeSet};
 
+mod boards;
 mod drawing;
 mod follow;
 mod judge;
@@ -288,6 +289,15 @@ const COMMANDS: &[(&str, Does)] = &[
     ("regen::selected_box", Other("reads")),
     ("regen::selected_box_at", Other("reads")),
     ("regen::shapes_relief", Other("reads")),
+    ("sheets::add", Runs(&[boards::added])),
+    ("sheets::add_here", Runs(&[boards::added])),
+    ("sheets::duplicate", Runs(&[boards::duplicated])),
+    ("sheets::move_to_sheet", Runs(&[boards::moved_to])),
+    ("sheets::remove", Runs(&[boards::removed])),
+    ("sheets::rename", Other("the name of a sheet")),
+    ("sheets::set_clamps", Other("the clamps")),
+    ("sheets::set_nest_lock", Other("a mark that Nest reads")),
+    ("sheets::set_stock", Runs(&[boards::larger])),
     ("tabs::add", Runs(&[whole::tab])),
     ("tabs::add_part_tab", Runs(&[whole::group_tab])),
     ("tabs::drag", Runs(&[whole::tab])),
@@ -320,7 +330,7 @@ const TOOLS: &[(&str, Does)] = &[
     ("offset", Runs(&[outlines::offsets])),
     ("clean", Runs(&[outlines::clean_up])),
     ("to_curve", Runs(&[outlines::tool_to_curve])),
-    ("nest", Runs(&[whole::nested])),
+    ("nest", Runs(&[whole::nested, boards::nested_over])),
     ("fingers", Runs(&[outlines::fingers])),
     ("fit_joints", Other(FITTED)),
     ("box", Runs(&[outlines::box_edited])),

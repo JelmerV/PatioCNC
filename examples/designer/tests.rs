@@ -43,17 +43,37 @@ fn report_separates_the_plug_and_keeps_operation_ids() {
         load("website/gallery/diamond-inlay-sign.project.json", None).unwrap();
     let report = report::inspect(&file.data, &hash, &notes, None).unwrap();
     assert_eq!(report["sha256"], hash);
-    let pieces = report["pieces"].as_array().unwrap();
-    assert_eq!(pieces.len(), 2);
-    assert_eq!(pieces[0]["stock_mm"][2], 12.);
-    assert_eq!(pieces[1]["stock_mm"][2], 6.);
-    assert_eq!(pieces[1]["operations"][0]["id"], 4);
-    assert_eq!(pieces[1]["operations"].as_array().unwrap().len(), 1);
-    assert!(pieces[0]["operations"]
+    let sheets = report["sheets"].as_array().unwrap();
+    assert_eq!(sheets.len(), 2);
+    assert_eq!(sheets[0]["stock_mm"][2], 12.);
+    assert_eq!(sheets[1]["stock_mm"][2], 6.);
+    assert_eq!(sheets[1]["operations"][0]["id"], 4);
+    assert_eq!(sheets[1]["operations"].as_array().unwrap().len(), 1);
+    assert!(sheets[0]["operations"]
         .as_array()
         .unwrap()
         .iter()
         .all(|op| op["id"] != 4));
+}
+
+/// What shows only in the whole project, as the zero of one sheet against another's and a plug against its pocket, is in the report.
+#[test]
+fn report_has_the_checks_over_all_sheets() {
+    let (file, hash, notes) = load("website/gallery/inlay-coaster.project.json", None).unwrap();
+    let mut d = file.data;
+    d.sheets[0].stock.zm = "top".into();
+    d.stock.zm = "bed".into();
+    let pocket =
+        |o: &&mut patiocnc_core::model::Operation| o.p.kind == patiocnc_core::opkind::OpKind::Inlay;
+    d.ops.iter_mut().find(pocket).unwrap().p.depth = 1.0;
+    let report = report::inspect(&d, &hash, &notes, None).unwrap();
+    let kinds: Vec<&str> = (report["sheets"].as_array().unwrap().iter())
+        .flat_map(|s| s["findings"].as_array().unwrap())
+        .filter_map(|f| f["kind"].as_str())
+        .collect();
+    for kind in ["ZeroMismatch", "PlugMismatch"] {
+        assert!(kinds.contains(&kind), "{kind}: {kinds:?}");
+    }
 }
 
 #[test]
@@ -68,8 +88,8 @@ fn missing_tool_and_no_cut_are_distinct() {
     f.data.loops.truncate(1);
     let r = report::inspect(&f.data, "test", &[], None).unwrap();
     assert!(r["machine"].is_null());
-    assert_eq!(r["pieces"][0]["operations"][0]["no_cut_moves"], true);
-    assert_eq!(r["pieces"][0]["operations"][1]["no_cut_moves"], false);
+    assert_eq!(r["sheets"][0]["operations"][0]["no_cut_moves"], true);
+    assert_eq!(r["sheets"][0]["operations"][1]["no_cut_moves"], false);
 }
 
 #[test]
@@ -79,9 +99,9 @@ fn hidden_contours_remain_in_the_cut_and_are_not_silently_resized() {
     draft.loops_mut()[1].hide = true;
     doc.apply(None, draft.finish()).unwrap();
     let r = report::inspect(doc.data(), "test", &[], None).unwrap();
-    let piece = &r["pieces"][0];
-    assert_eq!(piece["contours"][1]["hidden"], true);
-    assert_eq!(piece["operations"][0]["shape_ids"], json!([2, 3]));
+    let sheet = &r["sheets"][0];
+    assert_eq!(sheet["contours"][1]["hidden"], true);
+    assert_eq!(sheet["operations"][0]["shape_ids"], json!([2, 3]));
     assert!(tray::resize(&mut doc, 250).is_err());
 }
 

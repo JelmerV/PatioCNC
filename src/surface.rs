@@ -3,7 +3,7 @@
 //! a light cut and a wide stepover. The rectangle is a cutter radius larger than the stock on every side, so the cutter's edge (not its
 //! centre) reaches the stock's edge and the whole surface is cleared.
 use crate::i18n::tr;
-use crate::ids::OperationId;
+use crate::ids::{ObjectId, OperationId};
 use crate::model::{Operation, ProjectData, Tool};
 use crate::opkind::OpKind;
 use crate::shapes;
@@ -22,6 +22,8 @@ pub struct SurfaceSpec {
     pub first: bool,
     /// Run it as an air cut.
     pub air: bool,
+    /// The sheet to surface, by id (`ObjectId::NONE`: the first).
+    pub sheet: ObjectId,
 }
 
 /// The widest flat cutter, below 50 mm: the best one for surfacing (a surfacing bit when there is one).
@@ -42,6 +44,7 @@ pub fn defaults(t: &Tool, spoilboard: bool) -> SurfaceSpec {
         stepover: if t.so > 0.0 { t.so.min(80.0) } else { 60.0 },
         first: true,
         air: false,
+        sheet: ObjectId::NONE,
     }
 }
 
@@ -59,7 +62,10 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<OperationId
     if !(s.depth > 0.0 && s.pass > 0.0 && s.stepover > 0.0 && s.stepover <= 100.0) {
         return Err(tr("Check the depth, the pass depth and the stepover.").into());
     }
-    if d.stock.w <= 0.0 || d.stock.h <= 0.0 {
+    let k =
+        crate::sheets::index_of(d, s.sheet).ok_or(tr("That sheet is no longer in the project."))?;
+    let [x0, y0, x1, y1] = crate::sheets::all(d)[k].rect();
+    if x1 <= x0 || y1 <= y0 {
         return Err(tr("The stock has no size.").into());
     }
     let r = tool.dia / 2.0;
@@ -88,8 +94,8 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<OperationId
         d.ops.push(op);
     }
     d.loops.push(shapes::new_rect(
-        [-r, -r],
-        [d.stock.w + r, d.stock.h + r],
+        [x0 - r, y0 - r],
+        [x1 + r, y1 + r],
         0.0,
         Some(id),
     ));

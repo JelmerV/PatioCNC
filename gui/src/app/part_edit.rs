@@ -391,8 +391,9 @@ impl App {
         let Some(ctx) = self.canvas.part_edit.take() else {
             return true;
         };
-        // what an earlier Done said is over; any other message stays
-        let refusal = |e: &String| e.ends_with(still_here());
+        // what an earlier Done said is over, and what waited for it; any other message stays
+        let waits = tr("Finish editing the group first");
+        let refusal = |e: &String| e.ends_with(still_here()) || e == waits;
         if self.ui.error.as_ref().is_some_and(refusal) {
             self.ui.error = None;
         }

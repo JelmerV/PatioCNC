@@ -41,6 +41,7 @@ fn event(app: &mut App, f: &ToolFrame, e: CanvasEvent) {
         }
     } else if let Some(w) = f.pointer {
         app.tools.text.pos = Some(resolve_point(app, w, f.keys.free()).p);
+        app.tools.text.placed_on = None;
         app.tools.text.open = true;
         app.tools.text.focus = true;
     }

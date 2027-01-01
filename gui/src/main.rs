@@ -381,6 +381,12 @@ impl App {
         let ctx = &root.ctx().clone();
         usage::input(ctx);
         self.drawing_pressed(ctx);
+        if !widgets::numeric_editing(ctx) {
+            self.follow_selection();
+        } else if ctx.memory(|m| m.focused().is_none()) {
+            // a number typed last may have taken the selection to another sheet, and Tab goes on to the next number of the same place
+            ctx.request_repaint();
+        }
         navigation::begin_frame(ctx);
         self.canvas.solo_op = self
             .canvas

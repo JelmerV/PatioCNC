@@ -84,8 +84,11 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     // parking height `park`, hashed as a skipped field, changes the part holding the machine; an inlay's `vPass`, hashed as a skipped
     // field, changes the part holding the operations; one project format: a shape has no `ug`, whose skip mark is gone; curves everywhere AC2a: a
     // shape's optional primitive record `pr`, hashed as a skipped field, changes the part holding the shapes, and the operation key
-    // below is unchanged; AC2b: the numbers of a shape's nodes `ids`, the same way)
-    assert_eq!(fingerprints, (10634025886929949884, 12304734549136075653));
+    // below is unchanged; sheets: the stock's optional `name`, hashed as a skipped field, changes the part holding the stock, and no
+    // operation key; a plug's sheet in place of its piece, hashed as a skipped field, changes the part holding the operations; a sheet's optional
+    // `nestLock` like the name; curves everywhere AC2b: the numbers of a shape's nodes `ids`, hashed as a skipped field, change the part holding
+    // the shapes)
+    assert_eq!(fingerprints, (10634025886929949884, 1810339384328182609));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(

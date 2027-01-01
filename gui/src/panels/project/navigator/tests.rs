@@ -420,7 +420,7 @@ fn help_opens_from_a_focused_row_and_closes_before_the_navigator() {
         let mut list = List::new();
         list.size.x = width;
         list.settle();
-        for _ in 0..6 {
+        for _ in 0..7 {
             list.key(Key::Tab, Modifiers::NONE);
         }
         let row = list.focus().id;
@@ -445,7 +445,7 @@ fn minimum_window_keeps_keyboard_rows_visible_at_large_text() {
     list.size = egui::vec2(680., 360.);
     list.ctx = crate::fields::number::tests::styled(crate::theme::DEFAULT_FONT_SIZE * 1.5);
     list.settle();
-    for _ in 0..6 {
+    for _ in 0..7 {
         list.key(Key::Tab, Modifiers::NONE);
     }
     for i in 0..list.app.doc.data().ops.len() {
@@ -478,7 +478,7 @@ fn floating_navigator_menu_owns_tab_until_escape_or_duplicate() {
             .ctx
             .data(|d| d.get_temp::<egui::Id>(egui::Id::unique("test_operation_menu")))
             .unwrap();
-        for _ in 0..3 {
+        for _ in 0..4 {
             tab(&mut list);
         }
         assert_eq!(list.focus().id, menu);

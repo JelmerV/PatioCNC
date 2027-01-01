@@ -1,4 +1,4 @@
-//! compat(L-PROJ-06): the manual tabs and chosen starts of PutiaCNC are put on the edges of their outlines when the project opens, where
+//! compat(L-PROJ-07): the manual tabs and chosen starts of PutiaCNC are put on the edges of their outlines when the project opens, where
 //! they were.
 use super::*;
 use crate::common::putia;

@@ -6,7 +6,7 @@
 use patiocnc_core::model::ProjectFile;
 use patiocnc_core::sample::{self, Kind};
 use patiocnc_core::toolpath::NoteLevel;
-use patiocnc_core::{pieces, save_project, shapes, Units};
+use patiocnc_core::{save_project, shapes, sheets, Units};
 
 #[path = "gallery/draw.rs"]
 pub mod draw;
@@ -78,13 +78,12 @@ fn main() {
         std::fs::write(&path, text(make)).unwrap();
         println!("{path}");
         let d = make().data;
-        let parts =
-            pieces::generate_parts(&d, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));
-        for (i, part) in parts.iter().enumerate() {
+        let parts = sheets::generate(&d, Units::Metric).unwrap_or_else(|e| panic!("{id}: {e}"));
+        for part in &parts {
             let warn = part.out.notes.iter().filter(|n| n.level != NoteLevel::Info);
             let warn: Vec<_> = warn.map(|n| &n.text).collect();
-            let piece = pieces::file_suffix(&parts, i);
-            println!("   {id}{piece}: {:.1} min {warn:?}", part.out.time_min);
+            let sheet = sheets::file_suffix(&d, part.index);
+            println!("   {id}{sheet}: {:.1} min {warn:?}", part.out.time_min);
         }
     }
 }

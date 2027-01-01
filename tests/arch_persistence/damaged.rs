@@ -2,7 +2,7 @@
 //! refuses the file. Read past, it was an air cut that became a cut, or a group or tab lost without a word.
 use super::{from_putia, root, value};
 use patiocnc_core::load_project_with_report;
-use patiocnc_core::persistence::Note;
+use patiocnc_core::persistence::{Note, CURRENT_VERSION};
 use serde_json::{json, Value};
 
 /// A PutiaCNC project whose cuts are air cuts.
@@ -17,7 +17,7 @@ fn air_cut() -> Value {
 
 fn patio() -> Value {
     let mut v = air_cut();
-    (v["app"], v["v"]) = (json!("patio-cnc"), json!(7));
+    (v["app"], v["v"]) = (json!("patio-cnc"), json!(CURRENT_VERSION));
     v["data"]["job"].as_object_mut().unwrap().remove("air");
     v
 }

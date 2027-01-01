@@ -57,6 +57,7 @@ impl App {
                                     SampleDiamondSign,
                                     SampleOval,
                                     SampleFlutedColumn,
+                                    SampleTwoSheets,
                                 ][..],
                             ),
                         ] {

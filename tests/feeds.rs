@@ -250,11 +250,11 @@ fn another_tool_does_not_take_over_a_suggested_pass_or_feed() {
     assert_eq!(p.pass_depth, Some(6.0));
     // a new operation with a tool of its own starts with that tool's values; one that keeps the V-bit keeps them
     for (kind, tool) in [(K::Flute, "ball"), (K::Bore, "flat")] {
-        let n = new_op_params(&d, kind);
+        let n = new_op_params(&d, &Default::default(), kind);
         assert_eq!((n.tool.as_str(), n.pass_depth), (tool, None), "{kind:?}");
         assert!(n.custom.is_none() && n.flat_pass.is_none());
     }
-    let mut pocket = new_op_params(&d, K::Pocket);
+    let mut pocket = new_op_params(&d, &Default::default(), K::Pocket);
     assert_eq!((pocket.tool == v.id, pocket.pass_depth), (true, Some(6.0)));
     // picking the same tool changes nothing, another one ends what was made for it
     let same = pocket.clone();
@@ -309,12 +309,12 @@ fn a_pass_does_not_reach_another_tool_by_a_detour() {
     p.pass_depth = Some(2.0);
     p.custom2 = Some(CustomFeeds::default());
     for kind in [K::Pocket, K::Flute, K::Outside] {
-        let n = new_op_params(&d, kind);
+        let n = new_op_params(&d, &Default::default(), kind);
         assert_eq!((n.tool.as_str(), n.pass_depth), ("ball", None), "{kind:?}");
     }
     // a new relief that picks another roughing mill does not take over the feeds of the last one
     d.ops[0].p.tool2 = Some("first".into());
-    let n = new_op_params(&d, K::Relief);
+    let n = new_op_params(&d, &Default::default(), K::Relief);
     assert_eq!((n.tool2.as_deref(), n.custom2), (Some("mill"), None));
     // a V-carve with a clearing mill
     d.ops[0].p = carve;
@@ -327,14 +327,17 @@ fn a_pass_does_not_reach_another_tool_by_a_detour() {
     let of_mill = (p.custom2.clone(), p.flat_pass);
     assert!(of_mill.0.is_some() && of_mill.1.is_some());
     // the next one keeps what belongs to the same mill, although its V-bit is another
-    let n = new_op_params(&d, K::VCarve);
+    let n = new_op_params(&d, &Default::default(), K::VCarve);
     assert_eq!((n.tool.as_str(), n.custom.is_none()), ("first", true));
     assert_eq!(
         (n.custom2, n.flat_pass, n.pass_depth),
         (of_mill.0, of_mill.1, None)
     );
     // a pass is no peck
-    assert_eq!(new_op_params(&d, K::Drill).pass_depth, None);
+    assert_eq!(
+        new_op_params(&d, &Default::default(), K::Drill).pass_depth,
+        None
+    );
     // without a floor the mill is idle, and keeps nothing of the last material for later
     let mut idle = d.ops[0].p.clone();
     idle.flat = None;

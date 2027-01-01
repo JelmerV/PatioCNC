@@ -4,7 +4,7 @@ use super::*;
 use crate::checkui::gate::Question;
 use crate::prefs::StartDir;
 use patiocnc_core::drawing_export::{self, Format};
-use patiocnc_core::i18n::{tr, tr_f};
+use patiocnc_core::i18n::{n_, tr, tr_f};
 use patiocnc_core::toolpath::GenError;
 use std::path::Path;
 
@@ -419,7 +419,7 @@ impl App {
                     );
                     return;
                 };
-                let path = snap.output.file_path(&p);
+                let path = snap.parts[0].output.file_path(&p);
                 self.start_export_job(snap, path);
             }
             DlgKind::SetupSheet => {
@@ -592,30 +592,17 @@ impl App {
         });
     }
 
-    /// The G-code files an export writes: the main stock to `path`, then one per plug piece next to it ("name-plug.nc").
+    /// The G-code files an export writes: with one sheet `path`, with several one per sheet next to it ("name-sheet-2-plug.nc").
     #[cfg(test)]
     pub fn gcode_files(&self, path: &std::path::Path) -> Vec<(std::path::PathBuf, String)> {
-        let Some(o) = &self.tp.state.output else {
+        let st = &self.tp.state;
+        let Some(d) = &st.out_from else {
             return vec![];
         };
-        let mut v = vec![(path.to_path_buf(), o.program_text())];
-        for pp in &self.tp.state.pieces {
-            let suffix = if self.tp.state.pieces.len() == 1 {
-                "-plug".to_string()
-            } else {
-                format!("-plug-{}", pp.job.op_index + 1)
-            };
-            let stem = path
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let name = match path.extension() {
-                Some(e) => format!("{stem}{suffix}.{}", e.to_string_lossy()),
-                None => format!("{stem}{suffix}"),
-            };
-            v.push((path.with_file_name(name), pp.output.program_text()));
-        }
-        v
+        let parts: Vec<SheetPart> = st.first.iter().chain(&st.others).cloned().collect();
+        (Self::sheet_files(d, &parts, path).into_iter())
+            .map(|(p, out)| (p, out.program_text()))
+            .collect()
     }
 
     /// Export G-code: with two or more operations that can stand alone the export window asks how to split the program first.
@@ -634,6 +621,14 @@ impl App {
 
     pub fn capture_export_snapshot(&self) -> Option<ExportSnapshot> {
         let mut snap = self.capture_output_snapshot()?;
+        let (ticks, d) = (&self.ui.export_ticks, self.doc.data());
+        let skipped = snap.parts.extract_if(.., |p| ticks.skips(d, p.id));
+        snap.left_out = skipped
+            .map(|p| patiocnc_core::sheets::numbered(&snap.data, p.index))
+            .collect();
+        if snap.parts.is_empty() {
+            return None;
+        }
         if self.ui.export_split != patiocnc_core::split::Split::One && self.can_split() {
             snap.split = self.ui.export_split;
         }
@@ -652,13 +647,14 @@ impl App {
             .or_else(|| self.tp.state.gen_error.as_ref().map(|e| e.text.clone()))
     }
 
-    /// Freezes the current toolpath, plug pieces and project snapshot before the save dialog opens.
+    /// Freezes the current toolpaths and project snapshot before the save dialog opens.
     fn capture_output_snapshot(&self) -> Option<ExportSnapshot> {
         patiocnc_core::shapes::linked::check_cutting(self.doc.data()).ok()?;
         if patiocnc_core::why::relief_out_of_date(self.doc.data()).is_some() {
             return None;
         }
-        let output = self.tp.state.output.as_ref().map(std::sync::Arc::clone)?;
+        let first = self.tp.state.first.clone()?;
+        let parts = std::iter::once(first).chain(self.tp.state.others.iter().cloned());
         let data = self
             .tp
             .state
@@ -672,8 +668,8 @@ impl App {
             Units::Metric
         };
         Some(ExportSnapshot {
-            output,
-            pieces: self.tp.state.pieces.clone(),
+            parts: parts.collect(),
+            left_out: vec![],
             data,
             units,
             split: patiocnc_core::split::Split::One,
@@ -681,23 +677,21 @@ impl App {
         })
     }
 
-    fn plug_files(
-        pieces: &[PiecePart],
+    /// The files of `parts`, the programs of sheets of `d`.
+    fn sheet_files(
+        d: &patiocnc_core::ProjectData,
+        parts: &[SheetPart],
         path: &std::path::Path,
     ) -> Vec<(std::path::PathBuf, std::sync::Arc<Output>)> {
-        let mut v = Vec::with_capacity(pieces.len());
-        for pp in pieces {
-            let suffix = if pieces.len() == 1 {
-                "-plug".to_string()
-            } else {
-                format!("-plug-{}", pp.job.op_index + 1)
-            };
-            v.push((
-                Self::split_path(path, &suffix),
-                std::sync::Arc::clone(&pp.output),
-            ));
-        }
-        v
+        (parts.iter())
+            .map(|p| {
+                let suffix = patiocnc_core::sheets::file_suffix(d, p.index);
+                (
+                    Self::split_path(path, &suffix),
+                    std::sync::Arc::clone(&p.output),
+                )
+            })
+            .collect()
     }
 
     /// Makes and writes the files on a worker thread. A split export makes each file's toolpath again, from the cache the toolpath
@@ -736,11 +730,15 @@ impl App {
         wake: &dyn Fn(),
     ) -> Result<ExportDone, GenError> {
         let split = snap.split != patiocnc_core::split::Split::One;
-        let mut out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
+        // what only the files of a split warn of is said once they are written
+        let mut warnings = vec![];
+        let out: Vec<(std::path::PathBuf, std::sync::Arc<Output>)> = if split {
+            let only: Vec<usize> = snap.parts.iter().map(|p| p.index).collect();
             let files = patiocnc_core::split::generate_files_with(
                 &snap.data,
                 snap.units,
                 snap.split,
+                Some(&only),
                 cache,
                 cancel,
                 &mut |done, total| {
@@ -750,42 +748,56 @@ impl App {
             )?;
             // Splitting can reverse a path and adds returns to zero that the
             // combined preview never made. Check every file before writing any.
-            let whole = patiocnc_core::checks::obstructions(&snap.data, &snap.output);
+            // Each one is held to its own sheet: that is where its stock and clamps are.
+            let of: std::collections::BTreeMap<usize, (&SheetPart, Vec<_>)> = (snap.parts.iter())
+                .map(|p| {
+                    let whole = patiocnc_core::checks::obstructions(&p.data, &p.output);
+                    (p.index, (p, whole))
+                })
+                .collect();
             let mut checked = Vec::with_capacity(files.len());
+            let mut known: Vec<&[patiocnc_core::toolpath::Note]> = Vec::with_capacity(files.len());
             for file in files {
                 if cancel.is_cancelled() {
                     return Err(GenError::Cancelled);
                 }
                 let destination = Self::split_path(path, &file.suffix);
+                // every sheet that is exported has its program in the snapshot
+                let Some((part, whole)) = of.get(&file.sheet) else {
+                    return Err(super::generate::generator_lost().into());
+                };
                 if let Some(reason) =
-                    patiocnc_core::checks::split_obstruction(&snap.data, &whole, &file.out)
+                    patiocnc_core::checks::split_obstruction(&part.data, whole, &file.out)
                 {
                     return Err(format!("{}: {reason}", destination.display()).into());
                 }
+                known.push(&part.output.notes);
                 checked.push((destination, std::sync::Arc::new(file.out)));
             }
+            let named: Vec<_> = (checked.iter().zip(known))
+                .map(
+                    |((p, o), known): (&(std::path::PathBuf, std::sync::Arc<Output>), _)| {
+                        let name = p.file_name().unwrap_or_default();
+                        (name.to_string_lossy().into_owned(), &**o, known)
+                    },
+                )
+                .collect();
+            warnings = patiocnc_core::checks::job::of_files(&named);
             checked
         } else {
-            vec![(path.to_path_buf(), std::sync::Arc::clone(&snap.output))]
+            Self::sheet_files(&snap.data, &snap.parts, path)
         };
-        // the files were not checked one by one before: what only they warn of is said once they are written
-        let files = out.iter().map(|(p, o)| {
-            let name = p.file_name().unwrap_or_default();
-            (name.to_string_lossy().into_owned(), &**o)
-        });
-        let files: Vec<_> = files.collect();
-        let warnings = patiocnc_core::checks::job::of_files(&files, &snap.output.notes);
-        out.extend(Self::plug_files(&snap.pieces, path));
         if !progress.begin_writing(cancel, out.len()) {
             return Err(GenError::Cancelled);
         }
-        // once writing starts every file is written, so a cancelled export never leaves half a set of files behind
+        // all files or none: never half a set, or new files beside old ones
         let t = std::time::Instant::now();
-        for (i, (p, o)) in out.iter().enumerate() {
+        patiocnc_core::persist::set::write_all(&out, |i, o, file| {
             progress.update(i, out.len());
             wake();
-            o.save_program(p).map_err(|e| e.to_string())?;
-        }
+            o.write_to(file)
+        })
+        .map_err(|e| e.note())?;
         let bytes = out
             .iter()
             .map(|(p, _)| std::fs::metadata(p).map_or(0, |m| m.len()))
@@ -796,6 +808,7 @@ impl App {
             .collect();
         Ok(ExportDone {
             names,
+            left_out: snap.left_out.clone(),
             split,
             warnings,
             bytes,
@@ -853,29 +866,12 @@ impl App {
                 crate::app::Level::Error,
                 tr_f("Export failed: {e}", &[("e", &e)]),
             ),
-            Ok(done) if done.split => {
+            Ok(done) => {
                 self.ui.error = None;
-                let mut said = tr_f("Saved {n} files: {names}. Each file is complete: check the note at its top before you start it.", &[("n", &done.names.len()), ("names", &done.names.join(", "))]);
-                let level = match done.warnings.is_empty() {
-                    true => Level::Info,
-                    false => Level::Warning,
-                };
-                for warning in &done.warnings {
-                    said = format!("{said} {warning}");
+                if let Some((level, said)) = said::said(&done) {
+                    self.say(level, said);
                 }
-                self.say(level, said);
             }
-            Ok(done) if done.names.len() > 1 => {
-                self.ui.error = None;
-                self.say(
-                    Level::Info,
-                    tr_f(
-                        "Saved {n} files: {names}. Each piece has its own work zero.",
-                        &[("n", &done.names.len()), ("names", &done.names.join(", "))],
-                    ),
-                );
-            }
-            Ok(_) => self.ui.error = None,
         }
         false
     }
@@ -898,6 +894,9 @@ impl App {
             self.ui.win.export_warn = true;
             return;
         }
+        if !self.ui.win.export {
+            self.ui.export_ticks = Default::default();
+        }
         self.ui.win.export = true;
         if !self.can_split() {
             self.ui.export_split = patiocnc_core::split::Split::One;
@@ -907,12 +906,17 @@ impl App {
     /// *Export…* in the export window: the program on hand is written once a file is chosen, and never without the question when one
     /// is due.
     pub fn export_from_window(&mut self) {
+        // ticks that went with a change of the sheets are shown before anything is written
+        if self.ui.export_ticks.renew(self.doc.data()) {
+            return;
+        }
         match self.export_question() {
             Question::Wait(_) => {}
             Question::Ask => self.ui.win.export_warn = true,
             Question::Clear => match self.capture_export_snapshot() {
                 None => {
-                    let why = self.export_blocked();
+                    let none = (self.none_ticked()).then(|| tr(NONE_TICKED).to_owned());
+                    let why = none.or_else(|| self.export_blocked());
                     self.say(Level::Warning, why.unwrap_or_else(|| no_program().into()));
                 }
                 _ if self.ui.dlg.is_some() => self.say(
@@ -922,6 +926,14 @@ impl App {
                 _ => self.choose_export_file(),
             },
         }
+    }
+
+    /// Whether no sheet that is cut is ticked in the export window.
+    pub fn none_ticked(&self) -> bool {
+        let st = &self.tp.state;
+        let mut parts = st.first.iter().chain(&st.others);
+        let (ticks, d) = (&self.ui.export_ticks, self.doc.data());
+        st.first.is_some() && parts.all(|p| ticks.skips(d, p.id))
     }
 
     /// The question was answered with "Export anyway": to the export window, or on to the file where that window asked.
@@ -977,18 +989,17 @@ impl App {
             if p.extension().is_none() {
                 p.set_extension("html");
             }
-            let mut parts = vec![patiocnc_core::pieces::PartOutput {
-                piece: None,
-                out: (*snap.output).clone(),
-            }];
-            parts.extend(
-                snap.pieces
-                    .into_iter()
-                    .map(|pp| patiocnc_core::pieces::PartOutput {
-                        piece: Some(pp.job),
-                        out: (*pp.output).clone(),
-                    }),
-            );
+            let sheets = patiocnc_core::sheets::all(&snap.data);
+            let parts: Vec<patiocnc_core::sheets::SheetOutput> = (snap.parts.iter())
+                .filter_map(|p| {
+                    Some(patiocnc_core::sheets::SheetOutput {
+                        index: p.index,
+                        id: sheets.get(p.index)?.id,
+                        data: std::sync::Arc::clone(&p.data),
+                        out: (*p.output).clone(),
+                    })
+                })
+                .collect();
             let info = patiocnc_core::setupsheet::SheetInfo {
                 version: env!("CARGO_PKG_VERSION").into(),
             };
@@ -1008,9 +1019,7 @@ impl App {
     }
 
     pub fn can_split(&self) -> bool {
-        patiocnc_core::split::groups(self.doc.data(), patiocnc_core::split::Split::PerOperation)
-            .len()
-            >= 2
+        patiocnc_core::split::can_split(self.doc.data())
     }
 
     /// Where the dialogs of the G-code and the setup sheet open: the folder last exported to, else the project's own, else the one
@@ -1032,7 +1041,7 @@ impl App {
         let Some(snap) = self.capture_export_snapshot() else {
             return;
         };
-        let ext = snap.output.extension.clone();
+        let ext = snap.parts[0].output.extension.clone();
         self.tp.export.export_snap = Some(snap);
         self.ui.win.export = false;
         let name = self.file_stem("output");
@@ -1140,6 +1149,8 @@ impl App {
     }
 }
 
+pub const NONE_TICKED: &str = n_("Tick a sheet to export");
+
 fn no_program() -> &'static str {
     tr("Nothing to export: there is no G-code yet.")
 }
@@ -1181,5 +1192,6 @@ fn confirmed_save_path(answer: std::path::PathBuf) -> Result<std::path::PathBuf,
     Ok(path)
 }
 
+mod said;
 #[cfg(test)]
 mod tests;

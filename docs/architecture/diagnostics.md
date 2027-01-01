@@ -41,7 +41,7 @@ diagnostics). Read [CAM and machine safety](cam.md) first.
 
 | Stage | Codes |
 |---|---|
-| Job resolution (`pipeline::resolve_job`, `pieces`) | inlay placement, linked shapes, out-of-range values |
+| Job resolution (`pipeline::resolve_job`) | inlay placement, linked shapes, out-of-range values |
 | Loading the post (`toolpath::generate_cached`) | post loading |
 | Operation inputs (`input::diag_note`) | missing or unfit tool, pen speeds, cut values |
 | Strategies (prepare and plan) | an unknown kind (`prepare_ops`, `plan_and_emit`); `operation.*`, `tool.*`, `geometry.*`, `stock.*`, `machine.*` per strategy; move-safety refusals (`tool.holder-reach`, `stock.clamp-collision`, `machine.outside-travel`, …) carry the move's start and target |
@@ -67,7 +67,7 @@ replaced or abandoned.
   is set. A prepare that completed without seeing the flag stays cached, also when the flag was set while it ran: each prepare
   checks through its own `Cancel::probe`, which records whether a check found the flag set, so the GUI (which cancels on every
   edit) does not make an unchanged long prepare again (`pipeline::tests::a_complete_prepare_the_cancellation_did_not_reach_stays_cached`).
-  Code that reads the raw flag (`Cancel::flag`, the relief height map) returns `Cancelled` when it stops on it. Pieces and split jobs
+  Code that reads the raw flag (`Cancel::flag`, the relief height map) returns `Cancelled` when it stops on it. Sheets and split jobs
   check once more before returning.
 - **Checks.** Preparation, planning (job building, ring order, every cut, finishing passes, rest and floor clearing, drill
   and draw ordering, relief and photo rows, bore, flute), emission (every 8,192 moves), the post render (every 4,096 events and

@@ -38,7 +38,7 @@ impl Remedy {
             Setting::Depth => Setting::ThroughOffset,
             Setting::TabLayout => Setting::Tabs,
             Setting::FinishPass => Setting::WallLeave,
-            Setting::PieceStock => Setting::Piece,
+            Setting::SheetStock => Setting::Sheet,
             _ => named,
         };
         [named, instead].into_iter().find(|s| shows(p.kind, *s, p))
@@ -62,7 +62,9 @@ impl Kind {
             | Kind::ToolLoad
             | Kind::ToolNotUsed => tool(ToolRole::Main),
             // the clamps are part of the job setup, with the stock they hold
-            Kind::Clamp | Kind::Holder | Kind::StockExceedsMachine => Remedy::Stock,
+            Kind::Clamp | Kind::Holder | Kind::StockExceedsMachine | Kind::ZeroMismatch => {
+                Remedy::Stock
+            }
             // the work area, the Z travel, the safe height and the tool rack are the machine's
             Kind::OutOfArea
             | Kind::ZTravel
@@ -72,12 +74,13 @@ impl Kind {
             Kind::CutLoose | Kind::TabsLeftOut => set(Setting::Tabs),
             Kind::TabCut => set(Setting::TabLayout),
             Kind::ChamferReach => set(Setting::Overrun),
-            Kind::ZeroMismatch => set(Setting::PieceStock),
-            Kind::PlugReach => set(Setting::Piece),
+            Kind::PlugReach => set(Setting::Sheet),
             Kind::TooClose
             | Kind::NotCut
             | Kind::NotAsDrawn
             | Kind::OutsideStock
+            | Kind::BesideSheets
+            | Kind::OnTwoSheets
             | Kind::NoOperation
             | Kind::OpenContour
             | Kind::EmptyOperation => Remedy::Shapes { op },
@@ -101,6 +104,7 @@ mod tests {
 
     fn finding(kind: Kind, op: Option<usize>) -> Finding {
         Finding {
+            sheet: None,
             remedy: None,
             kind,
             op,
@@ -153,10 +157,12 @@ mod tests {
             (Kind::ChamferReach, set(Setting::Overrun)),
             (Kind::TooClose, shapes.clone()),
             (Kind::TabCut, set(Setting::TabLayout)),
-            (Kind::ZeroMismatch, set(Setting::PieceStock)),
-            (Kind::PlugReach, set(Setting::Piece)),
+            (Kind::ZeroMismatch, Remedy::Stock),
+            (Kind::PlugReach, set(Setting::Sheet)),
             (Kind::PlugMismatch, set(Setting::Depth)),
             (Kind::OutsideStock, shapes.clone()),
+            (Kind::BesideSheets, shapes.clone()),
+            (Kind::OnTwoSheets, shapes.clone()),
             (Kind::StockExceedsMachine, Remedy::Stock),
             (Kind::NoOperation, shapes.clone()),
             (Kind::OpenContour, shapes.clone()),
@@ -173,15 +179,12 @@ mod tests {
     fn the_named_setting_is_on_the_card() {
         let mut p = crate::shapes::default_op_params("1");
         p.tabs = true;
-        p.piece = Some(crate::pieces::default_piece(
-            &crate::shapes::blank_project().data.stock,
-        ));
+        p.sheet = Some(crate::ids::ObjectId::NONE);
         for (kind, on) in [
             (Kind::TooDeep, OpKind::Pocket),
             (Kind::CutLoose, OpKind::Outside),
             (Kind::TabCut, OpKind::Online),
             (Kind::ChamferReach, OpKind::Chamfer),
-            (Kind::ZeroMismatch, OpKind::Plug),
             (Kind::PlugReach, OpKind::Plug),
             (Kind::PlugMismatch, OpKind::Plug),
         ] {

@@ -261,7 +261,7 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::duplicate_operation_why", Other("reads")),
     ("project::link_preset", Other("the name of a preset")),
     ("project::move_to_layer", Runs(&[whole::layers])),
-    ("project::put_plug_on_piece", Runs(&[whole::inlay])),
+    ("project::put_plug_on_sheet", Runs(&[whole::inlay])),
     ("project::reassign_missing_tools", Other("the cutters")),
     ("project::replace_tools", Other("the cutters")),
     ("project::set_machine", Other("the machine")),
@@ -406,6 +406,7 @@ fn commands() -> BTreeSet<String> {
 fn runs(i: &Intent) -> bool {
     match i {
         Intent::Stock(_)
+        | Intent::Sheet(..)
         | Intent::AddOperation(..)
         | Intent::AddLayerOperation(..)
         | Intent::Operation(_)
@@ -420,7 +421,8 @@ fn runs(i: &Intent) -> bool {
         // the tabs go, or are set, with the operation
         Intent::RemoveOperation(_) | Intent::PartTabs(..) => false,
         // nothing on an outline
-        Intent::Clamps(_)
+        Intent::Clamps(..)
+        | Intent::OwnClamps(..)
         | Intent::ReapplyPreset(..)
         | Intent::UnlinkPreset(_)
         | Intent::Layer(_)

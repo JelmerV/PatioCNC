@@ -5,14 +5,14 @@ use patiocnc_core::curve::Contour;
 use patiocnc_core::flute::{Curve, Flute, Profile};
 use patiocnc_core::ids::{self, LayerId, ObjectId, OperationId};
 use patiocnc_core::model::{
-    Layer, LoopData, Operation, PlugPiece, ProjectData, ProjectFile, ShapeGroup, TextSpec,
+    Layer, LoopData, Operation, ProjectData, ProjectFile, ShapeGroup, Stock, TextSpec,
 };
 use patiocnc_core::opkind::OpKind;
-use patiocnc_core::pieces;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::shapes::linked::{self, Feature};
 use patiocnc_core::shapes::tile_fill::{EdgeTreatment, Pattern, TileFill};
 use patiocnc_core::shapes::{self, LinkedOffset, OffsetSide};
+use patiocnc_core::sheets::{plug_stock, PlugPlace};
 use patiocnc_core::text::{text_loops, Align, TextStyle};
 
 const FLAT: &str = "8 mm flat end mill";
@@ -241,16 +241,16 @@ fn inlay(s: &mut Sheet, lay: LayerId, face: Vec<ObjectId>) {
         o.p.tool = "robin-v90".into();
         o.p.tool2 = Some("robin-flat-8".into());
     }
-    let piece = PlugPiece {
+    let board = Stock {
         w: 210.0,
         h: 130.0,
         t: 5.0,
         mat: "darkwood".into(),
-        same: false,
-        ..pieces::default_piece(&s.d.stock)
+        ..plug_stock(&s.d.stock)
     };
-    let center_mm = [piece.w / 2.0, piece.h / 2.0];
-    s.set(plug, |p| p.piece = Some(piece));
+    let center_mm = [board.w / 2.0, board.h / 2.0];
+    shapes::put_plug_on_sheet(&mut s.d, pocket, plug, &PlugPlace::New(board))
+        .expect("there is room");
     let feature = Feature::InlayPlug {
         pocket,
         plug,
@@ -259,7 +259,7 @@ fn inlay(s: &mut Sheet, lay: LayerId, face: Vec<ObjectId>) {
         turn_deg: None,
     };
     let group = s.d.groups[0].id;
-    linked::put(&mut s.d, Some(group), feature, Some(lay)).expect("the blank holds it");
+    linked::put(&mut s.d, Some(group), feature, Some(lay)).expect("the sheet holds it");
 }
 
 pub fn project() -> ProjectFile {

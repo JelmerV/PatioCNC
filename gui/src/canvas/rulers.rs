@@ -189,12 +189,12 @@ pub(super) fn draw_rulers(
     );
 }
 
-/// Graduated X and Y axes along the stock's lower and left edges, with the numbers outside the stock.
+/// Graduated X and Y axes along the lower and left edges of the active sheet, with the numbers outside it.
 pub(super) fn draw_axes(
     painter: &egui::Painter,
     view: &View,
     scale: f32,
-    (sw, sh): (f64, f64),
+    [x0, y0, x1, y1]: [f64; 4],
     (zx, zy): (f64, f64),
     dark: bool,
     ui: &Ui,
@@ -210,9 +210,9 @@ pub(super) fn draw_axes(
     let sub = step / minor as f64;
     let sub_mm = sub * k;
     let st = Stroke::new(1.0_f32, col);
-    for i in ((-zx) / sub_mm).ceil() as i64..=((sw - zx) / sub_mm).floor() as i64 {
+    for i in ((x0 - zx) / sub_mm).ceil() as i64..=((x1 - zx) / sub_mm).floor() as i64 {
         let v = i as f64 * sub;
-        let p = view.w2s([v * k + zx, 0.0]);
+        let p = view.w2s([v * k + zx, y0]);
         let major = i % minor as i64 == 0;
         painter.line_segment([p, p + Vec2::new(0.0, if major { 8.0 } else { 4.0 })], st);
         if major {
@@ -225,9 +225,9 @@ pub(super) fn draw_axes(
             );
         }
     }
-    for j in ((-zy) / sub_mm).ceil() as i64..=((sh - zy) / sub_mm).floor() as i64 {
+    for j in ((y0 - zy) / sub_mm).ceil() as i64..=((y1 - zy) / sub_mm).floor() as i64 {
         let v = j as f64 * sub;
-        let p = view.w2s([0.0, v * k + zy]);
+        let p = view.w2s([x0, v * k + zy]);
         let major = j % minor as i64 == 0;
         painter.line_segment([p, p - Vec2::new(if major { 8.0 } else { 4.0 }, 0.0)], st);
         if major {
@@ -240,11 +240,7 @@ pub(super) fn draw_axes(
             );
         }
     }
-    let (o, xe, ye) = (
-        view.w2s([0.0, 0.0]),
-        view.w2s([sw, 0.0]),
-        view.w2s([0.0, sh]),
-    );
+    let (xe, ye) = (view.w2s([x1, y0]), view.w2s([x0, y1]));
     painter.text(
         xe + Vec2::new(4.0, 0.0),
         egui::Align2::LEFT_CENTER,
@@ -259,5 +255,4 @@ pub(super) fn draw_axes(
         egui::FontId::proportional(13.0),
         col,
     );
-    let _ = o;
 }

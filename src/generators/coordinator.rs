@@ -4,13 +4,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::AtomicBool;
 
 use super::{
-    Bound, CoordError, DependencyIndex, DynGenerator, Finding, FindingKind, Fonts,
+    Bound, CoordError, Dependency, DependencyIndex, DynGenerator, Finding, FindingKind, Fonts,
     GeneratorContext, Instance, InstanceKey, Member, Owned, RegenError, RegenPlan, Request,
     SetScope, Touched,
 };
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartTabPt, ProjectData, Relief, ShapeGroup};
 use crate::settings::{same_form, FieldContext, Values};
+use crate::sheets::{self, Boards, Under};
 
 /// How much one edit may regenerate: more is refused as a whole ([`CoordError::Bounds`]), never cut short.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,29 +99,123 @@ pub fn follow_edit(
         check_params(registry, &index, staged, requested)?;
         return Ok(Regenerated::default());
     }
-    let touched = Touched::between(before, staged, &index);
+    let mut touched = Touched::between(before, staged, &index);
+    let mut requested = requested.to_vec();
+    if index.reads_thickness() && (sheets::several(before) || sheets::several(staged)) {
+        touched.0.remove(&Dependency::StockThickness);
+        request(
+            &mut requested,
+            on_other_boards(&index, &Boards::new(before), staged, true),
+        );
+    }
     follow_indexed(
-        registry, &index, staged, &touched, requested, cancel, limits,
+        registry, &index, staged, &touched, &requested, cancel, limits,
+    )
+}
+
+/// Adds `keys` to `requested`, each with its saved settings, unless it is there already.
+fn request(requested: &mut Vec<Request>, keys: Vec<InstanceKey>) {
+    for key in keys {
+        if !requested.iter().any(|r| r.key == key) {
+            requested.push(key.into());
+        }
+    }
+}
+
+/// With several sheets: the sets of `index` (built from `after`) that lie elsewhere on the sheets than they `was`, or on a sheet that
+/// got another thickness (`thicker`). A set made for the sheet it is on already changes nothing when it is made again, so a drag that
+/// ends on a sheet of another thickness always ends with the set made for it.
+fn on_other_boards(
+    index: &DependencyIndex,
+    was: &Boards,
+    after: &ProjectData,
+    thicker: bool,
+) -> Vec<InstanceKey> {
+    let is = Boards::new(after);
+    (index.on_sheets())
+        .filter(|(_, members)| {
+            is.moved_since(was, members) || (thicker && is.under(members) != was.under(members))
+        })
+        .map(|(key, _)| key)
+        .collect()
+}
+
+/// Regenerates, on `staged`, the sets that lie on sheet `k` (its place in `sheets::all`), whose thickness changed.
+pub(crate) fn follow_sheet(
+    registry: &[&dyn DynGenerator],
+    staged: &mut ProjectData,
+    k: usize,
+) -> Result<Regenerated, CoordError> {
+    let index = DependencyIndex::build(registry, staged);
+    if !index.reads_thickness() {
+        return Ok(Regenerated::default());
+    }
+    let boards = Boards::new(staged);
+    let on: Vec<Request> = (index.on_sheets())
+        .filter(|(_, members)| boards.sheets(members).contains(&k))
+        .map(|(key, _)| key.into())
+        .collect();
+    let never = AtomicBool::new(false);
+    let none = Touched::default();
+    follow_indexed(
+        registry,
+        &index,
+        staged,
+        &none,
+        &on,
+        &never,
+        Limits::default(),
     )
 }
 
 /// [`follow_edit`] for an ordinary edit (Ext 5i: a shape moved, a group or an operation changed): the stock's thickness is
-/// left to the stock commands, which follow it themselves, so a set is never made twice for one edit. Nothing to do, and no
-/// diff, when no set reads what ordinary edits change.
+/// left to the stock commands, which follow it themselves, so a set is never made twice for one edit. With several sheets a set that
+/// moved is made for the sheet it is on now, unless `moves` is false: a frame of a drag leaves that to its end ([`follow_moves`]).
+/// Nothing to do, and no diff, when no set reads what ordinary edits change.
 pub fn follow_ordinary_edit(
     registry: &[&dyn DynGenerator],
     before: &ProjectData,
     staged: &mut ProjectData,
+    moves: bool,
     cancel: &AtomicBool,
     limits: Limits,
 ) -> Result<Regenerated, CoordError> {
     let index = DependencyIndex::build(registry, staged);
-    if !index.reads_edits() {
+    let mut moved = Vec::new();
+    if moves && index.reads_thickness() && (sheets::several(before) || sheets::several(staged)) {
+        let was = Boards::new(before);
+        request(&mut moved, on_other_boards(&index, &was, staged, false));
+    }
+    if !index.reads_edits() && moved.is_empty() {
         return Ok(Regenerated::default());
     }
     let mut touched = Touched::between(before, staged, &index);
-    touched.0.remove(&super::Dependency::StockThickness);
-    follow_indexed(registry, &index, staged, &touched, &[], cancel, limits)
+    touched.0.remove(&Dependency::StockThickness);
+    follow_indexed(registry, &index, staged, &touched, &moved, cancel, limits)
+}
+
+/// Regenerates, on `staged`, the sets whose shapes lie elsewhere on the sheets than they `was`, for the sheet they are on now, and nothing
+/// else the edit in between touched.
+pub(crate) fn follow_moves(
+    registry: &[&dyn DynGenerator],
+    was: &Boards,
+    staged: &mut ProjectData,
+) -> Result<Regenerated, CoordError> {
+    let index = DependencyIndex::build(registry, staged);
+    if !index.reads_thickness() {
+        return Ok(Regenerated::default());
+    }
+    let mut moved = Vec::new();
+    request(&mut moved, on_other_boards(&index, was, staged, false));
+    follow_indexed(
+        registry,
+        &index,
+        staged,
+        &Touched::default(),
+        &moved,
+        &AtomicBool::new(false),
+        Limits::default(),
+    )
 }
 
 /// Refuses, before anything runs, settings that do not fit their generator's form (its fields, and each value by the
@@ -218,6 +313,9 @@ impl Pass<'_> {
             limits,
         } = *self;
         let mut members = 0usize;
+        // where each set lies: read once, as nothing generated here lies on another sheet than what it is made again from
+        let asked = index.reads_thickness() || requested.iter().any(|r| r.params.is_some());
+        let boards = (sheets::several(staged) && asked).then(|| Boards::new(staged));
         for key in order {
             if cancel.load(std::sync::atomic::Ordering::Relaxed) {
                 return Err(CoordError::Cancelled);
@@ -229,8 +327,35 @@ impl Pass<'_> {
                 .iter()
                 .find(|r| r.key == *key)
                 .and_then(|r| r.params.as_ref());
+            let empty = Instance::default();
+            let inst = index.instance(key).unwrap_or(&empty);
+            let under = (boards.as_ref())
+                .filter(|_| {
+                    params.is_some() || inst.dependencies.contains(&Dependency::StockThickness)
+                })
+                .map(|b| b.under(&inst.members));
+            if let (Some(under), None) = (&under, params) {
+                // it stays as it was made: beside the sheets nothing says what it should be, and on two kinds of sheet nothing fits both
+                match under {
+                    Under::Nothing => continue,
+                    Under::One(_) => {}
+                    Under::Mixed(ts) => {
+                        done.findings.push(Finding {
+                            instance: *key,
+                            kind: FindingKind::Note(sheets::mixed_note(
+                                crate::i18n::tr(g.descriptor().name),
+                                ts,
+                            )),
+                        });
+                        continue;
+                    }
+                }
+            }
             let plan = {
-                let ctx = GeneratorContext::scoped(staged, key.scope, &Fonts, cancel);
+                let mut ctx = GeneratorContext::scoped(staged, key.scope, &Fonts, cancel);
+                if let Some(under) = under {
+                    ctx = ctx.on_board(under.one());
+                }
                 g.regenerate(&ctx, key.key, params)
             };
             done.ran.push(*key);
@@ -255,8 +380,6 @@ impl Pass<'_> {
             if members > limits.members {
                 return Err(CoordError::Bounds(Bound::Members(limits.members)));
             }
-            let empty = Instance::default();
-            let inst = index.instance(key).unwrap_or(&empty);
             let RegenPlan {
                 members: edits,
                 operations,

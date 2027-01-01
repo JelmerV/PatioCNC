@@ -6,7 +6,7 @@ use patiocnc_core::model::{Generated, LoopData, Machine, ProjectData};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::split::{self, Split};
 use patiocnc_core::toolpath::NoteLevel;
-use patiocnc_core::{checks, generate, persistence, pieces, shapes, Units};
+use patiocnc_core::{checks, generate, persistence, shapes, sheets, Units};
 
 #[path = "../examples/gallery.rs"]
 #[allow(dead_code)]
@@ -77,9 +77,10 @@ fn the_coaster_stops_for_its_plug() {
     let d = project("inlay-coaster");
     let kinds = split::plan(&d, Split::PerOperation).into_iter();
     let kinds: Vec<OpKind> = kinds
-        .map(|(ops, _, _)| {
+        .filter(|file| file.sheet == 0)
+        .map(|patiocnc_core::split::PlannedFile { ops, .. }| {
             assert_eq!(ops.len(), 1);
-            pieces::split(&d).0.ops[ops[0]].p.kind
+            d.ops[ops[0]].p.kind
         })
         .collect();
     assert_eq!(kinds, [OpKind::Inlay, OpKind::Outside, OpKind::Chamfer]);
@@ -109,8 +110,7 @@ fn every_project_cuts_without_findings() {
             d.stock.w <= machine(id).x && d.stock.h <= machine(id).y,
             "{id}"
         );
-        let main = pieces::split(&d).0;
-        for part in pieces::generate_parts(&d, Units::Metric).unwrap() {
+        for part in sheets::generate(&d, Units::Metric).unwrap() {
             let bad: Vec<_> = part
                 .out
                 .notes
@@ -118,7 +118,6 @@ fn every_project_cuts_without_findings() {
                 .filter(|n| n.level != NoteLevel::Info)
                 .collect();
             assert!(bad.is_empty(), "{id}: {bad:?}");
-            let data = part.piece.as_ref().map_or(&main, |p| &p.data);
             // the racks' notes ask for the cutting length of the 1/8″ end mill, which the starter tool does not say; the diamond
             // sign is the program's own sample as it is, with that end mill and with shapes that only bound its tiles
             let sample = id == "diamond-inlay-sign";
@@ -127,12 +126,12 @@ fn every_project_cuts_without_findings() {
                 checks::Kind::NoOperation => sample,
                 _ => false,
             };
-            let drawing = if part.piece.is_none() {
+            let drawing = if part.index == 0 {
                 checks::drawing(&d)
             } else {
                 vec![]
             };
-            let found: Vec<_> = checks::run(data, &part.out)
+            let found: Vec<_> = checks::run_sheet(&d, part.index, &part.data, &part.out)
                 .into_iter()
                 .chain(drawing)
                 .filter(|f| !known(f.kind))

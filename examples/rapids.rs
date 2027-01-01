@@ -1,11 +1,11 @@
 //! Prints how far the tool travels at rapid speed (XY only) and the estimated time for each project given.
 //!   cargo run --release --example rapids -- a.project.json b.project.json
-use patiocnc_core::{load_project, pieces::generate_parts, Units};
+use patiocnc_core::{load_project, sheets, Units};
 fn main() {
     for path in std::env::args().skip(1) {
         let text = std::fs::read_to_string(&path).expect("read");
         let p = load_project(&text).expect("load");
-        match generate_parts(&p.data, Units::Metric) {
+        match sheets::generate(&p.data, Units::Metric) {
             Ok(parts) => {
                 for (i, part) in parts.iter().enumerate() {
                     let rap: f64 = part

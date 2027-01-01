@@ -269,6 +269,7 @@ fn somewhere(paths: &[Path]) -> Option<[f64; 2]> {
 /// A finding about operation `op` as a whole, at its first move.
 pub(super) fn finding(out: &Output, kind: Kind, op: usize, at: [f64; 3], msg: String) -> Finding {
     Finding {
+        sheet: None,
         remedy: None,
         kind,
         op: Some(op),

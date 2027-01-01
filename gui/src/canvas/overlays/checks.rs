@@ -16,7 +16,11 @@ pub(super) fn paint(f: &OverlayFrame) {
     for k in found.iter().filter(|k| {
         !matches!(
             k.kind,
-            Kind::EmptyOperation | Kind::StockExceedsMachine | Kind::AllSkipped
+            // `BesideSheets` has its own overlay (`sheet::waiting`)
+            Kind::EmptyOperation
+                | Kind::StockExceedsMachine
+                | Kind::AllSkipped
+                | Kind::BesideSheets
         )
     }) {
         let level = if k.kind == Kind::NoOperation {

@@ -34,7 +34,7 @@ impl App {
         let drawn = self.drawing_checks();
         let key = |part: usize, f: &Finding| {
             let mut h = std::collections::hash_map::DefaultHasher::new();
-            (part, f.kind, f.op, f.mv, f.count, &f.clamps).hash(&mut h);
+            (part, f.sheet, f.kind, f.op, f.mv, f.count, &f.clamps).hash(&mut h);
             h.finish()
         };
         let toolpath = self.tp.state.checks.rows().map(|(p, f)| key(p, f));
@@ -77,11 +77,11 @@ fn findings(ui: &mut egui::Ui, app: &App, drawn: &Drawn, waiting: Option<&str>) 
         ui.add_space(4.0);
     }
     let said: Vec<_> = rows.iter().filter_map(|r| app.said(drawn, *r)).collect();
-    let found: Vec<_> = said.iter().map(|(f, _, piece)| (piece, *f)).collect();
+    let found: Vec<_> = said.iter().map(|(f, _, sheet)| (sheet, *f)).collect();
     let mut lines = job::lines(&found);
     lines.truncate(ROWS);
     for line in &lines {
-        let (f, title, piece) = &said[line[0]];
+        let (f, title, sheet) = &said[line[0]];
         let of: Vec<&Finding> = line.iter().map(|i| found[*i].1).collect();
         let msg = job::line(&of);
         ui.horizontal_top(|ui| {
@@ -96,8 +96,8 @@ fn findings(ui: &mut egui::Ui, app: &App, drawn: &Drawn, waiting: Option<&str>) 
             ui.vertical(|ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.strong(title);
-                    if let Some(piece) = piece {
-                        ui.weak(piece);
+                    if let Some(sheet) = sheet {
+                        ui.weak(sheet);
                     }
                 });
                 ui.add(egui::Label::new(crate::widgets::localize(ui, &msg)).wrap());

@@ -51,7 +51,7 @@ mod tests {
             id: crate::ids::OperationId::from_wire(1).unwrap(),
             p,
         });
-        let c = new_op_params(&d, OpKind::Chamfer);
+        let c = new_op_params(&d, &Default::default(), OpKind::Chamfer);
         let tool = d.tools.iter().find(|t| t.id == c.tool).unwrap();
         assert_eq!(tool.shape, "vbit");
         let widest = d

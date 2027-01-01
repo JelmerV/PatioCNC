@@ -14,12 +14,18 @@ pub struct Ghost {
     /// Which tool the ghost belongs to ("" when there is none).
     pub owner: &'static str,
     key: u64,
+    /// The key says nothing: what it shows is out of date.
+    again: bool,
     /// What the tool would add or change.
     pub loops: Vec<LoopData>,
     /// Shapes of the drawing the tool would replace or remove: drawn faded while the ghost shows.
     pub hide: BTreeSet<usize>,
     /// The same for shapes of placed groups, by id.
     pub hide_placed: BTreeSet<ObjectId>,
+    /// The sheets it would add, mm.
+    pub sheets: Vec<[f64; 4]>,
+    /// They were not looked for on the screen yet: the view zooms out when they are not all in it.
+    pub sheets_unseen: bool,
     /// What the tool says about the result (shapes too small, nothing to do...).
     pub note: Option<String>,
 }
@@ -32,6 +38,10 @@ impl Ghost {
         if self.owner == owner {
             self.clear();
         }
+    }
+    /// Draws the ghost of `owner` again the next time; until then it shows what it did.
+    pub fn again_if(&mut self, owner: &str) {
+        self.again |= self.owner == owner;
     }
     pub fn note_of(&self, owner: &str) -> Option<&str> {
         if self.owner == owner {
@@ -97,7 +107,8 @@ impl App {
         key: u64,
         after: impl FnOnce(&mut App) -> Option<(patiocnc_core::model::ProjectData, Option<String>)>,
     ) {
-        if self.canvas.ghost.owner == owner && self.canvas.ghost.key == key {
+        let ghost = &self.canvas.ghost;
+        if ghost.owner == owner && ghost.key == key && !ghost.again {
             return;
         }
         if shapes_drawn(self.doc.data()) > MAX_SHAPES {
@@ -113,6 +124,11 @@ impl App {
             self.canvas.ghost.clear_if(owner);
             return;
         };
+        let had: BTreeSet<ObjectId> = self.doc.data().sheets.iter().map(|s| s.id).collect();
+        let sheets: Vec<[f64; 4]> = (patiocnc_core::sheets::all(&after).iter().skip(1))
+            .filter(|s| !had.contains(&s.id))
+            .map(|s| s.rect())
+            .collect();
         // what changed: shapes only in the result are the ghost, shapes only in the drawing are faded
         let before_exp = patiocnc_core::expand::for_cutting(self.doc.data());
         let after_exp = patiocnc_core::expand::cutting(&after);
@@ -150,9 +166,13 @@ impl App {
         self.canvas.ghost = Ghost {
             owner,
             key,
+            again: false,
             loops,
             hide,
             hide_placed,
+            // a better plan with as many leaves the view as it is
+            sheets_unseen: sheets.len() > self.canvas.ghost.sheets.len(),
+            sheets,
             note: msg,
         };
     }

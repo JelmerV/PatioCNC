@@ -46,7 +46,7 @@ pub use ops::{
     retain_operation_geometry, tab_anchor, tab_resolve, tabs_drop, tabs_to_copy, tool_missing,
     with_fresh_ids, Membership,
 };
-pub use plug::put_plug_on_piece;
+pub use plug::put_plug_on_sheet;
 pub(crate) use query::within_reach;
 pub use query::{
     bbox, bbox_many, corner_count, dist_to_loop, has_corners, inside_box, iter_points,

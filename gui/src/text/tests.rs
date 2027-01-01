@@ -924,3 +924,26 @@ fn a_text_placed_after_its_picked_shape_moved_is_set_along_the_shape_as_it_is_no
     let spec = a.doc.data().groups[0].text.clone().unwrap();
     assert_eq!((spec.path_src, spec.path.len()), (None, picked.len()));
 }
+
+/// The next text starts where the last one was placed, but not on another sheet: there it starts at that sheet's zero.
+#[test]
+fn the_place_of_a_text_is_not_kept_for_another_sheet() {
+    let mut a = placed("Hi");
+    let id = patiocnc_core::ids::ObjectId::NONE;
+    let on = patiocnc_core::commands::sheets::add(&mut a.doc, id).unwrap();
+    let on = on.value.id;
+    let ctx = egui::Context::default();
+    let opened = |a: &mut App| {
+        a.canvas.mode = Mode::Text;
+        a.tools.text.open = true;
+        let _ = crate::headless::run_ui(&ctx, Default::default(), |ui| dialog(ui.ctx(), a));
+        a.tools.text.pos
+    };
+    assert_eq!(opened(&mut a), Some([10.0, 20.0]));
+    a.tools.text.content = "Ho".into();
+    place(&mut a);
+    a.set_active_sheet(on);
+    let zero = a.sheet().work_zero();
+    assert!(zero.0 > 10.0);
+    assert_eq!(opened(&mut a), Some([zero.0, zero.1]));
+}

@@ -438,19 +438,8 @@ pub fn inlay(s: &mut Stage) -> Option<Did> {
     };
     let linked = s.doc.data().groups.iter().filter_map(|g| g.linked.as_ref());
     if let Some((pocket, plug)) = linked.filter_map(op).next() {
-        let piece = Some(PlugPiece {
-            x: 900.0,
-            y: 20.0,
-            w: 200.0,
-            h: 200.0,
-            t: 6.0,
-            mat: "mdf".into(),
-            zr: "ll".into(),
-            zm: "top".into(),
-            zh: 0.0,
-            same: false,
-        });
-        let _ = project::put_plug_on_piece(&mut s.doc, pocket, plug, piece);
+        let place = patiocnc_core::sheets::PlugPlace::OwnBoard;
+        let _ = project::put_plug_on_sheet(&mut s.doc, pocket, plug, &place);
     }
     Some(Did::edit())
 }

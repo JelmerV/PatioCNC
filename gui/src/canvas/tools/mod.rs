@@ -153,6 +153,8 @@ pub(super) fn keys(ctx: &egui::Context) -> Vec<CanvasKey> {
 /// What a tool reads in a frame: the view, the pointer and the keys. Nothing in it can be written.
 pub(crate) struct ToolFrame<'a> {
     pub view: &'a View,
+    /// The labels above the sheets, when there are several.
+    pub labels: &'a [crate::canvas::sheets::Label],
     /// The pointer over the drawing, in mm (`None` when it is elsewhere).
     pub hover: Option<[f64; 2]>,
     /// Where the pointer is, or where the button came up on a release frame, in mm.
@@ -173,6 +175,14 @@ pub(crate) struct ToolFrame<'a> {
     pub latest_at: Option<egui::Pos2>,
     /// How far from a shape a click still picks it, in mm (6 pixels).
     pub tol: f64,
+}
+
+impl ToolFrame<'_> {
+    /// The sheet whose label the pointer is on.
+    pub fn label_hit(&self) -> Option<patiocnc_core::ids::ObjectId> {
+        let at = self.view.w2s(self.hover?);
+        (self.labels.iter().find(|l| l.rect.contains(at))).map(|l| l.id)
+    }
 }
 
 /// What the canvas worked out for the active tool's preview this frame.

@@ -24,8 +24,8 @@ pub use self::dialogs::*;
 pub use self::menu::*;
 pub use self::project::*;
 pub use self::status::status_bar;
-pub use self::stock::show_clamp;
 use self::stock::*;
+pub use self::stock::{name_sheet, show_clamp};
 pub(crate) use self::summary::tabs_sample as summary_tabs_sample;
 
 /// User names are project metadata; operation types still determine machining behavior.
@@ -55,8 +55,8 @@ pub(super) const MATERIALS: &[(&str, &str)] = &[
     ("foam", n_("Foam")),
     ("paper", n_("Paper")),
 ];
-/// The same two choices for a plug piece, with a shorter first name so that the box is no wider than the fields above it.
-pub(super) const PIECE_ZMODES: &[(&str, &str)] = &[("top", n_("Top")), ("h", n_("Bottom"))];
+/// The same two choices for the sheet of a plug, with a shorter first name so that the box is no wider than the fields above it.
+pub(super) const SHEET_ZMODES: &[(&str, &str)] = &[("top", n_("Top")), ("h", n_("Bottom"))];
 pub(super) const ZMODES: &[(&str, &str)] = &[("top", n_("Stock top")), ("h", n_("Stock bottom"))];
 
 /// Where X0 Y0 is: a corner of the stock or its centre.
@@ -102,12 +102,36 @@ pub fn right_panel(ui: &mut Ui, app: &mut App) {
         can_split: crate::exportui::can_split(ui.ctx(), app),
         sheet_pending: app.setup_sheet_pending(),
         no_sheet: (actions::action(ActionId::SetupSheet).why)(app),
+        sheet: app.active_sheet(),
+        sheets: sheet_lines(&app.doc, &mut app.tp),
     };
     match summary::show(ui, &mut app.doc, &mut app.tp, &mut app.ui, &facts) {
         Some(summary::Ask::Edited) => app.after_doc_edit(),
         Some(summary::Ask::SetupSheet) => app.run_action(ui.ctx(), ActionId::SetupSheet),
         None => {}
     }
+}
+
+/// The sheets with the time of each, when there are several.
+fn sheet_lines(
+    doc: &crate::app::Document,
+    tp: &mut crate::app::Toolpaths,
+) -> Vec<summary::SheetLine> {
+    let d = doc.data();
+    if !patiocnc_core::sheets::several(d) {
+        return vec![];
+    }
+    let n = d.ops.len();
+    let sheets = patiocnc_core::sheets::all(d).into_iter().enumerate();
+    let sheets: Vec<_> = sheets
+        .map(|(k, s)| (s.id, patiocnc_core::sheets::numbered(d, k)))
+        .collect();
+    let mut lines = Vec::with_capacity(sheets.len());
+    for (id, name) in sheets {
+        let time = tp.sheet_timing(n, id).map(|t| t.total());
+        lines.push(summary::SheetLine { id, name, time });
+    }
+    lines
 }
 
 /// The Notes tab: the project's own notes (always editable, saved with the project). What the toolpath generator

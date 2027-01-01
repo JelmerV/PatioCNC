@@ -80,12 +80,12 @@ pub(super) fn export_why(a: &App) -> Option<String> {
         ))
     })
 }
-/// What the Export button does: the plug pieces get files of their own.
+/// What the Export button does: with several sheets each one gets a file of its own.
 pub(super) fn export_tip(a: &App) -> String {
-    if a.tp.state.pieces.is_empty() {
+    if a.tp.state.others.is_empty() {
         tr("Save the G-code to a file").into()
     } else {
-        tr("Save the G-code to files: one for the main stock and one for each plug piece").into()
+        tr("Save the G-code to files, one for each sheet").into()
     }
 }
 pub(super) fn drawing_export_why(a: &App) -> Option<String> {

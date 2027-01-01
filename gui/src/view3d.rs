@@ -1,10 +1,10 @@
 //! 3D preview: the simulated stock (height field) seen through an orbit camera, the toolpath and a
 //! playback bar that replays the job move by move.
-use crate::app::App;
+use crate::app::{App, SheetPart};
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Sense, Shape, Stroke, Ui, Vec2};
 use eframe::glow::{self, HasContext};
 use patiocnc_core::i18n::{tr, tr_f};
-use patiocnc_core::ids::OperationId;
+use patiocnc_core::ids::{ObjectId, OperationId};
 use patiocnc_core::model::{ProjectData, Stock};
 use patiocnc_core::replay::{Kind, Replay};
 use patiocnc_core::sim::{GridLimits, Sim};
@@ -16,8 +16,10 @@ mod cutter;
 mod keep_out;
 mod play_mesh;
 mod run_line;
+mod sheet;
 mod skip_tiles;
 use run_line::RunLine;
+use sheet::sheet_label;
 
 pub const SPEEDS: [(f64, &str); 6] = [
     (1.0, "1×"),
@@ -62,18 +64,18 @@ fn norm(a: V3) -> V3 {
 
 pub struct State {
     pub sim: Option<Sim>,
-    /// Which job the view shows: 0 = the main one, 1.. = a separate piece of stock (inlay plug), in the order of `App::pieces`.
-    pub part: usize,
-    /// The part the simulation was built for.
-    pub built_part: usize,
-    /// A warning's move to jump to once the simulation of its part is built.
+    /// The sheet the simulation was built for. The view shows the active one ([`App::active_sheet`]).
+    pub built: Option<ObjectId>,
+    /// The active sheet as a project, when nothing is cut from it: of which program version and sheet it is.
+    empty: Option<((u64, ObjectId), Arc<patiocnc_core::ProjectData>)>,
+    /// A warning's move to jump to once the simulation of its sheet is built.
     pub goto_mv: Option<usize>,
     /// The G-code text played back as steps (what the machine will do): the preview plays this, not the generator's own list of moves.
     pub rp: std::sync::Arc<patiocnc_core::replay::Replay>,
     /// A line of the G-code the person clicked: the preview goes to where the machine is when it reaches that line's event
     /// (`gcodelink::step_for_line`).
     pub goto_line: Option<usize>,
-    /// An operation picked in the list of Preview: the replay goes to where it starts, in the part it is cut in. It is of the project as it
+    /// An operation picked in the list of Preview: the replay goes to where it starts, on a sheet it is cut from. It is of the project as it
     /// is now, so it waits for the program of that project.
     pub goto_op: Option<OperationId>,
     /// The operation gone to last, and when it starts: the replay is at that one until it moves, also when it takes no time.
@@ -139,8 +141,8 @@ pub struct HeightUpload {
 /// The upload waiting for the next paint.
 pub type PendingHeightmap = std::sync::Mutex<Option<HeightUpload>>;
 
-/// What a simulation is made for: the program version, the part and the operations left out.
-type PrepKey = (u64, usize, Vec<bool>);
+/// What a simulation is made for: the program version, the sheet and the operations left out.
+type PrepKey = (u64, ObjectId, Vec<bool>);
 
 /// A simulation made on a worker thread for the current toolpath and visibility.
 pub struct Prep {
@@ -215,8 +217,8 @@ impl Default for State {
     fn default() -> Self {
         State {
             sim: None,
-            part: 0,
-            built_part: 0,
+            built: None,
+            empty: None,
             goto_mv: None,
             rp: Default::default(),
             goto_line: None,
@@ -378,13 +380,17 @@ pub(crate) fn zoom_at(st: &mut State, rect: Rect, pointer: Pos2, distance: f32, 
 }
 
 impl State {
-    /// The lines of the G-code the preview is at, for the G-code tab to highlight: every line of the event that wrote the line of the step
+    /// The lines of the G-code of `sheet` the preview is at, for the G-code tab to highlight: every line of the event that wrote the line of the step
     /// in progress (through the source map, `gcodelink::lines_for_step`, whatever the post writes); `None` while the preview is not in step
     /// with this program.
-    pub fn gcode_lines(&self, tp: &crate::app::Toolpaths) -> Option<std::ops::Range<usize>> {
+    pub fn gcode_lines(
+        &self,
+        tp: &crate::app::Toolpaths,
+        sheet: ObjectId,
+    ) -> Option<std::ops::Range<usize>> {
         if tp.gen_stale()
             || self.ver != tp.state.out_ver
-            || self.built_part != self.part
+            || self.built != Some(sheet)
             || self.rp.moves.is_empty()
         {
             return None;
@@ -393,29 +399,16 @@ impl State {
             .cum
             .partition_point(|&c| c <= self.t + 1e-12)
             .min(self.rp.moves.len() - 1);
-        // 0 = the main stock, n = the n-th plug piece
-        let program = match self.part.checked_sub(1) {
-            Some(i) => tp.state.pieces.get(i).map(|pp| &pp.output),
-            None => tp.state.output.as_ref(),
-        };
+        let program = tp.state.of_sheet(sheet).map(|p| &p.output);
         let source = program.map_or(&[][..], |o| o.source.as_slice());
         patiocnc_core::gcodelink::lines_for_step(source, &self.step_lines, i)
     }
 }
 
 impl App {
-    /// The job the 3D view shows: the project itself, or one separate piece of stock (its stock and its shapes, in its own frame).
+    /// What the 3D view shows: the project itself, or of several sheets what is cut from one (in its own coordinates).
     pub fn v3_data(&self) -> &patiocnc_core::ProjectData {
-        match self
-            .ui
-            .v3
-            .part
-            .checked_sub(1)
-            .and_then(|i| self.tp.state.pieces.get(i))
-        {
-            Some(pp) => &pp.job.data,
-            None => self.doc.data(),
-        }
+        self.sheet_data().map_or(self.doc.data(), |d| d)
     }
 }
 
@@ -453,21 +446,11 @@ fn ensure_prep(app: &mut App, ctx: &egui::Context, key: PrepKey) {
     if app.ui.v3.prep.as_ref().is_some_and(|p| p.key == key) {
         return;
     }
-    let (data, out) = match key
-        .1
-        .checked_sub(1)
-        .and_then(|i| app.tp.state.pieces.get(i))
-    {
-        Some(pp) => (Arc::new(pp.job.data.clone()), Some(pp.output.clone())),
-        None => (
-            app.tp
-                .state
-                .out_from
-                .clone()
-                .unwrap_or_else(|| app.doc.edit_snapshot()),
-            app.tp.state.output.clone(),
-        ),
-    };
+    let st = &app.tp.state;
+    let data = (app.sheet_data().cloned())
+        .or_else(|| st.out_from.clone())
+        .unwrap_or_else(|| app.doc.edit_snapshot());
+    let out = st.of_sheet(key.1).map(|p| p.output.clone());
     let hid = key.2.clone();
     let cancel = Cancel::new();
     let worker_cancel = cancel.clone();
@@ -504,14 +487,10 @@ pub fn prepare(app: &mut App, ctx: &egui::Context) {
         app.ui.v3.prep = None;
         return;
     }
-    let part = if app.ui.v3.part <= app.tp.state.pieces.len() {
-        app.ui.v3.part
-    } else {
-        0
-    };
-    let key = (app.tp.state.out_ver, part, hidden(app));
+    app.note_empty_sheet();
+    let key = (app.tp.state.out_ver, app.active_sheet(), hidden(app));
     let st = &app.ui.v3;
-    let built = st.sim.is_some() && st.ver == key.0 && st.built_part == part && st.hid == key.2;
+    let built = st.sim.is_some() && st.ver == key.0 && st.built == Some(key.1) && st.hid == key.2;
     if built {
         app.ui.v3.prep = None;
     } else {
@@ -553,15 +532,13 @@ fn status_card(ui: &mut Ui, rect: Rect, text: &str, loading: bool) {
 
 /// Keep the simulation in step with the toolpath and the playback position.
 fn sync(app: &mut App, ctx: &egui::Context) {
+    app.note_empty_sheet();
     let stale = app.gen_stale();
     app.ui.v3.loading = stale;
     app.ui.v3.prep_failed = false;
     if stale {
         app.ui.v3.prep = None;
         return;
-    }
-    if app.ui.v3.part > app.tp.state.pieces.len() {
-        app.ui.v3.part = 0;
     }
     let hid = hidden(app);
     let st = &mut app.ui.v3;
@@ -570,19 +547,25 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         st.goto_op = None;
     }
     if let Some(id) = st.goto_op {
-        let mut pieces = app.tp.state.pieces.iter();
-        let piece = pieces.position(|pp| pp.job.op_id == id);
-        st.part = piece.map_or(0, |i| i + 1);
-        app.tp.state.gcode_part = st.part;
+        // the active sheet when the operation cuts there too, else the first that it is cut from
+        let made = &app.tp.state;
+        let op = (made.out_from.as_ref()).and_then(|d| d.ops.iter().position(|o| o.id == id));
+        let cut = |p: &&SheetPart| p.output.moves.iter().any(|m| Some(m.op) == op);
+        let here = made.of_sheet(app.active_sheet()).filter(cut);
+        let on = here.or_else(|| made.first.iter().chain(&made.others).find(cut));
+        if let Some(sheet) = on.map(|p| p.id) {
+            app.set_active_sheet(sheet);
+            app.note_empty_sheet();
+        }
     }
+    let sheet = app.active_sheet();
     let st = &app.ui.v3;
-    let same_output =
-        st.sim.is_some() && st.ver == app.tp.state.out_ver && st.built_part == st.part;
+    let same_output = st.sim.is_some() && st.ver == app.tp.state.out_ver && st.built == Some(sheet);
     let only_hid = same_output && st.hid != hid;
     let rebuild = !same_output || only_hid;
     let mut made = None;
     if BACKGROUND && rebuild {
-        let key = (app.tp.state.out_ver, st.part, hid.clone());
+        let key = (app.tp.state.out_ver, sheet, hid.clone());
         ensure_prep(app, ctx, key);
         let st = &mut app.ui.v3;
         match st.prep.as_ref().map(|p| p.job.poll()) {
@@ -602,20 +585,13 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     } else {
         app.ui.v3.prep = None;
     }
-    let (data, out) = match app
-        .ui
-        .v3
-        .part
-        .checked_sub(1)
-        .and_then(|i| app.tp.state.pieces.get(i))
-    {
-        Some(pp) => (&pp.job.data, Some(&pp.output)),
-        None => (app.doc.data(), app.tp.state.output.as_ref()),
-    };
+    let out = app.tp.state.of_sheet(sheet).map(|p| &p.output);
+    let own = app.sheet_data().cloned();
+    let data = own.as_deref().unwrap_or(app.doc.data());
     let st = &mut app.ui.v3;
     if rebuild {
-        let other_part = st.built_part != st.part;
-        let was_end = st.t >= st.total - 1e-9 || other_part;
+        let other_sheet = st.built != Some(sheet);
+        let was_end = st.t >= st.total - 1e-9 || other_sheet;
         let frac = if st.total > 0.0 { st.t / st.total } else { 0.0 };
         let Prepared {
             sim,
@@ -630,8 +606,8 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         st.hid = hid;
         st.gen += 1;
         st.went = None;
-        let made = app.tp.state.out_from.as_ref().filter(|_| st.part == 0);
-        let made = made.map_or(&data.ops, |from| &from.ops);
+        // every sheet's program keeps the project's operation numbers
+        let made = (app.tp.state.out_from.as_ref()).map_or(&data.ops, |from| &from.ops);
         st.ops = made.iter().map(|o| o.id).collect();
         // the old program's toolpath mesh can never be shown again (its key holds the old `gen`): free it now, not at the next draw
         drop_toolpath_mesh(ctx);
@@ -649,11 +625,11 @@ fn sync(app: &mut App, ctx: &egui::Context) {
             st.t.min(st.total)
         };
         st.ver = app.tp.state.out_ver;
-        if other_part {
+        if other_sheet {
             st.framed = false;
             st.playing = false;
         }
-        st.built_part = st.part;
+        st.built = Some(sheet);
         if st.total > 0.0 {
             if let Some(f) = st.init_frac.take() {
                 st.t = if f < 0.0 {
@@ -671,7 +647,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
     }
     let rp = st.rp.clone();
     let moves: &[Move] = &rp.moves;
-    if st.built_part == st.part {
+    if st.built == Some(sheet) {
         // a warning points at one of the generator's moves; the same place in the text's steps is the first one of that operation and pass that passes through it
         if let Some(mv) = st.goto_mv.take() {
             let at = out
@@ -705,7 +681,7 @@ fn sync(app: &mut App, ctx: &egui::Context) {
         }
     }
     // a line of the G-code was clicked: go to where the machine is just before it runs the event of that line (the source map)
-    if st.built_part == st.part && out.is_some() {
+    if st.built == Some(sheet) && out.is_some() {
         if let Some(line) = st.goto_line.take() {
             let step = patiocnc_core::gcodelink::step_for_line(
                 out.map_or(&[][..], |o| o.source.as_slice()),
@@ -1016,30 +992,12 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         status_card(ui, rect, tr("Preparing the 3D preview…"), true);
     }
 
-    // a job with plugs on separate pieces of stock: which piece the preview shows. It comes with the program, so under every window
-    if !app.tp.state.pieces.is_empty() {
-        let names = app.tp.piece_names(app.doc.data());
-        let mut part = app.ui.v3.part;
-        egui::Area::new(egui::Id::unique("v3_part")).order(crate::notices::layer().order).pivot(egui::Align2::LEFT_BOTTOM).fixed_pos(Pos2::new(rect.left() + 12.0, above_bottom - 8.0)).show(&ctx, |ui| {
-            // the two tabs, or a list when there are more pieces or the view is too narrow for both tabs (a 2D + 3D view in Italian)
-            let pad = 2.0 * ui.spacing().button_padding.x + 8.0;
-            let tabs_w = crate::panels::tw(ui, tr("Main stock")) + crate::panels::tw(ui, tr("Plug piece")) + 2.0 * pad;
-            if names.len() == 1 && tabs_w <= rect.width() - 24.0 {
-                let (c, _) = crate::zoomcard::seg2(ui, [tr("Main stock"), tr("Plug piece")], [tr("Shows the main stock, where the pocket is cut"), tr("Shows the separate piece of stock the plug is cut from (its own G-code file)")], part.min(1));
-                if let Some(i) = c { part = i; }
-            } else {
-                egui::ComboBox::from_id_salt("v3_part_pick").selected_text(if part == 0 { tr("Main stock").to_string() } else { names[part - 1].clone() }).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut part, 0, tr("Main stock"));
-                    for (i, n) in names.iter().enumerate() { ui.selectable_value(&mut part, i + 1, n.as_str()); }
-                });
-            }
-        });
-        if app.ui.v3.part != part {
-            app.ui.v3.part = part;
-            ctx.request_repaint();
-            return;
-        }
-    }
+    sheet_label(
+        &ctx,
+        app,
+        Pos2::new(rect.left() + 12.0, above_bottom - 8.0),
+        rect.width() - 24.0,
+    );
     if !renderer_ready || app.ui.v3.loading || app.ui.v3.prep_failed {
         return;
     }
@@ -1302,7 +1260,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         if let Some(r) = app
             .ui
             .v3
-            .gcode_lines(&app.tp)
+            .gcode_lines(&app.tp, app.active_sheet())
             .filter(|_| !app.ui.v3.hide_step)
         {
             let st = &app.ui.v3;
@@ -1333,7 +1291,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
             0
         };
         for i in (0..found)
-            .filter(|&i| app.tp.state.checks.part(i) == Some(app.ui.v3.part))
+            .filter(|&i| app.sheet_of_finding(i) == Some(app.active_sheet()))
             .filter(|_| !app.ui.v3.hide_checks)
         {
             let Some(f) = app.tp.state.checks.get(i) else {
@@ -1680,7 +1638,7 @@ pub fn preview(ui: &mut Ui, app: &mut App) {
         );
         painter.circle_filled(c + Vec2::new(0.0, 4.0), 1.1, Color32::WHITE);
         painter.galley(r.left_top() + Vec2::new(36.0, 10.0), g, col);
-    } else if rp_arc.moves.is_empty() {
+    } else if rp_arc.moves.is_empty() && !sheet::uncut(app) {
         painter.text(
             clear.center_top() + Vec2::new(0.0, 14.0),
             egui::Align2::CENTER_TOP,
@@ -1809,7 +1767,7 @@ impl ToolpathStyle {
 #[derive(Clone, PartialEq)]
 struct Toolpath3dMeshKey {
     v3_gen: u64,
-    part: usize,
+    sheet: Option<ObjectId>,
     done: usize,
     yaw_bits: u32,
     pitch_bits: u32,
@@ -1825,7 +1783,7 @@ impl Toolpath3dMeshKey {
     fn new(st: &State, done: usize, rect: Rect, style: ToolpathStyle) -> Self {
         Self {
             v3_gen: st.gen,
-            part: st.part,
+            sheet: st.built,
             done,
             yaw_bits: st.yaw.to_bits(),
             pitch_bits: st.pitch.to_bits(),
@@ -2857,8 +2815,8 @@ mod toolpath_mesh_tests {
                 size: Vec2::new(1600.0, 1000.0),
             }
         }
-        /// Two inlays, each plug cut from its own piece of stock: three parts (the main stock and two plug pieces).
-        fn with_pieces() -> Rig {
+        /// Two inlays, each plug cut from a sheet of its own: three parts.
+        fn with_sheets() -> Rig {
             use patiocnc_core::shapes;
             let mut app = App::new(None);
             app.edit(None, |d| {
@@ -2875,10 +2833,15 @@ mod toolpath_mesh_tests {
                     let o = &app.doc.data().ops;
                     (o[o.len() - 2].id, o[o.len() - 1].id)
                 };
-                let pc = patiocnc_core::pieces::default_piece(&app.doc.data().stock);
-                app.edit(None, |d| {
-                    shapes::put_plug_on_piece(d, pocket, plug, Some(pc))
-                });
+                let own = patiocnc_core::sheets::plug_stock(&app.doc.data().stock);
+                let to = patiocnc_core::sheets::PlugPlace::New(own);
+                let r = patiocnc_core::commands::project::put_plug_on_sheet(
+                    &mut app.doc,
+                    pocket,
+                    plug,
+                    &to,
+                );
+                assert!(r.is_ok());
             }
             app.after_doc_edit();
             crate::fuzz::settle(&mut app).expect("the toolpath settles");
@@ -2907,7 +2870,7 @@ mod toolpath_mesh_tests {
                 if st.sim.is_some()
                     && !st.catching_up
                     && st.ver == self.app.tp.state.out_ver
-                    && st.built_part == st.part
+                    && st.built == Some(self.app.active_sheet())
                 {
                     break;
                 }
@@ -2923,22 +2886,22 @@ mod toolpath_mesh_tests {
         }
     }
 
-    /// What the view shows can come after a window was opened, the switch between the pieces with a new program and the cube with the
+    /// What the view shows can come after a window was opened, the name of the sheet with a second one and the cube with the
     /// stage: it stays under it.
     #[test]
-    fn the_switch_of_the_pieces_and_the_cube_are_never_over_a_window() {
-        let mut r = Rig::with_pieces();
-        let pieces = std::mem::take(&mut r.app.tp.state.pieces);
+    fn the_name_of_the_sheet_and_the_cube_are_never_over_a_window() {
+        let mut r = Rig::with_sheets();
+        let others = std::mem::take(&mut r.app.tp.state.others);
         r.app.ui.step = crate::app::Step::Design;
         r.app.ui.win.export = true;
         r.settle();
-        r.app.tp.state.pieces = pieces;
+        r.app.tp.state.others = others;
         r.app.ui.step = crate::app::Step::Export;
         r.settle();
         assert!(r.app.ui.win.export);
         let layers: Vec<_> = r.ctx.memory(|m| m.layer_ids().collect());
         let window = layers.iter().position(|l| l.order == egui::Order::Middle);
-        for part in ["v3_part", "viewcube"] {
+        for part in ["v3_sheet", "viewcube"] {
             let id = egui::Id::unique(part);
             assert!(r.ctx.memory(|m| m.area_rect(id)).is_some(), "{part}");
             let at = layers.iter().position(|l| l.id == id).unwrap();
@@ -3011,18 +2974,19 @@ mod toolpath_mesh_tests {
         assert_eq!(retained(&r.ctx), 1, "one mesh in egui's memory all along");
     }
 
-    /// A job with plugs on separate stock: every part viewed leaves no mesh behind but the one on screen.
+    /// A job with several sheets: every part viewed leaves no mesh behind but the one on screen.
     #[test]
     fn toolpath_3d_mesh_cache_keeps_one_entry_across_parts() {
-        let mut r = Rig::with_pieces();
+        let mut r = Rig::with_sheets();
         r.settle();
-        let parts = r.app.tp.state.pieces.len() + 1;
-        assert!(parts >= 3, "the fixture cuts plugs from separate stock");
+        let parts = r.app.tp.state.others.len() + 1;
+        assert!(parts >= 3, "the fixture cuts plugs from their own sheets");
         for part in (1..parts).chain([0]) {
-            r.app.ui.v3.part = part;
+            let sheet = r.app.tp.state.part(part).unwrap().id;
+            r.app.set_active_sheet(sheet);
             r.settle();
             let c = cached(&r.ctx).expect("a mesh for the part on screen");
-            assert_eq!(c.key.part, part);
+            assert_eq!(c.key.sheet, Some(sheet));
             assert_eq!(
                 retained(&r.ctx),
                 1,
@@ -3041,31 +3005,51 @@ mod toolpath_mesh_tests {
         }
     }
 
-    /// The plug piece on screen is deleted: the camera goes to the part that takes its place, as it does when that is picked.
+    /// A sheet that nothing is cut from any more stays on screen as the bare board it is. When the sheet itself goes, the camera goes to
+    /// the one that takes its place.
     #[test]
-    fn the_camera_leaves_a_piece_that_is_gone() {
-        let mut r = Rig::with_pieces();
+    fn the_view_shows_an_empty_sheet_and_leaves_one_that_is_gone() {
+        let mut r = Rig::with_sheets();
         r.app.edit(None, |d| {
-            for piece in d.ops.iter_mut().filter_map(|o| o.p.piece.as_mut()) {
-                (piece.w, piece.h) = (90.0, 80.0);
+            for sheet in &mut d.sheets {
+                sheet.stock.h += 90.0;
             }
         });
         r.app.after_doc_edit();
         crate::fuzz::settle(&mut r.app).expect("the toolpath settles");
         r.settle();
         let main = r.app.ui.v3.target;
-        r.app.ui.v3.part = 1;
+        let on = r.app.tp.state.others[0].id;
+        r.app.set_active_sheet(on);
         r.settle();
-        assert_ne!(r.app.ui.v3.target, main, "the piece has another size");
-        let plug = r.app.tp.state.pieces[0].job.op_id;
+        let there = r.app.ui.v3.target;
+        assert_ne!(there, main, "the sheet has another size");
+        let ops = &r.app.doc.data().ops;
+        let plug = ops.iter().find(|o| o.p.sheet == Some(on)).unwrap().id;
         r.app.edit(None, |d| {
+            // one that is still called "Plug" goes with its plug
+            let sheet = d.sheets.iter_mut().find(|s| s.id == on).unwrap();
+            sheet.stock.name = "Oak".into();
             patiocnc_core::shapes::remove_operation(d, plug);
         });
         r.app.after_doc_edit();
         crate::fuzz::settle(&mut r.app).expect("the toolpath settles");
         r.settle();
         let v3 = &r.app.ui.v3;
-        assert_eq!((v3.part, v3.built_part, v3.target), (0, 0, main));
+        assert_eq!((v3.built, v3.target), (Some(on), there));
+        assert!(v3.rp.moves.is_empty() && v3.total == 0.0);
+        let sheets = patiocnc_core::sheets::all(r.app.doc.data());
+        let board = sheets.iter().find(|s| s.id == on).unwrap().stock;
+        assert_eq!(
+            (&r.app.v3_data().stock, r.app.v3_data().loops.len()),
+            (board, 0)
+        );
+        r.app.edit(None, |d| d.sheets.retain(|s| s.id != on));
+        r.app.after_doc_edit();
+        crate::fuzz::settle(&mut r.app).expect("the toolpath settles");
+        r.settle();
+        let v3 = &r.app.ui.v3;
+        assert_eq!((v3.built, v3.target), (Some(ObjectId::NONE), main));
     }
 
     /// Opening another project frees the old mesh as soon as the 3D view is closed, and a new `gen` keeps an open view from using it.
@@ -3153,7 +3137,7 @@ mod toolpath_mesh_tests {
         );
         let states: [Tweak<State>; 10] = [
             ("gen", |s| s.gen += 1),
-            ("part", |s| s.part += 1),
+            ("sheet", |s| s.built = Some(ObjectId::NONE)),
             ("yaw", |s| s.yaw += 0.01),
             ("pitch", |s| s.pitch += 0.01),
             ("dist", |s| s.dist += 1.0),
@@ -3505,7 +3489,7 @@ mod toolpath_mesh_tests {
         );
     }
 
-    /// Release only, `--ignored`: the busy 212k-move project of `perf.rs` and an inlay job with plug pieces. Prints the mesh size, what
+    /// Release only, `--ignored`: the busy 212k-move project of `perf.rs` and an inlay job with several sheets. Prints the mesh size, what
     /// the per-frame copy costs, what egui's memory holds after viewing every part with one slot versus the first version's slot per
     /// part, and the process's memory.
     #[test]
@@ -3610,12 +3594,13 @@ mod toolpath_mesh_tests {
             status("VmRSS:"),
             status("VmHWM:")
         );
-        let mut r = Rig::with_pieces();
+        let mut r = Rig::with_sheets();
         r.settle();
-        let parts = r.app.tp.state.pieces.len() + 1;
+        let parts = r.app.tp.state.others.len() + 1;
         let mut per_part = vec![];
         for part in (0..parts).chain([0]) {
-            r.app.ui.v3.part = part;
+            let sheet = r.app.tp.state.part(part).unwrap().id;
+            r.app.set_active_sheet(sheet);
             r.settle();
             let c = cached(&r.ctx).unwrap();
             if per_part.len() < parts {

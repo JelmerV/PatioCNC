@@ -149,7 +149,7 @@ What the measurement does not see: the plug is seated as one rigid piece and nev
 One piece of each wood, both cut with the same two bits and the app's defaults:
 
 - **Shapes**: a 25 mm square, a triangle with 30 mm sides, and a stroke 5 mm wide and 30 mm long, 10 mm apart. Select all three and press Inlay.
-- **Wood**: 110 × 50 mm, at least 10 mm thick, for the pocket; a contrasting piece of the same size, 6 mm or thicker, for the plug (tick *Cut from a separate piece*).
+- **Wood**: 110 × 50 mm, at least 10 mm thick, for the pocket; a contrasting piece of the same size, 6 mm or thicker, for the plug (*Cut from*: *New sheet*).
 - **Bits**: a 60° V-bit with a sharp point and a 1/8 inch (3.175 mm) flat end mill.
 - **Depth** 3 mm, **room under the plug** 0.3 mm.
 

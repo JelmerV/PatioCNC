@@ -6,9 +6,8 @@ use super::*;
 use crate::app::{Chrome, Document, Toolpaths};
 use crate::fields::{combo, combo_width, row::Section};
 use crate::theme::space;
+use patiocnc_core::ids::ObjectId;
 use patiocnc_core::split::Split;
-use patiocnc_core::toolpath::Output;
-use std::sync::Arc;
 
 /// What the summary shows that is worked out elsewhere.
 pub(super) struct Facts {
@@ -17,6 +16,28 @@ pub(super) struct Facts {
     pub sheet_pending: bool,
     /// Why there can be no setup sheet now.
     pub no_sheet: Option<String>,
+    /// The active sheet: what is said about one program is about its.
+    pub sheet: ObjectId,
+    /// All sheets, when there are several.
+    pub sheets: Vec<SheetLine>,
+}
+
+/// One of several sheets.
+pub(super) struct SheetLine {
+    pub id: ObjectId,
+    pub name: String,
+    /// How long its program takes, minutes. `None` when nothing is cut from it.
+    pub time: Option<f64>,
+}
+
+impl Facts {
+    /// Whose program is shown, when there are several sheets.
+    fn sheet_name(&self, ui: &mut Ui) {
+        if let Some(on) = self.sheets.iter().find(|s| s.id == self.sheet) {
+            let name = egui::RichText::new(&on.name).strong();
+            (ui.add(egui::Label::new(name).truncate())).on_hover_text(&on.name);
+        }
+    }
 }
 
 /// What a click in the panel asks of the window.
@@ -39,7 +60,7 @@ pub(super) fn show(
     match chrome.export_tab {
         ExportTab::Export => summary(ui, doc, tp, chrome, facts),
         ExportTab::Gcode => {
-            gcode(ui, doc, tp, chrome, &facts.drawn);
+            gcode(ui, tp, chrome, facts);
             None
         }
         ExportTab::Notes => notes_panel(ui, doc).then_some(Ask::Edited),
@@ -104,45 +125,14 @@ fn older(tp: &Toolpaths) -> Option<&'static str> {
     crate::notices::outdated(tp).filter(|_| tp.gen_stale())
 }
 
-/// The program the tabs read: the main one, or that of the plug piece picked here.
-fn program(ui: &mut Ui, doc: &Document, tp: &mut Toolpaths) -> Option<Arc<Output>> {
-    tp.state.output.as_ref()?;
-    let n = tp.state.pieces.len();
-    if tp.state.gcode_part > n {
-        tp.state.gcode_part = 0;
-    }
-    if n > 0 {
-        let pieces = tp.piece_names(doc.data());
-        let part = &mut tp.state.gcode_part;
-        if n == 1 {
-            let (c, _) = crate::zoomcard::seg2(
-                ui,
-                [tr("Main stock"), tr("Plug piece")],
-                [tr("The G-code for the main stock"), tr("The G-code for the separate piece the plug is cut from (its own file, its own work zero)")],
-                *part,
-            );
-            *part = c.unwrap_or(*part);
-        } else {
-            let mut names = vec![tr("Main stock").to_owned()];
-            names.extend(pieces);
-            egui::ComboBox::from_id_salt("gcode_part_pick")
-                .selected_text(names[*part].as_str())
-                .show_ui(ui, |ui| {
-                    for (i, name) in names.iter().enumerate() {
-                        ui.selectable_value(part, i, name.as_str());
-                    }
-                });
-        }
-        ui.add_space(space::S);
-    }
-    tp.shown_program().cloned()
-}
-
 /// Why there is no program, and what to do about it.
 fn no_program(ui: &mut Ui, tp: &Toolpaths) {
     match &tp.state.gen_error {
         Some(e) => {
             crate::msg::line(ui, Level::Error, e);
+        }
+        None if tp.state.output.is_some() && !tp.gen_stale() => {
+            ui.weak(tr("Nothing is cut from this sheet."));
         }
         None => {
             let why = patiocnc_core::why::toolpath(false, tp.gen_stale(), None);
@@ -180,7 +170,7 @@ fn summary(
     chrome: &mut Chrome,
     facts: &Facts,
 ) -> Option<Ask> {
-    let out = program(ui, doc, tp);
+    let out = tp.state.of_sheet(facts.sheet).map(|p| p.output.clone());
     let old = older(tp);
     let mut edited = false;
     let sheet = ui.spacing().interact_size.y + 2.0 * space::M;
@@ -193,17 +183,26 @@ fn summary(
             if counts(ui, tp, &facts.drawn) {
                 chrome.open_checks();
             }
-            if out.is_some() {
+            let any = tp.state.output.is_some();
+            if any && !facts.sheets.is_empty() && part(ui, "all_sheets", tr("All sheets"), |_| old)
+            {
+                all_sheets(ui, facts, old.is_some());
+            }
+            if any {
                 let ctx = ui.ctx().clone();
                 let mut word = None;
                 let open = part(ui, "summary", tr("What this will do"), |open| {
-                    let read = !open || tp.read_summary(&ctx, doc);
-                    let behind = !read && tp.summary_lines().is_some();
+                    let read = !open || out.is_none() || tp.read_summary(&ctx, facts.sheet);
+                    let behind = !read && tp.summary_lines(facts.sheet).is_some();
                     word = old.or(behind.then(|| tr("Reading the program…")));
                     word
                 });
                 if open {
-                    what_it_does(ui, tp.summary_lines(), word.is_some());
+                    facts.sheet_name(ui);
+                    match out {
+                        Some(_) => what_it_does(ui, tp.summary_lines(facts.sheet), word.is_some()),
+                        None => no_program(ui, tp),
+                    }
                 }
             }
             if part(ui, "output", tr("Output"), |_| None) {
@@ -245,6 +244,34 @@ fn counts(ui: &mut Ui, tp: &Toolpaths, drawn: &crate::checkui::Drawn) -> bool {
         ui.data_mut(|d| d.insert_temp(id, line.response.rect.height()));
     }
     line.inner
+}
+
+/// How long the program of each sheet takes, and all of them together. The active one is marked.
+fn all_sheets(ui: &mut Ui, facts: &Facts, old: bool) {
+    let total: f64 = facts.sheets.iter().filter_map(|s| s.time).sum();
+    let mut row = |name: &str, time: Option<f64>, strong: bool| {
+        ui.horizontal(|ui| {
+            let look = |t: egui::RichText| match (old, strong) {
+                (true, _) => t.weak(),
+                (_, true) => t.strong(),
+                _ => t,
+            };
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                match time {
+                    Some(t) => ui.label(look(egui::RichText::new(crate::app::fmt_time(t)))),
+                    None => ui.weak(tr("nothing is cut")),
+                };
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(look(egui::RichText::new(name))).truncate())
+                        .on_hover_text(name);
+                });
+            });
+        });
+    };
+    for s in &facts.sheets {
+        row(&s.name, s.time, s.id == facts.sheet);
+    }
+    row(tr("Total"), Some(total), true);
 }
 
 /// What the program does, from start to end. The lines of a program before it stay, as `old`, until its own are read.
@@ -309,10 +336,7 @@ fn output(ui: &mut Ui, doc: &mut Document, export_split: &mut Split, can_split: 
     let mut system = d.wcs_name().to_owned();
     let splits = crate::exportui::OPTIONS.map(|(mode, label, _)| (mode.id(), label));
     let mut split = export_split.id().to_owned();
-    let about = crate::exportui::OPTIONS
-        .iter()
-        .find(|(mode, _, _)| mode == export_split)
-        .map_or("", |(_, _, about)| tr(about));
+    let about = crate::exportui::about(d, *export_split);
     let mut rows = Section::new("job_output");
     if systems > 1 {
         rows = rows
@@ -363,14 +387,12 @@ fn setup_sheet(ui: &mut Ui, facts: &Facts) -> bool {
         .clicked()
 }
 
-fn gcode(
-    ui: &mut Ui,
-    doc: &Document,
-    tp: &mut Toolpaths,
-    chrome: &mut Chrome,
-    drawn: &crate::checkui::Drawn,
-) {
-    let Some(o) = program(ui, doc, tp) else {
+fn gcode(ui: &mut Ui, tp: &mut Toolpaths, chrome: &mut Chrome, facts: &Facts) {
+    let out = tp.state.of_sheet(facts.sheet).map(|p| p.output.clone());
+    if tp.state.output.is_some() {
+        facts.sheet_name(ui);
+    }
+    let Some(o) = out else {
         return no_program(ui, tp);
     };
     let old = older(tp);
@@ -378,7 +400,7 @@ fn gcode(
         ui.strong(tr_f("G-code ({n} lines)", &[("n", &o.lines.len())]));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let why = patiocnc_core::why::toolpath(true, tp.gen_stale(), None);
-            let tip = if tp.state.pieces.is_empty() {
+            let tip = if tp.state.others.is_empty() {
                 tr("Copy the G-code to the clipboard")
             } else {
                 tr("Copy the G-code shown to the clipboard")
@@ -389,7 +411,7 @@ fn gcode(
                 .on_disabled_hover_text(why.map(tr).unwrap_or_default());
             if copy.clicked() {
                 ui.ctx().copy_text(o.gcode());
-                match crate::checkui::counts::copied(tp, drawn) {
+                match crate::checkui::counts::copied(tp, &facts.drawn) {
                     (Level::Info, said) => chrome.note = Some(said),
                     (level, said) => chrome.say(level, said),
                 }
@@ -402,8 +424,7 @@ fn gcode(
     ui.add_space(space::XS);
     // the lines of the event the 3D preview is at are highlighted (the source map links them, `gcodelink`); a click on a line takes the
     // preview there
-    let part = tp.state.gcode_part;
-    let now = chrome.v3.gcode_lines(tp).filter(|_| chrome.v3.part == part);
+    let now = chrome.v3.gcode_lines(tp, facts.sheet);
     let first = now.as_ref().map(|r| r.start);
     let moved = first != tp.state.gcode_seen;
     tp.state.gcode_seen = first;
@@ -451,7 +472,6 @@ fn gcode(
         }
     });
     if let Some(i) = clicked {
-        chrome.v3.part = part;
         chrome.v3.goto_line = Some(i);
         chrome.show_in_3d();
     }

@@ -1,6 +1,8 @@
 use super::*;
 use egui::{Pos2, Rect};
 
+mod sheets;
+
 /// Draw the inspector by itself so the Checks button in the main header cannot
 /// masquerade as the one pinned next to this operation's result.
 fn draw(ctx: &egui::Context, app: &mut App, height: f32) -> Vec<(String, Pos2)> {

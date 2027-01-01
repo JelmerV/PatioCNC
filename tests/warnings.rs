@@ -4,10 +4,10 @@ use patiocnc_core::checks::{job, Kind};
 use patiocnc_core::model::Clamp;
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::setupsheet::{html, SheetInfo};
-use patiocnc_core::{load_project, parts, pieces, save_project, shapes, Units};
+use patiocnc_core::{load_project, parts, save_project, shapes, sheets, Units};
 use std::process::Command;
 
-/// Two operations with a clamp in the way, one of them far into the table; a V-carved inlay whose plug is cut from a thin piece of
+/// Two operations with a clamp in the way, one of them far into the table; a V-carved inlay whose plug is cut from a thin sheet of
 /// its own; an open shape on an operation that needs closed ones; and a group that is not cut.
 fn project() -> patiocnc_core::model::ProjectFile {
     let load = |text| load_project(text).unwrap();
@@ -25,9 +25,8 @@ fn project() -> patiocnc_core::model::ProjectFile {
     shapes::add_inlay(d, &[round].into_iter().collect());
     let n = d.ops.len();
     let (pocket, plug) = (d.ops[n - 2].id, d.ops[n - 1].id);
-    let mut piece = pieces::default_piece(&d.stock);
-    piece.t = 1.;
-    shapes::put_plug_on_piece(d, pocket, plug, Some(piece));
+    shapes::put_plug_on_sheet(d, pocket, plug, &sheets::PlugPlace::OwnBoard).unwrap();
+    d.sheets[0].stock.t = 1.;
     d.ops[0].p.depth = d.stock.t + 2.;
     d.ops[1].p.kind = OpKind::Pocket;
     let open = shapes::new_poly(&[[5., 5.], [15., 9.]], false, Some(d.ops[1].id));
@@ -56,7 +55,7 @@ fn the_command_line_and_the_setup_sheet_say_every_warning_of_the_job() {
     std::fs::write(&path, save_project(&project()).unwrap()).unwrap();
     let f = load_project(&std::fs::read_to_string(&path).unwrap()).unwrap();
     for units in [Units::Metric, Units::Imperial] {
-        let made = pieces::generate_parts(&f.data, units).unwrap();
+        let made = sheets::generate(&f.data, units).unwrap();
         let all = job::warnings(&f.data, &made);
         let kinds = [
             Kind::Clamp,
@@ -69,11 +68,10 @@ fn the_command_line_and_the_setup_sheet_say_every_warning_of_the_job() {
         }
         assert!(all.iter().any(|(part, _)| *part == 1), "{all:#?}");
         let said: Vec<String> = (all.iter())
-            .map(|(part, f)| job::sentence(&made, *part, f, units, &[]))
+            .map(|(_, w)| job::sentence(&f.data, w, units, &[]))
             .collect();
-        assert!(said
-            .iter()
-            .any(|s| s.starts_with("Plug piece (operation 4): ")));
+        let plug = format!("{}: ", sheets::label(&f.data, 1));
+        assert!(said.iter().any(|s| s.starts_with(&plug)), "{said:#?}");
 
         // in the job's own unit
         let mm = said.iter().any(|s| s.contains(" mm"));

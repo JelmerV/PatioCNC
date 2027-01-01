@@ -227,7 +227,8 @@ impl Wanted {
     }
 
     /// The sides of a fillet that is made again get longer and shorter with those of its source, and a place on one keeps its share of
-    /// it. Which side that is, only the corners it ends at say: another straight one in about the same direction will do.
+    /// it, but for what the corner beside it takes. Which side that is, only the corners it ends at say: another straight one in about the
+    /// same direction will do.
     fn or_same_share(&mut self, old: &Seen, new: &Seen) {
         let side = |l: &Line, k: usize| {
             let end = (k + 1) % l.nodes.len();
@@ -248,7 +249,7 @@ impl Wanted {
             let alike = was.flat_map(|a| {
                 let now = (0..m).map(|k| side(&new.line, k));
                 let now = now.filter(|b| {
-                    let same = (share(a, p) - share(*b, q)).abs() * far(b[0], b[1]) < CHANGED;
+                    let same = (share(a, p) - share(*b, q)).abs() * far(b[0], b[1]) < CUT_OFF;
                     on(*b, q) && long(&a) == long(b) && (same || !long(&a))
                 });
                 let along = now.map(|b| (dir(a), dir(b)));

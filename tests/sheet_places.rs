@@ -623,14 +623,15 @@ fn a_resize_on_another_sheet_keeps_the_places_as_on_the_first() {
                 large.loops.iter().map(|l| (l.id, l.clone())).collect();
             modify::resize_drag(&mut d, &sel, &orig, to(260.0), old).unwrap();
             d.end_continuous();
-            // (round corners keep their form neither way)
+            // (a corner radius follows the smaller of the two scales, both ways: it does not come back)
             if k == 0 {
                 same(&was, d.data(), "back");
             }
-            large
+            [large, d.data().clone()]
         };
-        let (mut one, two) = (resized(0.0), resized(EDGE));
-        shapes::translate(&mut one.loops[0], EDGE, 0.0);
-        same(&one, &two, &format!("{k}"));
+        for (mut one, two) in resized(0.0).into_iter().zip(resized(EDGE)) {
+            shapes::translate(&mut one.loops[0], EDGE, 0.0);
+            same(&one, &two, &format!("{k}"));
+        }
     }
 }

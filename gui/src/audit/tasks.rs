@@ -81,8 +81,11 @@ pub(crate) fn all() -> Vec<(String, Setup)> {
     out
 }
 
+/// A state of a tool: its name and what opens it.
+pub(crate) type Task = (&'static str, fn(&mut App));
+
 /// The tools that are not registered shape tools (`OWN_TOOLS`), in each state that shows other rows.
-pub(crate) fn own() -> Vec<(&'static str, fn(&mut App))> {
+pub(crate) fn own() -> Vec<Task> {
     use patiocnc_core::shapes::{linked::Feature, LinkedOffset, OffsetSide};
     fn on_all(a: &mut App, w: ToolWin) {
         a.ui.step = crate::app::Step::Design;

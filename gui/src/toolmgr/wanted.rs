@@ -15,15 +15,17 @@ pub enum Wanted {
 impl App {
     /// Opens the tool library for a tool list, on the tool chosen there now.
     pub fn open_tool_library(&mut self, wanted: Wanted) {
-        let now =
-            match wanted {
-                Wanted::Operation(id, s) => (self.doc.data().ops.iter().find(|o| o.id == id))
-                    .and_then(|o| match edit::get(&o.p, s, &FieldContext::default()) {
-                        Some(FieldValue::Tool(Some(tool))) => Some(tool),
-                        _ => Some(o.p.tool.clone()),
-                    }),
-                Wanted::Surface => self.tools.surface.spec.as_ref().map(|s| s.tool.clone()),
-            };
+        let now = match wanted {
+            Wanted::Operation(id, s) => {
+                (self.doc.data().ops.iter().find(|o| o.id == id)).map(|o| {
+                    match edit::get(&o.p, s, &FieldContext::default()) {
+                        Some(FieldValue::Tool(Some(tool))) => tool,
+                        _ => o.p.tool.clone(),
+                    }
+                })
+            }
+            Wanted::Surface => self.tools.surface.spec.as_ref().map(|s| s.tool.clone()),
+        };
         if let Some(id) = now {
             self.libs.tool_sel = id;
         }

@@ -45,6 +45,7 @@ impl Screen {
 }
 
 type Flag = fn(&mut App) -> &mut bool;
+type Open<'a> = &'a dyn Fn(&mut App);
 
 #[test]
 fn escape_closes_every_window_that_has_nothing_to_cancel() {
@@ -128,11 +129,8 @@ fn every_window_stays_whole_below_the_header() {
 #[test]
 fn the_buttons_of_an_import_stay_on_screen() {
     use crate::imagechoice::Pick;
-    let picture = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../tests/data/sketch.png"
-    );
-    let windows: [(&str, &dyn Fn(&mut App)); 3] = [
+    let picture = concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/data/sketch.png");
+    let windows: [(&str, Open<'_>); 3] = [
         ("Import", &|a| a.import_picture_as(picture, Pick::Trace)),
         ("Import", &|a| a.import_picture_as(picture, Pick::Photo)),
         ("Place", &|a| {

@@ -2,7 +2,7 @@
 //! they do when the set is moved over sheets of one thickness and its sheet then gets the other, and the same is said.
 use crate::sheet_tools::{blank, board, doc, fingers_right, made_for, rect, slotted, work};
 use patiocnc_core::commands::panel::{self, Intent};
-use patiocnc_core::commands::{self, groups, modify, project, sheets as cmd};
+use patiocnc_core::commands::{self, groups, linked, modify, project, sheets as cmd};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{self, ObjectId};
@@ -11,7 +11,8 @@ use patiocnc_core::opkind::OpKind;
 use patiocnc_core::parts;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::FieldValue;
-use patiocnc_core::shapes::{self, places};
+use patiocnc_core::shapes::linked::Feature;
+use patiocnc_core::shapes::{self, places, LinkedOffset, OffsetSide};
 use patiocnc_core::tools::nest::on_sheets;
 use patiocnc_core::tools::{align, boxes, fingers, fit_joints, nest};
 
@@ -828,5 +829,68 @@ fn a_set_that_is_mirrored_or_moved_in_an_opened_group_keeps_its_places() {
             same(&want.1, &one.1, &what);
             assert_eq!(one.2, want.2, "{what}");
         }
+    }
+}
+
+/// What a linked feature on a plate brings after the plate is written itself: nothing is told twice.
+#[test]
+fn tabs_on_slots_that_go_are_told_once_beside_a_linked_feature() {
+    let steps: [Move; 3] = [
+        |d, s| by(d, s, EDGE),
+        |d, s| mirrored(d, s, true),
+        |d, s| {
+            for dx in [0.4 * EDGE, 0.6 * EDGE] {
+                commands::drag_selection(d, s, dx, 0.0).unwrap();
+            }
+            d.end_continuous();
+        },
+    ];
+    let thick = |d: &mut Document| {
+        let (on, stock) = (second(d), d.data().sheets[0].stock.clone());
+        cmd::set_stock(d, on, Stock { t: 12.0, ..stock }).unwrap();
+        d.take_follow_note()
+    };
+    for (grouped, (n, f)) in [false, true]
+        .into_iter()
+        .flat_map(|g| steps.iter().enumerate().map(move |s| (g, s)))
+    {
+        let what = format!("{n}, in a group {grouped}");
+        let mut start = divided([4.0, 4.0]);
+        let plates = start.data().loops.iter();
+        let plates = plates.filter(|l| l.name != PARTNER && shapes::points(l).len() > 8);
+        let plates: Vec<ObjectId> = plates.map(|l| l.id).collect();
+        for source in &plates {
+            let offset = LinkedOffset {
+                source: *source,
+                distance_mm: 3.0,
+                side: OffsetSide::Outside,
+            };
+            let made = linked::put(&mut start, None, Feature::Offset { offset }, None).unwrap();
+            made.value.unwrap();
+        }
+        let sel = match grouped {
+            true => in_a_group(&mut start),
+            false => all(start.data()),
+        };
+        let inside: usize = start.data().parts.iter().map(|p| p.loops.len()).sum();
+        assert_eq!(
+            if grouped { 20 + plates.len() } else { 0 },
+            inside,
+            "{what}"
+        );
+        let of = || doc(start.data().clone());
+        let (mut want, mut one) = (of(), of());
+        f(&mut want, &sel);
+        assert_eq!(want.take_follow_note(), None, "{what}");
+        let said = thick(&mut want).expect("a message");
+        assert_eq!(thick(&mut one), None, "{what}");
+        let (tabs, _) = gone(one.data(), want.data());
+        assert!(
+            said.contains(&format!("{tabs} holding tabs went")),
+            "{what}: {said}"
+        );
+        f(&mut one, &sel);
+        assert_eq!(one.take_follow_note(), Some(said), "{what}");
+        same_again(want.data(), one.data(), &what);
     }
 }

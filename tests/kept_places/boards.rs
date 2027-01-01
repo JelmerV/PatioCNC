@@ -3,17 +3,23 @@ use super::judge::Did;
 use super::seen::{self, Seen, P};
 use super::whole::each_moved;
 use super::Stage;
-use patiocnc_core::commands::{groups, sheets};
+use patiocnc_core::commands::{self, groups, sheets};
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::{LoopData, ProjectData, Sheet};
+use patiocnc_core::model::{Generated, LoopData, ProjectData, ShapeGroup, Sheet};
 use patiocnc_core::selection::{all_shown, Selection};
 use patiocnc_core::settings::FieldValue;
-use patiocnc_core::sheets::{all, holding, PlugPlace};
+use patiocnc_core::sheets::{all, holding, or_first, PlugPlace};
 use patiocnc_core::tools::nest::{self, on_sheets};
+use std::collections::BTreeMap;
 
-/// Divides the drawing over two or three sheets that lie side by side, some shapes on the first and some on another.
+/// Where the first sheet ends.
+pub const EDGE: f64 = 285.0;
+
+/// Divides the drawing over two or three sheets that lie side by side, some shapes on the first and some on another. With a box and
+/// other sets in it the sheets are higher, as those lie above the rest, and the second is thinner.
 pub fn divide(d: &mut ProjectData, seed: u64) {
-    (d.stock.w, d.stock.h) = (285.0, 430.0);
+    let boxed = seed.is_multiple_of(4);
+    (d.stock.w, d.stock.h) = (EDGE, if boxed { 1150.0 } else { 430.0 });
     let sheet = |x, y, w| {
         let mut stock = d.stock.clone();
         stock.w = w;
@@ -26,10 +32,61 @@ pub fn divide(d: &mut ProjectData, seed: u64) {
         }
     };
     let mut more = vec![sheet(290.0, 0.0, 330.0)];
+    if boxed {
+        more[0].stock.t -= 5.0;
+    }
     if seed % 4 == 3 {
         more.push(sheet(660.0, 0.0, 330.0));
     }
     d.sheets = more;
+}
+
+/// How thick the sheet is that each shape of a generated set was made for.
+fn made_for(d: &ProjectData) -> BTreeMap<ObjectId, f64> {
+    let mut out = BTreeMap::new();
+    let parts = d.parts.iter().map(|p| (&p.loops, &p.groups));
+    for (loops, groups) in parts.chain([(&d.loops, &d.groups)]) {
+        for l in loops {
+            let of = groups.iter().find(|g| l.grp == Some(g.id));
+            let set = match of.and_then(|g| g.generated.as_ref()) {
+                Some(Generated::Box(r)) => Some(r.t),
+                Some(Generated::FitJoints(r)) => Some(r.t),
+                _ => l.fj.as_ref().map(|f| f.depth),
+            };
+            out.extend(set.map(|t| (l.id, t)));
+        }
+    }
+    out
+}
+
+/// The shapes that `after` has for another thickness than `before`: those of a set that came to another sheet, or whose sheet got another
+/// thickness. A copy counts when nothing was made for its thickness.
+pub fn made_otherwise(before: &ProjectData, after: &ProjectData) -> Selection {
+    let (a, b) = (made_for(before), made_for(after));
+    let same = |id: &ObjectId, t: f64| match a.get(id) {
+        Some(was) => *was == t,
+        None => a.values().any(|was| *was == t),
+    };
+    (b.iter().filter(|(id, t)| !same(id, **t)))
+        .map(|x| *x.0)
+        .collect()
+}
+
+/// Those of them that are plates of a box.
+pub fn boxes_made_otherwise(before: &ProjectData, after: &ProjectData) -> Selection {
+    let parts = after.parts.iter().map(|p| (&p.loops, &p.groups));
+    let plates: Selection = (parts.chain([(&after.loops, &after.groups)]))
+        .flat_map(|(loops, groups)| {
+            let is = |g: &&ShapeGroup| matches!(g.generated, Some(Generated::Box(_)));
+            let boxes: Vec<i64> = groups.iter().filter(is).map(|g| g.id).collect();
+            (loops.iter())
+                .filter(move |l| l.grp.is_some_and(|g| boxes.contains(&g)))
+                .map(|l| l.id)
+        })
+        .collect();
+    let mut again = made_otherwise(before, after);
+    again.retain(|id| plates.contains(id));
+    again
 }
 
 impl Stage {
@@ -121,14 +178,60 @@ pub fn removed(s: &mut Stage) -> Option<Did> {
     each_moved(s, |_| true)
 }
 
+/// Brings a set that follows the thickness under it to another sheet, in one step or by a drag, or gives its sheet another thickness.
+pub fn set_over(s: &mut Stage) -> Option<Did> {
+    let d = s.doc.data();
+    let loose: Vec<ObjectId> = (made_for(d).into_keys())
+        .filter(|id| d.loops.iter().any(|l| l.id == *id))
+        .collect();
+    let one = s.r.of(&loose)?;
+    // all of it: on sheets of different thickness it stays as it was
+    let loops = &s.doc.data().loops;
+    let set = loops.iter().find(|l| l.id == one)?.grp;
+    let sel: Selection = (loops.iter())
+        .filter(|l| l.id == one || set.is_some() && l.grp == set)
+        .map(|l| l.id)
+        .collect();
+    let here = *holding(s.doc.data(), &sel).first()?;
+    let way = s.r.below(5);
+    if way == 0 {
+        let mut stock = or_first(s.doc.data(), here).stock.clone();
+        stock.t += s.r.of(&[-3.0, 4.0])?;
+        sheets::set_stock(&mut s.doc, here, stock).ok()?;
+        return each_moved(s, |_| true);
+    }
+    let views = all(s.doc.data());
+    let from = views.iter().find(|v| v.id == here)?;
+    let from = [from.x, from.y];
+    let others: Vec<(ObjectId, P)> = (views.iter().filter(|v| v.id != here))
+        .map(|v| (v.id, [v.x, v.y]))
+        .collect();
+    let (there, to) = s.r.of(&others)?;
+    let by = [to[0] - from[0], to[1] - from[1]];
+    match way {
+        1 => {
+            sheets::move_to_sheet(&mut s.doc, &sel, there).ok()?;
+        }
+        2 => {
+            for d in [0.4, 0.6].map(|k| by.map(|v| v * k)) {
+                commands::drag_selection(&mut s.doc, &sel, d[0], d[1]).ok()?;
+            }
+        }
+        _ => {
+            commands::translate_selection(&mut s.doc, &sel, by[0], by[1]).ok()?;
+        }
+    }
+    each_moved(s, |_| true)
+}
+
 pub fn moved_to(s: &mut Stage) -> Option<Did> {
     let (sel, id) = (s.some(), s.sheet()?);
     sheets::move_to_sheet(&mut s.doc, &sel, id).ok()?;
     each_moved(s, |_| true)
 }
 
-/// The others move away from a larger sheet with what lies on them, each part of a group on its own. It stays as thick: a box on it is made
-/// again otherwise (`regen::edit_box`).
+/// The others move away from a larger sheet with what lies on them, each part of a group on its own. Now and then it gets another
+/// thickness as well, for which the sets on it are made again ([`made_otherwise`]).
 pub fn larger(s: &mut Stage) -> Option<Did> {
     if s.r.chance(2) {
         s.across()?;
@@ -137,6 +240,9 @@ pub fn larger(s: &mut Stage) -> Option<Did> {
     let mut stock = all(s.doc.data()).iter().find(|x| x.id == id)?.stock.clone();
     stock.w += s.r.from(-40.0, 120.0).round();
     stock.h += s.r.from(-40.0, 120.0).round();
+    if s.r.chance(3) {
+        stock.t += s.r.of(&[-6.0, -3.0, 4.0])?;
+    }
     sheets::set_stock(&mut s.doc, id, stock).ok()?;
     each_moved(s, |_| true)
 }

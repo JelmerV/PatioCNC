@@ -216,14 +216,21 @@ pub fn nested(s: &mut Stage) -> Option<Did> {
     each_moved(s, |_| true)
 }
 
-/// Each thing `of` accepts went its own way: where its shapes are now says where.
+/// Each thing `of` accepts went its own way: where its shapes are now says where, and the middle of what was made again there.
 pub fn each_moved(s: &Stage, of: impl Fn(&Seen) -> bool) -> Option<Did> {
     type Key = (ObjectId, Option<ObjectId>, usize);
     let key = |x: &Seen| -> Key { (x.shape, x.within, x.nth) };
     let after = seen::seen(s.doc.data());
+    let again = boards::made_otherwise(s.before(), s.doc.data());
     let mut to: Vec<(Key, To)> = vec![];
     for b in seen::seen(s.before()).into_iter().filter(|b| of(b)) {
         let a = after.iter().find(|a| key(a) == key(&b))?;
+        if again.contains(&b.shape) {
+            let (from, at) = (b.line.middle(), a.line.middle());
+            let by = [at[0] - from[0], at[1] - from[1]];
+            to.push((key(&b), Box::new(move |_, p| [p[0] + by[0], p[1] + by[1]])));
+            continue;
+        }
         let goes = boards::moved_as_one(&b, a)?;
         to.push((key(&b), Box::new(move |_, p| goes(p))));
     }

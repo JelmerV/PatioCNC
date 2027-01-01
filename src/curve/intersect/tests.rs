@@ -3,6 +3,8 @@
 use super::*;
 use std::f64::consts::{FRAC_PI_2, PI};
 
+pub(crate) mod flat;
+
 const NO: &dyn Fn() -> bool = &|| false;
 
 fn meet(a_from: Pt, a: &Seg, b_from: Pt, b: &Seg) -> Vec<Hit> {

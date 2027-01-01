@@ -1,7 +1,7 @@
 //! Flat arcs, small circles, places far from the origin, and curves that all but touch: every pair of kinds, in both orders, against a
 //! search of its own. That one never uses the centre of a circle, which for a flat arc is far away and costs digits: an arc is the
 //! rational curve over its chord, and which side of its circle a point is on comes from the chord and the bulge.
-use super::*;
+use super::super::*;
 
 const NO: &dyn Fn() -> bool = &|| false;
 

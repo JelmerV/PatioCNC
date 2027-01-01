@@ -1,7 +1,7 @@
-//! Trim against a search of its own (`curve::intersect::flat_tests`): a flat arc, a rounded plate, a circle or a line, with small circles,
+//! Trim against a search of its own (`curve::flat_tests`): a flat arc, a rounded plate, a circle or a line, with small circles,
 //! flat arcs, lines and rounded plates across it, near the origin and far from it. The cuts beside the click are the nearest
 //! crossings that search finds, to less than a micrometre.
-use super::*;
+use super::super::*;
 use crate::curve::flat_tests::{inside, on, reference, One, Rng};
 use crate::curve::{dist, Contour, Pt, Seg};
 
@@ -225,4 +225,39 @@ fn soak_of_trims_of_flat_and_small_shapes() {
     let (bad, done) = soak(of("FLAT_SEED", 2), of("FLAT_CASES", 20_000) as usize);
     println!("{bad} wrong, {done} right");
     assert_eq!(bad, 0);
+}
+
+/// Every place of the review's table: a flat arch trimmed inside a small circle on it, and that circle trimmed above the arch.
+#[test]
+fn a_flat_arch_and_a_small_circle_on_it_cut_each_other() {
+    let sizes = [
+        (2400.0, 50.0, 10.0),
+        (1000.0, 10.0, 5.0),
+        (1000.0, 20.0, 3.0),
+        (600.0, 3.0, 5.0),
+        (900.0, 30.0, 3.0),
+        (600.0, 10.0, 0.5),
+    ];
+    for (w, rise, hole) in sizes {
+        let r: f64 = (w * w / 4.0 + rise * rise) / (2.0 * rise);
+        let c = [w / 2.0, 100.0 + rise - r];
+        let arch = curve(Contour::new([0.0, 100.0]).arc([w, 100.0], -2.0 * rise / w));
+        for k in 1..40 {
+            let x = w * f64::from(k) / 40.0;
+            let p = [x, c[1] + (r * r - (x - c[0]).powi(2)).sqrt()];
+            let circle = curve(Contour::circle_of(p, hole).unwrap());
+            for loops in [[arch.clone(), circle.clone()], [circle, arch.clone()]] {
+                for (own, l) in loops.iter().enumerate() {
+                    let at = if l.closed() { [p[0], p[1] + hole] } else { p };
+                    let red = plan_trim(l, &loops, own, at).unwrap().remove;
+                    let size = format!("{w} {rise} {hole} at {k}, closed {}", l.closed());
+                    for e in [red[0], red[red.len() - 1]] {
+                        assert!((dist(e, p) - hole).abs() < 1e-6, "{size}: {e:?}");
+                        assert!((dist(e, c) - r).abs() < 1e-6, "{size}: {e:?}");
+                    }
+                    assert!(red.iter().all(|q| dist(*q, p) < hole + 1e-6), "{size}");
+                }
+            }
+        }
+    }
 }

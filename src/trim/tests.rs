@@ -2,6 +2,8 @@ use super::*;
 use crate::curve::{dist, Contour, Seg};
 use crate::shapes::{new_ellipse, new_poly, new_rect};
 
+mod flat;
+
 fn line(a: P, b: P) -> LoopData {
     new_poly(&[a, b], false, None).unwrap()
 }

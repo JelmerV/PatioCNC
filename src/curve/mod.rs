@@ -40,7 +40,7 @@ mod tests;
 pub use build::{Builder, NOISE_MM};
 pub use edit::{Handle, SegKind};
 #[cfg(test)]
-pub(crate) use intersect::flat_tests;
+pub(crate) use intersect::tests::flat as flat_tests;
 pub use intersect::{
     seg_crossings, Along, CrossError, CrossLimits, Crossing, Hit, Meet, HIT_TOL_MM, TANGENT_TOL,
 };

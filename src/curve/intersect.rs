@@ -25,11 +25,9 @@
 use super::*;
 
 mod closed;
-#[cfg(test)]
-pub(crate) mod flat_tests;
 mod general;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// How near (mm) two curves must come to meet, and how near a reported point is to both.
 pub const HIT_TOL_MM: f64 = 1e-9;

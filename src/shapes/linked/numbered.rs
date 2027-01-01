@@ -2,13 +2,11 @@
 //! its sources, so here is worked out which of its points are the ones it had. Its tabs, its start and the corners picked on it then
 //! stay where they are.
 use super::Feature;
-use crate::clip::Path;
 use crate::curve::Numbers;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
-use crate::shapes::fillet::Rounded;
-use crate::shapes::places::names_of_points;
+use crate::shapes::{fillet::cut, to_i, CornerKind};
 use std::collections::{BTreeSet, HashMap};
 
 /// A linked feature as the last edit found it.
@@ -46,39 +44,41 @@ pub(super) fn before(d: &ProjectData) -> HashMap<(ObjectId, i64), Before> {
         .collect()
 }
 
-/// What a point of a fillet's outline is: the node or point of the source it comes from, and which of those drawn for a corner.
-type Name = (([u32; 2], usize, usize), usize, usize);
+/// What a node of a fillet's outline is: the number of the node of the source it comes from, and which of those made for a corner.
+type Name = (u32, usize, usize);
 
-/// The outline that the fillet `f` makes of `source`, and what each of its points is.
-fn named(source: &LoopData, f: &Feature) -> Option<(Path, Vec<Name>)> {
-    let Feature::Fillet {
-        radius_mm, corners, ..
-    } = f
-    else {
-        return None;
-    };
-    let only = super::corner_points(source, corners.as_ref());
-    let r = Rounded::of(source, *radius_mm, only.as_ref())?;
-    let names = names_of_points(source);
-    // a node is the same one with another line after it
-    let at = |(edge, on, of): ([u32; 2], usize, usize)| match on {
-        0 => ([edge[0], 0], 0, 0),
-        _ => (edge, on, of),
-    };
-    let from = (r.from.iter()).map(|o| Some((at(*names.get(o.point)?), o.k, o.n)));
-    Some((r.shape.path(), from.collect::<Option<_>>()?))
+/// The outline that the fillet `f` makes of `source`: where its nodes are and what each of them is, and the numbers of the source.
+struct Named {
+    nodes: Vec<[i64; 2]>,
+    names: Vec<Name>,
+    source: Numbers,
 }
 
-/// The same point of an outline that runs the other way.
+impl Named {
+    fn of(source: &LoopData, f: &Feature) -> Option<Self> {
+        let Feature::Fillet {
+            radius_mm, corners, ..
+        } = f
+        else {
+            return None;
+        };
+        let (curve, made) = cut(source, CornerKind::Fillet, *radius_mm, corners.as_ref())?;
+        let (c, source) = (&made.contour, curve.numbers());
+        let nodes = (0..c.node_count()).filter_map(|k| c.node(k));
+        Some(Named {
+            nodes: nodes.map(|p| p.map(to_i)).collect(),
+            names: (made.from.iter().map(|o| (source.at(o.node), o.k, o.n))).collect(),
+            source: source.clone(),
+        })
+    }
+}
+
+/// The same node of an outline that runs the other way.
 fn turned((at, k, n): Name) -> Name {
-    let at = match at {
-        (_, 0, _) => at,
-        ([from, to], on, of) => ([to, from], of - on, of),
-    };
     (at, n.saturating_sub(k + 1), n)
 }
 
-/// Point `i` of `a` is point `shift + i` of `b`, or `shift - i` when that runs the other way: where all of them are near.
+/// Node `i` of `a` is node `shift + i` of `b`, or `shift - i` when that runs the other way: where all of them are near.
 fn listing(a: &[[i64; 2]], b: &[[i64; 2]]) -> Option<(usize, bool)> {
     let n = a.len();
     if n != b.len() || n == 0 {
@@ -125,10 +125,10 @@ pub(super) fn again(
     before: Option<&Before>,
     after: Option<(&LoopData, &Feature)>,
 ) {
-    let (a, b) = (was.pts.as_chunks::<2>().0, now.pts.as_chunks::<2>().0);
+    let (a, b) = (was.nodes(), now.nodes());
     let n = a.len();
     let put = |pairs: Vec<(usize, usize)>, back: bool| -> Numbers {
-        let numbers = was.pts.numbers().carried(n, b.len(), pairs);
+        let numbers = was.numbers().carried(n, b.len(), pairs);
         if back {
             numbers.turned()
         } else {
@@ -142,35 +142,25 @@ pub(super) fn again(
     let by_name = || {
         let (old, f) = before?.of.as_ref()?;
         let (source, g) = after?;
-        let (path, names) = named(old, f)?;
+        let old = Named::of(old, f)?;
         // an edit that moved or resized the outline too, or a frame of a drag, which counts from its start: then it goes on from
         // the one the last edit made
         let last = before?.made.iter().find(|l| l.id == was.id);
         let of = |l: &LoopData| {
-            let (shift, back) = listing(&path, l.pts.as_chunks::<2>().0)?;
-            Some((shift, back, l.pts.numbers().clone()))
+            let (shift, back) = listing(&old.nodes, &l.nodes())?;
+            Some((shift, back, l.numbers().clone()))
         };
         let (shift, back, numbers) = of(was).or_else(|| of(last?))?;
-        let n = path.len();
-        let (_, new) = named(source, g).filter(|(p, _)| p.len() == b.len())?;
-        let other = source.numbers().turned_from(old.numbers());
-        // a corner with more or fewer points still has the two its sides end at
-        let end = |(at, k, n): Name| match (k, n) {
-            (_, 0 | 1) => None,
-            (0, _) => Some((at, false)),
-            _ => (k + 1 == n).then_some((at, true)),
-        };
-        let ends: HashMap<_, usize> = (names.iter().zip(0..))
-            .filter_map(|(name, i)| Some((end(*name)?, i)))
-            .collect();
-        let at: HashMap<Name, usize> = names.into_iter().zip(0..).collect();
+        let n = old.nodes.len();
+        let new = Named::of(source, g).filter(|x| x.nodes.len() == b.len())?;
+        let other = new.source.turned_from(&old.source);
+        let at: HashMap<Name, usize> = old.names.into_iter().zip(0..).collect();
         let from = |(to, name): (usize, Name)| {
-            let name = if other { turned(name) } else { name };
-            let i = (at.get(&name)).or_else(|| ends.get(&end(name)?))?;
+            let i = *at.get(&if other { turned(name) } else { name })?;
             let i = if back { shift + n - i } else { shift + i } % n;
             Some((i, to))
         };
-        let pairs: Vec<_> = new.into_iter().enumerate().filter_map(from).collect();
+        let pairs: Vec<_> = new.names.into_iter().enumerate().filter_map(from).collect();
         let numbers = numbers.carried(n, b.len(), pairs);
         Some(if other != back {
             numbers.turned()
@@ -181,18 +171,18 @@ pub(super) fn again(
     // an edit of the outline itself, which its source did not follow, comes to nothing
     let as_it_was = || {
         let old = before?.made.iter().find(|l| l.id == was.id)?;
-        let (shift, back) = listing(old.pts.as_chunks::<2>().0, b)?;
+        let (shift, back) = listing(&old.nodes(), &b)?;
         let m = b.len();
         let to = |i| (i, if back { shift + m - i } else { shift + i } % m);
-        let numbers = (old.pts.numbers()).carried(m, m, (0..m).map(to));
+        let numbers = (old.numbers()).carried(m, m, (0..m).map(to));
         Some(if back { numbers.turned() } else { numbers })
     };
-    let numbers = (listing(a, b).map(all))
+    let numbers = (listing(&a, &b).map(all))
         .or_else(as_it_was)
         .or_else(by_name)
-        .or_else(|| shifted(a, b).map(|k| all((k, false))));
+        .or_else(|| shifted(&a, &b).map(|k| all((k, false))));
     match numbers {
-        Some(numbers) => now.pts.renumber(numbers),
+        Some(numbers) => now.renumber(numbers),
         None => now.number_as(was),
     }
 }

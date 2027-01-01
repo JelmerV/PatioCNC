@@ -142,7 +142,6 @@ pub(crate) fn again(own: &[&LoopData], words: (&str, &str), new: Vec<LoopData>) 
             pt: l.pt,
             letter: l.letter,
             fj: None,
-            fillet: None,
             cv: None,
             ..like.clone()
         };

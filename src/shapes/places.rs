@@ -14,6 +14,7 @@ use std::cell::OnceCell;
 use std::collections::HashMap;
 
 mod near;
+mod rounded;
 mod same;
 use same::Same;
 
@@ -242,7 +243,12 @@ impl Now {
 /// Whether every edge of `old` is the edge with the same name of `new`, both shapes of a document: nothing to follow.
 pub(crate) fn same_edges(old: &LoopData, new: &LoopData) -> bool {
     let ((n, a), (m, b)) = (held(old), held(new));
-    old.c == new.c && n == m && a == b && !b.turned_from(a) && b.same_outline(a)
+    let made_alike = || match (&old.cv, &new.cv) {
+        (Some(a), Some(b)) => a.rounded_as(b),
+        _ => true,
+    };
+    let same = old.c == new.c && n == m && a == b && !b.turned_from(a) && b.same_outline(a);
+    same && made_alike()
 }
 
 /// Where the place of `old` is on `new`, which an edit made of it.
@@ -258,6 +264,9 @@ pub(crate) fn following<R>(
 ) -> R {
     if same_edges(old, new) {
         return each(&Now::At);
+    }
+    if let Some(now) = rounded::follow(old, new) {
+        return each(&now);
     }
     let found = OnceCell::new();
     let on = |place| {
@@ -334,25 +343,6 @@ pub fn points_of(l: &LoopData, of: impl IntoIterator<Item = u32>) -> Vec<usize> 
         Some(e.first.as_ref().map_or(k, |v| v[k] % l.pts.count()))
     };
     of.into_iter().filter_map(point).collect()
-}
-
-/// What each point of `l` is: the numbers of the node it is at or comes after and of the next one (none at the end of a path), how many
-/// points after the first, and how many there are up to the next.
-pub(crate) fn names_of_points(l: &LoopData) -> Vec<([u32; 2], usize, usize)> {
-    let Some(e) = Edges::of(l) else {
-        return vec![];
-    };
-    let points = l.pts.count();
-    let edge = |k: usize| [e.numbers.at(k), e.next(k).map_or(0, |n| e.numbers.at(n))];
-    let Some(first) = &e.first else {
-        return (0..points).map(|k| (edge(k), 0, 1)).collect();
-    };
-    let mut out = Vec::with_capacity(points);
-    for (k, &from) in first.iter().enumerate() {
-        let to = first.get(k + 1).copied().unwrap_or(points);
-        out.extend((from..to).map(|i| (edge(k), i - from, to - from)));
-    }
-    out
 }
 
 /// An outline measured along its length.

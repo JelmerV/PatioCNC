@@ -71,12 +71,6 @@ impl Points {
         }
     }
 
-    /// Give nodes made from here on numbers above those of `other` too.
-    pub(crate) fn number_above(&mut self, other: &Points) {
-        let numbers = std::mem::take(&mut self.numbers);
-        self.numbers = numbers.above(&other.numbers, other.count());
-    }
-
     /// The memory it holds, for the budget of the undo list.
     pub(crate) fn heap_bytes(&self) -> usize {
         self.xy.capacity() * size_of::<i64>() + self.numbers.heap_bytes()

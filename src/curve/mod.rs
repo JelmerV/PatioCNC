@@ -24,6 +24,7 @@
 //!   that does not match the nodes.
 
 mod build;
+mod corners;
 mod edit;
 pub mod fit;
 mod intersect;
@@ -38,6 +39,7 @@ mod snap;
 mod tests;
 
 pub use build::{Builder, NOISE_MM};
+pub use corners::{CornerCut, Cornered, Origin};
 pub use edit::{Handle, SegKind};
 pub use intersect::{
     seg_crossings, Along, CrossError, CrossLimits, Crossing, Hit, Meet, HIT_TOL_MM, TANGENT_TOL,
@@ -472,29 +474,7 @@ impl Contour {
     /// limit direction is used (towards the other handle, then the other end); an interior cusp
     /// has no tangent.
     pub fn tangent(&self, i: usize, t: f64) -> Option<Pt> {
-        let seg = *self.segs.get(i)?;
-        let from = self.seg_from(i);
-        let d = seg_deriv(from, &seg, t);
-        if len(d) > 1e-12 {
-            return Some(unit(d));
-        }
-        let at_end = t <= 0.0 || t >= 1.0;
-        if let (true, Seg::Cubic { c1, c2, to }) = (at_end, seg) {
-            // Limit direction at an end with a coincident handle. An interior cusp has none.
-            let dir = if t <= 0.0 {
-                if dist(c2, from) > 1e-12 {
-                    sub(c2, from)
-                } else {
-                    sub(to, from)
-                }
-            } else if dist(to, c1) > 1e-12 {
-                sub(to, c1)
-            } else {
-                sub(to, from)
-            };
-            return (len(dir) > 1e-12).then(|| unit(dir));
-        }
-        None
+        seg_tangent(self.seg_from(i), self.segs.get(i)?, t)
     }
 
     /// The exact circle of centre `c` and radius `r` (mm): two half arcs turning counter-clockwise from the point on its
@@ -606,6 +586,31 @@ pub(crate) fn seg_deriv(from: Pt, s: &Seg, t: f64) -> Pt {
             ]
         }
     }
+}
+
+/// [`Contour::tangent`] of one segment from `from`.
+pub(crate) fn seg_tangent(from: Pt, seg: &Seg, t: f64) -> Option<Pt> {
+    let d = seg_deriv(from, seg, t);
+    if len(d) > 1e-12 {
+        return Some(unit(d));
+    }
+    let at_end = t <= 0.0 || t >= 1.0;
+    if let (true, Seg::Cubic { c1, c2, to }) = (at_end, *seg) {
+        // Limit direction at an end with a coincident handle. An interior cusp has none.
+        let dir = if t <= 0.0 {
+            if dist(c2, from) > 1e-12 {
+                sub(c2, from)
+            } else {
+                sub(to, from)
+            }
+        } else if dist(to, c1) > 1e-12 {
+            sub(to, c1)
+        } else {
+            sub(to, from)
+        };
+        return (len(dir) > 1e-12).then(|| unit(dir));
+    }
+    None
 }
 
 pub(crate) fn sub(a: Pt, b: Pt) -> Pt {

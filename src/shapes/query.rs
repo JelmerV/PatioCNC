@@ -103,6 +103,12 @@ pub fn corner_count(l: &LoopData) -> usize {
     if super::is_round(l) || super::corner_radius(l).is_some_and(|r| r > 0.0) {
         return 0;
     }
+    if let Some(n) = l.native() {
+        let c = n.contour();
+        return (0..c.node_count())
+            .filter(|&k| c.corner_angle(k).is_some())
+            .count();
+    }
     let p = pts_mm(l);
     (0..p.len())
         .filter(|&i| corner_at(&p, i, l.closed()).is_some())

@@ -3,11 +3,11 @@
 //! A plain polyline becomes lines through the same points, exactly. A shape that still says it was drawn as a rectangle, an ellipse or
 //! a circle becomes that primitive instead of hundreds of short lines, when the primitive is the outline within [`LIFT_TOL_MM`]: the
 //! points then lie on it, and between them it is the curve they were taken from.
+use super::bbox;
 use super::construct::{fit_circle, is_circle};
 use super::drawn::lines;
 use super::places::follow;
 use super::query::{iter_points, nearest_on_loop};
-use super::{bbox, fillet_radius};
 use crate::curve::primitive::{Form, Place, Primitive};
 use crate::curve::{dist, Contour, Pt};
 use crate::i18n::{self, n_};
@@ -37,8 +37,6 @@ pub enum LiftError {
     DrillPoint,
     /// Its fingers can still be changed, and a curve shape does not keep what they were made with.
     Fingers,
-    /// Its fillet can still be changed, and a curve shape does not keep the outline it was made on.
-    Fillet,
     /// It has no two different points, or is closed with fewer than three.
     TooFewPoints,
     /// The document cannot hold it (out of range, too many points).
@@ -56,9 +54,6 @@ impl LiftError {
                     "Its finger joint can still be changed: use Convert to path first to keep the fingers as they are",
                 )
             }
-            Self::Fillet => n_(
-                "Its fillet can still be changed: use Convert to path first to keep the corners as they are",
-            ),
             Self::TooFewPoints => n_("It has too few points"),
             Self::Native(_) => n_("It is too large or has too many points"),
         }
@@ -79,7 +74,7 @@ impl std::error::Error for LiftError {}
 impl LoopData {
     /// Make a curve shape of this polyline: its exact primitive when it still is what it was drawn as, else lines through its points.
     /// Its points, or for a primitive the curve they lie on, do not move. Everything else about the shape stays; a mark of what it was drawn
-    /// as and a fillet that no longer fits its points go. Nothing changes on an error.
+    /// as that no longer fits its points goes. Nothing changes on an error.
     pub fn lift_native(&mut self) -> Result<(), LiftError> {
         if self.is_native() {
             return Err(LiftError::Curve);
@@ -121,8 +116,6 @@ impl LoopData {
             Some(LiftError::DrillPoint)
         } else if self.fj.is_some() {
             Some(LiftError::Fingers)
-        } else if self.fillet.is_some() && self.rc.is_none() && fillet_radius(self).is_some() {
-            Some(LiftError::Fillet)
         } else {
             None
         }

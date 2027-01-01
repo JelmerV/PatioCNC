@@ -16,6 +16,7 @@ pub use generated::{
     SavedValue, FIT_VERSION,
 };
 pub use limits::{Held, Limits, Strain};
+pub use native::Fillet;
 pub use points::Points;
 pub use sheet::Sheet;
 
@@ -1384,18 +1385,6 @@ pub struct FingerSpec {
     pub undercut: Option<f64>,
 }
 
-/// Original points and picked corners of the last editable fillet on a polygon.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(try_from = "native::FilletWire", into = "native::FilletWire")]
-pub struct Fillet {
-    pub source: Points,
-    pub radius: f64,
-    /// The nodes that were rounded, by number; none = every corner.
-    pub corners: Option<Vec<u32>>,
-    /// Whether `source` holds the derived points of a curve shape, whose fillet is as fine as its other edits.
-    pub curve: bool,
-}
-
 /// A shape. Written and read in [`native`] (CV2a), where its wire fields are: a legacy shape exactly as before, a native one
 /// as its contour (`cv`) without points.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
@@ -1419,8 +1408,6 @@ pub struct LoopData {
     pub lay: Option<LayerId>,
     /// How the fingers of this shape were cut, so they can be cut again when the stock thickness changes.
     pub fj: Option<FingerSpec>,
-    /// The fillet these points were made with, so its radius can be changed later.
-    pub fillet: Option<Box<Fillet>>,
     /// The name the user gave this shape ("Outer edge"); empty = unnamed, the object list shows its kind instead.
     pub name: String,
     /// Hidden from the drawing by the object list (like a hidden layer: operations still cut it).

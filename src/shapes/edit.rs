@@ -170,7 +170,7 @@ fn redraw_rect(l: &mut LoopData, p: &[[f64; 2]], resized: bool) {
 /// Change a rectangle's corner radius, keeping its size and place.
 pub fn set_corner_radius(l: &mut LoopData, r: f64) {
     let p = l
-        .primitive()
+        .drawn_primitive()
         .and_then(|p| p.with(PrimitiveValue::Radius(r.max(0.0))));
     if p.is_some_and(|p| l.set_primitive(p).is_ok()) {
         return;
@@ -215,7 +215,6 @@ pub fn fit_to_bbox(ls: &mut [&mut LoopData], old: [f64; 4], new: [f64; 4]) {
 pub fn make_polygon(l: &mut LoopData) {
     // a point edit makes a polyline of a native shape too (CV2a): its current points stay, its contour goes
     l.drop_native();
-    l.fillet = None;
     l.rc = None;
     l.cr = None;
     l.el = None;

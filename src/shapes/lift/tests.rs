@@ -52,18 +52,13 @@ fn what_cannot_be_carried_over_is_refused_with_its_reason() {
         (curve, LiftError::Curve),
         (new_point([3.0, 3.0], None), LiftError::DrillPoint),
         (fingers, LiftError::Fingers),
-        (round.clone(), LiftError::Fillet),
+        (round, LiftError::Curve),
         (dot, LiftError::TooFewPoints),
     ] {
         let mut same = l.clone();
         assert_eq!(same.lift_native(), Err(why));
         assert_eq!(same, l, "a refusal changes nothing");
     }
-    // a fillet its points no longer show can go
-    let mut edited = round;
-    edited.pts.moving()[0] += 500;
-    let l = edited.lifted().expect("lifts");
-    assert_eq!((l.fillet, l.pts.to_vec()), (None, edited.pts.to_vec()));
     let mut far = sq;
     far.pts.moving()[2] = i64::MAX / 4;
     far.rc = None;

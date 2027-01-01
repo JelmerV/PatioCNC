@@ -17,7 +17,7 @@
 //! undo, but they are no geometry: neither the derived points nor the key a cut is known by ([`wire::wire`]) reads them.
 //!
 //! **Primitive record** (curves everywhere AC2a, decision AD3): a shape may keep what it was drawn as ([`record`]). It is no
-//! geometry either: the contour it builds is.
+//! geometry either: the contour it builds is. So does one whose corners were rounded keep what they were rounded with ([`fillet`]).
 use super::points::{runs_back, same_places};
 use super::LoopData;
 use crate::curve::primitive::Primitive;
@@ -26,11 +26,13 @@ use crate::i18n;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 
+mod fillet;
 mod record;
 mod wire;
 
+pub use fillet::Fillet;
 pub use wire::wire;
-pub(super) use wire::{FilletWire, LoopWire};
+pub(super) use wire::LoopWire;
 
 /// The tolerance (mm, Hausdorff) a native shape's points are derived at, approved with the CV2a schema: a stage's share of the
 /// default 0.02 mm job accuracy. CV0's table charges lowering to the motion stage, and CAM reads a native shape at the job's
@@ -271,6 +273,8 @@ pub struct Native {
     cost: usize,
     /// What the contour was built from ([`LoopData::set_primitive`]); every other way to set a contour leaves none.
     pr: Option<Primitive>,
+    /// What its corners were rounded with ([`LoopData::set_fillet`]); every other way to set a contour leaves none.
+    fillet: Option<Box<Fillet>>,
 }
 
 impl Native {
@@ -288,6 +292,12 @@ impl Native {
     /// The primitive this shape is: the contour is what the record builds. `None` = a plain path.
     pub fn primitive(&self) -> Option<&Primitive> {
         self.pr.as_ref()
+    }
+
+    /// Whether the corners of both were rounded with the same radius, or not that is known.
+    pub(crate) fn rounded_as(&self, other: &Native) -> bool {
+        let radius = |n: &Native| n.fillet.as_ref().map(|f| f.radius());
+        radius(self).zip(radius(other)).is_none_or(|(a, b)| a == b)
     }
 }
 
@@ -320,7 +330,7 @@ impl LoopData {
 
     /// Make this a native shape: `c` becomes its authoritative geometry, its points are derived from it, its closure follows
     /// it and its drawn-shape hints are cleared. `ce` is the approximation bound already spent (`None` = exact). A stored node
-    /// type the geometry contradicts becomes a corner. A primitive record the shape had is gone: this is an edit of the outline
+    /// type the geometry contradicts becomes a corner. A record the shape had is gone: this is an edit of the outline
     /// itself. Nothing changes on an error.
     pub fn set_native(&mut self, mut c: Contour, ce: Option<f64>) -> Result<(), NativeError> {
         check_bound(ce)?;
@@ -331,13 +341,13 @@ impl LoopData {
         self.cr = None;
         self.el = None;
         self.pt = None;
-        self.fillet = None;
         self.cv = Some(Native {
             derived: fingerprint(&pts),
             contour: c,
             ce,
             cost,
             pr: None,
+            fillet: None,
         });
         self.pts = crate::model::Points::new(pts);
         Ok(())
@@ -345,7 +355,7 @@ impl LoopData {
 
     /// Map a native shape by `m` (mm), keeping it native. A primitive stays one when its own axes stay square to each other, and its
     /// contour is then built again from the mapped record ([`Primitive::transformed`]); any other map makes a plain path of it. A
-    /// plain path's contour is transformed (CV1b's `Contour::transformed`), its
+    /// plain path's contour is transformed, and with it the one its corners were rounded from as long as arcs stay arcs (CV1b's `Contour::transformed`), its
     /// points are derived again, and an arc a non-uniform map turns into cubics adds its error to the bound `ce`. With
     /// `keep_direction`, a closed contour that a reflection turned round is reversed, as a mirror keeps a polyline's direction.
     /// Returns false, changing nothing, when the shape is not native or the map cannot keep it so (singular, out of range,
@@ -368,7 +378,8 @@ impl LoopData {
             return false;
         };
         let mut c = t.contour;
-        if keep_direction && c.closed && m.det() < 0.0 {
+        let reverse = keep_direction && c.closed && m.det() < 0.0;
+        if reverse {
             c = c.reversed().0;
         }
         // what was spent before is stretched with the shape; a conversion made now adds its own error
@@ -377,7 +388,8 @@ impl LoopData {
             (ce, 0) => ce,
             (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
         };
-        self.set_native(c, ce).is_ok()
+        let fillet = self.fillet_moved(m, reverse);
+        self.set_with_fillet(c, ce, fillet).is_ok()
     }
 
     /// A turned circle that is stretched gets the axes of its ellipse, and so other nodes than `was` had where `m` puts them.
@@ -408,16 +420,18 @@ impl LoopData {
             Some(p) => self.set_primitive(p.turned_round()),
             None => {
                 let (c, ce) = (n.contour.reversed().0, n.ce);
-                self.set_native(c, ce)
+                let fillet = self.fillet_moved(&Affine::IDENTITY, true);
+                self.set_with_fillet(c, ce, fillet)
             }
         }
     }
 
-    /// Forget what a native shape keeps besides its geometry: the types of its nodes and its primitive record.
+    /// Forget what a native shape keeps besides its geometry: the types of its nodes and its records.
     pub(crate) fn keep_geometry_only(&mut self) {
         if let Some(n) = &mut self.cv {
             n.contour.forget_types();
             n.pr = None;
+            n.fillet = None;
         }
     }
 

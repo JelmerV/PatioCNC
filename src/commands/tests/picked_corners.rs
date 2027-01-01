@@ -182,8 +182,10 @@ fn near(p: Pt, q: Pt) -> bool {
     (p[0] - q[0]).hypot(p[1] - q[1]) < 0.02
 }
 
+/// The nodes: a side that is cut off somewhere else is drawn with other points.
 fn points(l: &LoopData) -> Vec<Pt> {
-    shapes::points(l)
+    let mm = |p: [i64; 2]| p.map(|v| v as f64 / shapes::S);
+    l.nodes().into_iter().map(mm).collect()
 }
 
 fn value(r: &mut Rig, v: Value) {

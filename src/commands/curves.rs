@@ -255,7 +255,6 @@ fn put_contour(
             rc: was.rc,
             cr: was.cr,
             el: was.el,
-            fillet: was.fillet.clone(),
             ..old.clone()
         },
         None => {

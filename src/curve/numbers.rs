@@ -93,6 +93,12 @@ impl Numbers {
         self
     }
 
+    /// These as the numbers of the outline that `other` is of too: who made the one from the other says so.
+    pub(crate) fn of_outline(mut self, other: &Self) -> Self {
+        (self.of, self.turned, self.again) = (other.of, other.turned, other.again);
+        self
+    }
+
     /// The memory they hold.
     pub(crate) fn heap_bytes(&self) -> usize {
         self.list.capacity() * size_of::<u32>()

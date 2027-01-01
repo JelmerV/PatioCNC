@@ -540,12 +540,8 @@ pub fn points(d: &ProjectData, p: Points, kind: CornerKind, size: f64) -> Planne
     let Some(l) = d.loops.iter().find(|l| l.id == p.shape) else {
         return Planned::nothing(points_not_corners());
     };
-    let repeat = kind == CornerKind::Fillet
-        && p.picked.is_empty()
-        && l.fillet.is_some()
-        && shapes::fillet_radius(l).is_some();
-    let picked = shapes::places::points_of(l, l.numbers_of_nodes(p.picked));
-    let picked = picked.into_iter().collect();
+    let repeat = kind == CornerKind::Fillet && p.picked.is_empty() && l.fillet().is_some();
+    let picked = l.numbers_of_nodes(p.picked);
     let Some((r, count, limited)) =
         shapes::round_corners_at(l, kind, size, (!repeat).then_some(&picked))
     else {

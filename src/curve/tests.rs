@@ -1,6 +1,7 @@
 //! CV1a oracles: analytic values (circle radius, sweep, area, extrema) and dense independent
 //! sampling, never the module's own subdivision compared with itself.
 use super::*;
+mod corners;
 mod edit;
 mod gestures;
 mod node_types;

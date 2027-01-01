@@ -738,10 +738,15 @@ pub fn judge(
             start: a.start.map(|p| (p, SAME)),
             ..Wanted::default()
         };
-        if let Some(b) = before.iter().find(|b| b.shape == a.shape && !b.line.closed) {
-            // (an open path that became part of it: its tabs waited for that)
-            let waited = b.waiting.iter().map(|t| (t.0, t.1, CHANGED));
-            want.tabs = waited.collect();
+        if a.line.closed {
+            // (open paths that were joined into it: their tabs waited for that)
+            let gone = |b: &Seen| after.iter().all(|x| x.shape != b.shape);
+            for b in before.iter().filter(|b| !b.line.closed) {
+                let own = b.shape == a.shape;
+                let here = |t: &&(OperationId, P)| own || gone(b) && a.line.on(t.1).1 < CHANGED;
+                let waited = b.waiting.iter().filter(here);
+                want.tabs.extend(waited.map(|t| (t.0, t.1, CHANGED)));
+            }
         }
         bad.extend(want.check(a, ops, None));
     }

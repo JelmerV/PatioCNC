@@ -111,7 +111,8 @@ impl Contour {
     /// Split segment `i` at parameter `t` (0 < t < 1) into two of the same kind. The new node is
     /// `i + 1`; later nodes move up by one. The geometry is unchanged (de Casteljau for cubics,
     /// the same circle for arcs). The handles beside a split get shorter, so a symmetric node there
-    /// is a smooth one afterwards.
+    /// is a smooth one afterwards. A bit of an arc too flat to be one ([`MIN_BULGE`]) is a line: they are far less than a
+    /// nanometre apart.
     pub fn split(&self, i: usize, t: f64) -> Result<(Contour, Remap), CurveError> {
         self.validate()?;
         let seg = *self.segs.get(i).ok_or(CurveError::NoSuchSeg)?;
@@ -119,6 +120,10 @@ impl Contour {
             return Err(CurveError::BadParam);
         }
         let (s0, s1) = split_seg(self.seg_from(i), &seg, t);
+        let [s0, s1] = [s0, s1].map(|s| match s {
+            Seg::Arc { to, bulge } if bulge.abs() <= MIN_BULGE => Seg::Line { to },
+            s => s,
+        });
         let mut segs = self.segs.clone();
         segs[i] = s0;
         segs.insert(i + 1, s1);

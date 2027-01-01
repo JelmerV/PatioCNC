@@ -76,10 +76,7 @@ fn curve_of(l: &LoopData) -> Option<LoopData> {
     if is_round(l) || corner_radius(l).is_some_and(|r| r > 0.) {
         return None;
     }
-    let mut curve = l.clone();
-    // the fingers of a shape whose corners change cannot be cut again
-    curve.fj = None;
-    curve.lifted().ok()
+    l.curve_to_change()
 }
 
 /// The curve shape of `l`, and that with the corners `only` cut.

@@ -5,7 +5,7 @@ use super::*;
 use crate::commands::{curves, drawing, groups, join};
 use crate::curve::{Contour, Handle, NodeType, Pt, Seg, SegType};
 use crate::tools::{corners, ShapeTool, ToolContext};
-use crate::trim::{extended_shape, plan_extend, plan_trim, trimmed_shapes};
+use crate::trim::{extended_shape, plan_extend, plan_trim};
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
@@ -521,10 +521,9 @@ fn a_trimmed_curve_keeps_the_tabs_of_the_pieces_that_stay() {
         .iter()
         .position(|l| l.id == id)
         .expect("there");
-    let plan = plan_trim(&d.data().loops, k, on(0.55)).expect("cuts");
-    let pieces = trimmed_shapes(shape(&d, id), &plan);
-    assert_eq!(pieces.len(), 2);
-    crate::commands::trim::trim(&mut d, id, pieces).expect("trims");
+    let plan = plan_trim(shape(&d, id), &d.data().loops, k, on(0.55)).expect("cuts");
+    assert_eq!(plan.pieces.len(), 2);
+    crate::commands::trim::trim(&mut d, id, plan).expect("trims");
     let left = all_tabs(&d, 0);
     assert!(
         same_places(left.clone(), vec![on(0.1), on(0.9)], 0.01),

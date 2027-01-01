@@ -6,7 +6,8 @@
 //! tolerance cannot meet, and only such pairs are dropped. A pair is solved when it can hold one crossing at most (the
 //! directions of the two pieces have none in common, and both are nearly straight), or when both are straight to a
 //! quarter of the tolerance (curves that run together: a touch). The solution is refined on the whole segments by damped
-//! Gauss–Newton steps on the distance between the two points, kept inside the pair's own parameters.
+//! Gauss–Newton steps on the distance between the two points, kept inside the pair's own parameters. When they do not get there, which
+//! at a very small angle happens, the pair is cut further: only the distance says that two pieces do not meet.
 use super::*;
 use std::f64::consts::PI;
 
@@ -228,8 +229,15 @@ pub(super) fn hits(
             let (s, u, resid) = refine(ga, gb, s, u, grow(&pa, ra), grow(&pb, rb), tol);
             if resid <= tol {
                 out.push(Raw::at(ga, gb, s, u, kind_at(ga, gb, s, u)));
+                continue;
             }
-            continue;
+            // not refined to a meeting: that there is none is for the distance to say, above and here, not for the steps
+            if d > tol && fat <= tol / 4.0 {
+                continue;
+            }
+            if deep_a && deep_b {
+                return Err(CrossError::TooMuchWork);
+            }
         }
         let size = |p: &Piece, l: f64| l.max(p.flat);
         if !deep_a && (deep_b || size(&pa, la) >= size(&pb, lb)) {
@@ -248,7 +256,7 @@ pub(super) fn hits(
 /// The parameters nearest `(s, u)` where `ga` and `gb` are closest, inside the boxes `bs` and `bu`, and how far apart
 /// the two points are there. Damped Gauss–Newton on the vector between them; a parameter that would leave its box is held
 /// at the edge and the other takes its own best step.
-fn refine(
+pub(super) fn refine(
     ga: &Geo,
     gb: &Geo,
     s: f64,
@@ -382,6 +390,12 @@ fn shared(ga: &Geo, gb: &Geo, tol: f64) -> Option<[(f64, f64); 2]> {
     together.then_some([lo, hi])
 }
 
+/// Pairs of pieces after which two cubics are looked at for being nearly one: those that only cross take far fewer.
+const NEARLY_WORK: usize = 20_000;
+/// How near (mm) two cubics are all along a stretch that they then share. Curves this near each other, but farther than the tolerance,
+/// can't be told apart by pieces within any reasonable work.
+const NEARLY_MM: f64 = 1e-6;
+
 /// Two cubics: the stretch they share, if they are pieces of one cubic, and every meeting outside it.
 pub(super) fn cubic_cubic(
     ga: &Geo,
@@ -389,9 +403,26 @@ pub(super) fn cubic_cubic(
     ctx: &mut Ctx,
     out: &mut Vec<Raw>,
 ) -> Result<(), CrossError> {
-    let Some([lo, hi]) = shared(ga, gb, ctx.tol) else {
-        return hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, out);
+    let both = match shared(ga, gb, ctx.tol) {
+        Some(both) => both,
+        None => {
+            let (work, max_work, found) = (ctx.work, ctx.max_work, out.len());
+            ctx.max_work = max_work.min(work + NEARLY_WORK);
+            let first = hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, out);
+            ctx.max_work = max_work;
+            if first != Err(CrossError::TooMuchWork) || ctx.work > max_work {
+                return first;
+            }
+            out.truncate(found);
+            let Some(both) = shared(ga, gb, ctx.tol.max(NEARLY_MM)) else {
+                // (from the beginning, with all the work there is)
+                ctx.work = work;
+                return hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, out);
+            };
+            both
+        }
     };
+    let [lo, hi] = both;
     out.push(Raw::at(ga, gb, lo.0, lo.1, Meet::OverlapStart));
     out.push(Raw::at(ga, gb, hi.0, hi.1, Meet::OverlapEnd));
     let (b0, b1) = (lo.1.min(hi.1), lo.1.max(hi.1));

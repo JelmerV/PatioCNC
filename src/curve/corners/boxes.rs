@@ -1,5 +1,6 @@
 //! Boxes round the pieces of a side, and round two of them, and two of those, so that the piece nearest to a point is found without
 //! looking at all of them: a side of a polyline can have thousands.
+use crate::curve::nodes::off_box;
 use crate::curve::Pt;
 
 type Box = [f64; 4];
@@ -30,11 +31,7 @@ impl Boxes {
     /// Calls `look` with the number of each piece that can be as near to `c` as what it last answered, the distance (mm) of the
     /// nearest piece so far.
     pub fn near(&self, c: Pt, mut look: impl FnMut(usize) -> f64) {
-        let off = |row: usize, k: usize| {
-            let b = self.0[row][k];
-            let beside = |i: usize| (b[i] - c[i]).max(c[i] - b[i + 2]).max(0.0);
-            beside(0).hypot(beside(1))
-        };
+        let off = |row: usize, k: usize| off_box(&self.0[row][k], c);
         let top = self.0.len() - 1;
         let mut best = f64::INFINITY;
         let mut todo: Vec<(usize, usize, f64)> = vec![];

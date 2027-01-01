@@ -199,7 +199,7 @@ fn take_apart(
 }
 
 /// [`take_apart`] on the project: the ids of the pieces.
-fn put_pieces(
+pub(in crate::commands) fn put_pieces(
     d: &mut ProjectData,
     old: LoopData,
     made: Vec<LoopData>,

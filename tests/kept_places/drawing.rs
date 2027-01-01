@@ -251,6 +251,41 @@ pub fn mark(doc: &mut Document, r: &mut Rng, id: ObjectId) {
     }
 }
 
+/// Puts up to three tabs on the loose shape `id` while it is open, as one has that was opened.
+pub fn waiting(doc: &mut Document, r: &mut Rng, id: ObjectId) {
+    let Some(l) = doc.data().loops.iter().find(|l| l.id == id) else {
+        return;
+    };
+    if l.closed()
+        || doc
+            .data()
+            .ops
+            .iter()
+            .any(|o| o.p.tab_pts.iter().flatten().any(|t| t.s == id))
+    {
+        return;
+    }
+    let line = seen::Line::of(l);
+    let mut tabs = vec![];
+    for op in holding(doc.data())
+        .into_iter()
+        .filter(|o| l.uses_operation(*o))
+    {
+        let from = r.unit();
+        for k in 0..r.below(4) {
+            let p = line.at((from + k as f64 + 0.6 * r.unit()) / 4.0 * line.len());
+            tabs.extend(seen::place_on(l, p).map(|place| (op, TabPt { s: id, place })));
+        }
+    }
+    scripted::run(doc, None, |d| {
+        for (op, t) in tabs {
+            let o = d.ops.iter_mut().find(|o| o.id == op).expect("there");
+            o.p.tab_pts.get_or_insert_default().push(t);
+        }
+    })
+    .expect("tabs");
+}
+
 /// The corners of `l` a fillet of `mm` can round, some of them, by the places of their nodes.
 pub fn sharp(r: &mut Rng, l: &LoopData, mm: f64) -> Vec<usize> {
     let n = l

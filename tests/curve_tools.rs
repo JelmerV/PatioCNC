@@ -583,23 +583,48 @@ fn clean_up_simplify_leaves_curves_as_drawn() {
     assert_eq!((contour(&d, ids[0]), contour(&d, ids[1])), (path(), slot()));
 }
 
-/// Trim: the pieces of a trimmed curve are polylines of its points, named, and Undo brings the curve back.
+/// Trim: the pieces of a trimmed curve are curves with its own segments, which end on both shapes. Nothing is named, and Undo brings the
+/// curve back.
 #[test]
-fn trim_makes_named_polyline_pieces() {
-    let (mut d, ids) = doc_with(vec![path()]);
-    let cross = shapes::new_poly(&[[40.0, 50.0], [40.0, 100.0]], false, None).expect("a line");
-    commands::add_shapes(&mut d, None, vec![cross]).expect("adds");
-    // click on the line part of the path, left of the crossing
-    let plan = patiocnc_core::trim::plan_trim(&d.data().loops, 0, [10.0, 60.0]).expect("a plan");
-    let pieces = patiocnc_core::trim::trimmed_shapes(&d.data().loops[0], &plan);
-    commands::trim::trim(&mut d, ids[0], pieces).expect("trims");
-    let l = shape(&d, ids[0]);
-    assert!(!l.is_native());
-    let w = worst(l, |q| to_contour(&path(), q));
-    assert!(w <= DERIVED, "{w}");
-    assert!(note(&mut d).contains("became a polyline"));
-    d.undo(Scope::All).expect("undo");
-    assert_eq!(contour(&d, ids[0]), path());
+fn trim_keeps_the_curve() {
+    let circle = Contour::circle_of([40.0, 50.0], 20.0).expect("a circle");
+    for (c, at) in [
+        (path(), [10.0, 60.0]),
+        (path(), [88.0, 78.0]),
+        (slot(), [0.0, 20.0]),
+        (circle, [20.0, 50.0]),
+    ] {
+        let (mut d, ids) = doc_with(vec![c.clone()]);
+        let cross = shapes::new_poly(&[[39.0, -50.0], [41.3, 100.0]], false, None);
+        commands::add_shapes(&mut d, None, vec![cross.expect("a line")]).expect("adds");
+        let loops = &d.data().loops;
+        let plan = patiocnc_core::trim::plan_trim(&loops[0], loops, 0, at).expect("a plan");
+        commands::trim::trim(&mut d, ids[0], plan).expect("trims");
+        let now = contour(&d, ids[0]);
+        assert!(!now.closed && now != c);
+        // on the line, which is not a curve shape, and on the curve it was
+        let wall = d.data().loops[1].outline().expect("the line");
+        let off = |c: &Contour, p: P| c.nearest(p).expect("a point").dist;
+        let cuts = [now.start, now.end()]
+            .into_iter()
+            .filter(|p| ![c.start, c.end()].contains(p) || c.closed);
+        for p in cuts {
+            assert!(off(&c, p) < 1e-6 && off(&wall, p) < 1e-6, "{p:?}");
+        }
+        for (i, t) in (0..now.segs.len()).flat_map(|i| [0.3, 0.8].map(|t| (i, t))) {
+            assert!(off(&c, now.eval(i, t).expect("a point")) < 1e-9);
+        }
+        let kinds = |c: &Contour| {
+            c.segs
+                .iter()
+                .filter(|s| matches!(s, Seg::Line { .. }))
+                .count()
+        };
+        assert!(kinds(&now) <= kinds(&c) + 1);
+        assert_eq!(note(&mut d), "");
+        d.undo(Scope::All).expect("undo");
+        assert_eq!(contour(&d, ids[0]), c);
+    }
 }
 
 /// Extend: a curve stays a curve; its end goes on along its exact tangent (a line after the cubic) to the shape it

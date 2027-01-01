@@ -282,7 +282,7 @@ fn a_cutter_gets_into_every_corner_of_a_plate_with_slightly_bowed_sides() {
             }
         }
     }
-    assert!(curves > all / 2, "{curves} of {all} on true arcs");
+    assert_eq!((curves, all), (3072, 3072), "on true arcs");
 }
 
 /// Random outlines of lines and arcs, from a corner that is hardly one to reliefs that are wider than the side they are on. What the
@@ -394,7 +394,7 @@ fn random_outlines_get_the_reliefs_of_the_area() {
         assert!(gap < most, "{what}: {gap}");
     }
     assert!(
-        exact > 300 && left < 900 && less < 30,
+        exact > 500 && left < 300 && less < 30,
         "{exact} looked at, {left} left to the area, {less} with less reliefs"
     );
 }

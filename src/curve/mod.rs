@@ -42,6 +42,8 @@ mod tests;
 pub use build::{Builder, NOISE_MM};
 pub use corners::{CornerCut, Cornered, Origin};
 pub use edit::{Handle, SegKind};
+#[cfg(test)]
+pub(crate) use intersect::tests::flat as flat_tests;
 pub use intersect::{
     seg_crossings, Along, CrossError, CrossLimits, Crossing, Hit, Meet, HIT_TOL_MM, TANGENT_TOL,
 };
@@ -53,7 +55,7 @@ pub use numbers::{Numbers, MAX_NUMBER};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 pub use slots::Slot;
-pub use snap::{SnapKind, SnapPoint};
+pub use snap::{CrossingsNear, SnapKind, SnapPoint};
 
 /// A point or vector in millimetres.
 pub type Pt = [f64; 2];

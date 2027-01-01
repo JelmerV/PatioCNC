@@ -57,13 +57,42 @@ impl Contour {
         if count < 2 {
             return Err(CurveError::TooFewNodes);
         }
+        self.without_segs(i, 1)
+    }
+
+    /// The contour without the `n` segments from `i` on, which on a closed one can go past its end: the pieces beside them in order, as
+    /// [`Contour::without_seg`] gives them, and none when nothing is left.
+    pub fn without_segs(&self, i: usize, n: usize) -> Result<Edited, CurveError> {
+        let count = self.segs.len();
+        let order = self.run(i, n)?;
         if self.closed {
-            let order: Vec<usize> = (1..count).map(|k| (i + k) % count).collect();
-            return self.taken(&[order]);
+            let rest: Vec<usize> = (n..count).map(|k| (i + k) % count).collect();
+            return match rest.is_empty() {
+                true => self.taken(&[]),
+                false => self.taken(&[rest]),
+            };
         }
-        let runs = [(0..i).collect::<Vec<_>>(), (i + 1..count).collect()];
+        let runs = [
+            (0..i).collect::<Vec<_>>(),
+            (i + order.len()..count).collect(),
+        ];
         let runs: Vec<_> = runs.into_iter().filter(|r| !r.is_empty()).collect();
         self.taken(&runs)
+    }
+
+    /// The `n` segments from `i` on as an open contour; on a closed one they can go past its end.
+    pub fn part(&self, i: usize, n: usize) -> Result<Contour, CurveError> {
+        let mut edited = self.taken(&[self.run(i, n)?])?;
+        edited.pieces.pop().ok_or(CurveError::Empty)
+    }
+
+    /// The `n` segments from `i` on, at least one and each once.
+    fn run(&self, i: usize, n: usize) -> Result<Vec<usize>, CurveError> {
+        let count = self.segs.len();
+        if i >= count || n == 0 || n > if self.closed { count } else { count - i } {
+            return Err(CurveError::NoSuchSeg);
+        }
+        Ok((i..i + n).map(|k| k % count).collect())
     }
 
     /// The contour broken at node `n`, which becomes two ends at one place. A closed contour opens there and starts at the node;

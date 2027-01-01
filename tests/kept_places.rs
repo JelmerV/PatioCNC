@@ -4,7 +4,7 @@
 //!
 //! A new command in `src/commands`, tool or kind of panel intent fails `every_edit_is_listed` until it is in the lists here.
 //! `KEPT_PLACES_SEEDS` sets how many series are run and `KEPT_PLACES_FROM` the first; `KEPT_PLACES_SHOW` prints the first faults.
-//! With a part of a name in `KEPT_PLACES_OFTEN` every other edit is one with that name.
+//! With parts of names in `KEPT_PLACES_OFTEN` (`trim,corners`) every other edit is one with such a name.
 use did::Did;
 use judge::{What, Wrong};
 use patiocnc_core::commands::panel::Intent;
@@ -16,6 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod alike;
 mod boards;
+mod cut;
 mod did;
 mod drawing;
 mod follow;
@@ -155,10 +156,7 @@ const COMMANDS: &[(&str, Does)] = &[
         "generate::add_box",
         Other("adds shapes: the drawing has a box"),
     ),
-    (
-        "generate::add_surfacing",
-        Other("adds a rectangle and an operation of its own"),
-    ),
+    ("generate::add_surfacing", Runs(&[boards::surfaced])),
     ("generate::drag_feature_start", Runs(&[whole::start])),
     ("generate::drag_start", Runs(&[whole::start])),
     (
@@ -367,7 +365,6 @@ const KNOWN: &[(&str, &str)] = &[
     ("Plug made again", "AC3c"),
     ("combine", "AC3d"),
     ("offset (without the originals)", "AC3c"),
-    ("trim::trim", "AC3a"),
 ];
 
 /// An edit on that list that ran this often without a fault does not belong there. Only the series that CI runs count: they are the
@@ -480,6 +477,9 @@ struct Tally {
     places: usize,
 }
 
+/// A series ends after an edit that makes an outline of more points than this.
+const MOST_POINTS: usize = 20_000;
+
 fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut Tally) {
     let show = std::env::var("KEPT_PLACES_SHOW").unwrap_or_default();
     let mut r = drawing::Rng::new(seed);
@@ -494,7 +494,7 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
     };
     let often = std::env::var("KEPT_PLACES_OFTEN").ok();
     let often: Vec<_> = (edits.iter())
-        .filter(|e| often.as_ref().is_some_and(|o| e.0.contains(o)))
+        .filter(|e| (often.iter()).any(|o| o.split(',').any(|o| e.0.contains(o))))
         .collect();
     // a drawing with a box and other sets over two sheets
     let sets = seed % 8 == 4;
@@ -551,6 +551,11 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         }
         for by in whose {
             *tally.bad.entry(by).or_default() += 1;
+        }
+        // (dogbones on many fingers: looking for every place on such an outline takes hours)
+        if let Some(x) = b.iter().find(|x| x.line.pts.len() > MOST_POINTS) {
+            println!("{seed}.{n} {name}: ends here, {:?} is too large", x.shape);
+            return;
         }
     }
 }

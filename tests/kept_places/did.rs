@@ -1,4 +1,5 @@
 //! What an edit of the random test did to the outlines, as the edit itself says it for [`super::judge`].
+use super::cut::Cut;
 use super::seen::{Line, Seen, P};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::selection::Selection;
@@ -34,6 +35,8 @@ pub struct Did {
     pub joined: bool,
     /// The new shapes are pieces of this one, which may be one of them.
     pub pieces: Option<ObjectId>,
+    /// A click of Trim made them.
+    pub cut: Option<Cut>,
     /// The outlines were opened and closed again: a tab waited, and the start is automatic again.
     pub opened: bool,
     /// It made linked outlines again from other settings.
@@ -65,6 +68,7 @@ impl Did {
             taken_over: false,
             joined: false,
             pieces: None,
+            cut: None,
             opened: false,
             remade: false,
             set: 0,

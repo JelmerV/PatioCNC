@@ -10,7 +10,7 @@ use crate::settings::{FieldContext, FieldValue, Values};
 use crate::tools::{
     clean, corners, fingers, offset, PlanEdit, Removed, ShapeTool, ToolContext, ToolPlan, REGISTRY,
 };
-use crate::trim::{plan_trim, trimmed_shapes};
+use crate::trim::plan_trim;
 use std::collections::BTreeSet;
 
 fn apart(a: Pt, b: Pt) -> f64 {

@@ -26,13 +26,8 @@ pub(crate) fn reliefs(
     } else {
         0.0
     };
-    let mut shapes: Vec<LoopData> = vec![];
-    for l in loops {
-        let mut l = (*l).clone();
-        // the fingers of a shape whose corners change cannot be cut again
-        l.fj = None;
-        shapes.push(l.lifted().ok()?);
-    }
+    let shapes = loops.iter().map(|l| l.curve_to_change());
+    let shapes: Vec<LoopData> = shapes.collect::<Option<_>>()?;
     let were: Vec<&Contour> = (shapes.iter())
         .map(|l| l.native().map(|n| n.contour()))
         .collect::<Option<_>>()?;

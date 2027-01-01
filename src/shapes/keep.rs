@@ -13,8 +13,8 @@ type P = [f64; 2];
 /// What became of places on shapes that go on under their ids.
 type Went = HashMap<ObjectId, Vec<(Place, Now)>>;
 
-/// How far (mm) a place may be from the piece that has it; farther from all pieces, its part was cut away. A piece of a curve
-/// that became a polyline lies within 0.01 mm of it.
+/// How far (mm) a place may be from the outline that came of its shape and others; farther from all, its part was cut away. One that is
+/// a polyline lies within 0.01 mm of the curves it was made from.
 pub(crate) const REACH_MM: f64 = 0.1;
 /// Two tabs this near each other (mm) are at one place.
 const ON_MM: f64 = 0.01;
@@ -48,9 +48,11 @@ fn once<'a>(
 pub(crate) enum Became {
     /// The same shape with another outline: it goes on under its id.
     Itself,
-    /// These pieces of it, among which the one with its id may be. A part that none of them has was cut away.
+    /// These outlines, each made from it and others as an area, so that only where they lie says what they have of it. A part that none
+    /// of them has was cut away.
     Pieces(Vec<ObjectId>),
-    /// Its segments went to these shapes, as the moves say (their pieces are the shapes here).
+    /// Its segments went to these shapes, as the moves say (their pieces are the shapes here), among which the one with its id may be. A
+    /// segment that went nowhere was cut away.
     Moved(Vec<ObjectId>, Moves),
     /// It was joined into this shape, or was the same outline.
     Into(ObjectId),

@@ -13,6 +13,7 @@ use crate::curve::{dist, Contour, Pt};
 use crate::i18n::{self, n_};
 use crate::model::native::NativeError;
 use crate::model::LoopData;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
@@ -98,6 +99,14 @@ impl LoopData {
         Ok(())
     }
 
+    /// This shape as a curve whose outline is going to change: the fingers of a joint cannot be cut again then, so it keeps them as they
+    /// are. `None` when it can't be lifted.
+    pub(crate) fn curve_to_change(&self) -> Option<LoopData> {
+        let mut l = self.clone();
+        l.fj = None;
+        l.lifted().ok()
+    }
+
     /// The primitive a typed value changes: the record, or what a polyline was drawn as. Its corners are built again, so here they may be
     /// as coarse as they were drawn, also where [`LoopData::lift_native`] makes lines of them.
     pub(crate) fn drawn_primitive(&self) -> Option<Primitive> {
@@ -135,6 +144,21 @@ impl LoopData {
             l.lift_native()?;
         }
         Ok(l)
+    }
+}
+
+impl LoopData {
+    /// The outline as it is drawn: the curve of a curve shape, the lines of a polyline. `None` for a drill point and a shape without two
+    /// different points.
+    pub fn outline(&self) -> Option<Cow<'_, Contour>> {
+        match self.native() {
+            Some(n) => Some(Cow::Borrowed(n.contour())),
+            None if self.pt.is_some() => None,
+            None => {
+                let pts: Vec<Pt> = iter_points(self).collect();
+                lines(&pts, self.closed()).map(Cow::Owned)
+            }
+        }
     }
 }
 

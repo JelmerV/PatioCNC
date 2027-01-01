@@ -45,7 +45,7 @@ pub fn joined(gone: &[&Seen], new: &[&Seen], said: bool) -> Vec<Fault> {
                 let own = a.tabs.iter().filter(|t| t.0 == *op);
                 own.map(|t| far(t.1, *p)).min_by(f64::total_cmp)
             };
-            judge(What::Tab, b, *p, &|a| a.ops.contains(op), &has);
+            judge(What::Tab, b, *p, &|a| a.linked.contains(op), &has);
         }
         if let Some(p) = b.start {
             // (of two starts on one shape only one stays, and that is said)

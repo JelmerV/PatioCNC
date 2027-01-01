@@ -1,11 +1,13 @@
 //! Where curves meet (curves everywhere plan, AC1a): every crossing of two segments, of two contours and of a contour
 //! with itself, as parameters on both sides.
 //!
-//! - Lines and arcs are solved in closed form (`closed`). A cubic that lies on one line (its four control points within
-//!   an eighth of the tolerance of it) is read as that line, in the pieces between its turning points.
+//! - Lines and arcs are solved in closed form (`closed`). Where that says they meet but can't place it within the
+//!   tolerance, the pair is searched as one with a cubic is: rounding never drops a meeting without a word. A cubic that
+//!   lies on one line (its four control points within an eighth of the tolerance of it) is read as that line, in the
+//!   pieces between its turning points.
 //! - A pair with a real cubic is solved by subdivision (`general`): a pair of pieces is dropped only when their chord
 //!   segments are farther apart than both pieces' proven distance from their chords plus the tolerance, so no meeting
-//!   is lost, and each one left is refined to the tolerance.
+//!   is lost, and each one left is refined to the tolerance or cut further.
 //!
 //! What is reported ([`Meet`]):
 //! - `Cross`: the curves meet and their tangents there differ by more than [`TANGENT_TOL`].
@@ -13,7 +15,8 @@
 //!   not decided. Two crossings so close that the curves stay within the tolerance between them are one touch.
 //! - `OverlapStart`, `OverlapEnd`: the two ends, in the first curve's direction, of a stretch the curves share: lines
 //!   on one line, arcs of one circle, or cubics that are pieces of one cubic. Curves that merely run within the tolerance
-//!   of each other for a while without being one line, circle or cubic give a touch, or [`CrossError::TooMuchWork`].
+//!   of each other for a while without being one line, circle or cubic give a touch, or [`CrossError::TooMuchWork`]. Two
+//!   cubics that take much work and stay within 1e-6 mm of each other along a stretch share it: its two ends are that near both.
 //!
 //! A reported point lies within the tolerance of both curves at the parameters given: [`HIT_TOL_MM`], or 64 ε times the
 //! largest coordinate when that is more (beyond about 70 m). A parameter whose point is within the tolerance of its
@@ -24,7 +27,7 @@ use super::*;
 mod closed;
 mod general;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 
 /// How near (mm) two curves must come to meet, and how near a reported point is to both.
 pub const HIT_TOL_MM: f64 = 1e-9;
@@ -165,6 +168,7 @@ enum Geo {
         r: f64,
         a0: f64,
         sweep: f64,
+        bulge: f64,
     },
     Cubic {
         p: [Pt; 4],
@@ -189,6 +193,7 @@ impl Geo {
                     r: g.radius,
                     a0: g.a0,
                     sweep: g.sweep,
+                    bulge,
                 }
             }
             Seg::Cubic { c1, c2, to } => Geo::Cubic {
@@ -211,7 +216,8 @@ impl Geo {
         }
     }
 
-    /// The point at `t` in [0, 1]; the ends are the stored ends exactly.
+    /// The point at `t` in [0, 1]; the ends are the stored ends exactly. An arc's is found from its chord, not from its centre: that of a
+    /// flat arc is far away, and its rounding would show.
     fn eval(&self, t: f64) -> Pt {
         if t <= 0.0 {
             return self.start();
@@ -222,10 +228,17 @@ impl Geo {
         match *self {
             Geo::Line { a, b } => lerp(a, b, t),
             Geo::Arc {
-                c, r, a0, sweep, ..
+                a, b, sweep, bulge, ..
             } => {
-                let ang = a0 + sweep * t;
-                [c[0] + r * ang.cos(), c[1] + r * ang.sin()]
+                // from -1 at its start to 1 at its end; along the chord and, to its left, off it
+                let v = (0.5 * sweep * (t - 0.5)).tan() / bulge;
+                let (d, k) = (sub(b, a), bulge * bulge);
+                let w = 1.0 + k * v * v;
+                let (x, y) = (
+                    0.5 * (1.0 + v * (1.0 + k) / w),
+                    0.5 * bulge * (v * v - 1.0) / w,
+                );
+                [a[0] + d[0] * x - d[1] * y, a[1] + d[1] * x + d[0] * y]
             }
             Geo::Cubic { p } => {
                 let u = 1.0 - t;
@@ -343,45 +356,64 @@ fn kind_at(ga: &Geo, gb: &Geo, ta: f64, tb: f64) -> Meet {
 
 /// Every meeting of two segments in the search's frame: solved, snapped to the ends, and sorted along `ga`.
 fn pair_hits(ga: &Geo, gb: &Geo, ctx: &mut Ctx) -> Result<Vec<Raw>, CrossError> {
-    use closed::Shape;
+    use closed::{Found, Shape};
     let mut out = Vec::new();
-    let mut solved = true;
+    // what the closed form says of its answer, when there is one
+    let mut solved = Some(Found::All);
+    let mut both = |f: Found| solved = solved.map(|s| s.and(f));
     match (closed::shape(ga, ctx.tol), closed::shape(gb, ctx.tol)) {
         (Shape::Lines(la), Shape::Lines(lb)) => {
             for pa in &la {
                 for pb in &lb {
                     ctx.tick()?;
-                    closed::line_line(ga, gb, pa, pb, ctx.tol, &mut out);
+                    both(closed::line_line(ga, gb, pa, pb, ctx.tol, &mut out));
                 }
             }
         }
         (Shape::Lines(la), Shape::Arc) => {
             for pa in &la {
                 ctx.tick()?;
-                closed::line_arc(ga, gb, pa, false, ctx.tol, &mut out);
+                both(closed::line_arc(ga, gb, pa, false, ctx.tol, &mut out));
             }
         }
         (Shape::Arc, Shape::Lines(lb)) => {
             for pb in &lb {
                 ctx.tick()?;
-                closed::line_arc(gb, ga, pb, true, ctx.tol, &mut out);
+                both(closed::line_arc(gb, ga, pb, true, ctx.tol, &mut out));
             }
         }
         (Shape::Arc, Shape::Arc) => {
             ctx.tick()?;
-            closed::arc_arc(ga, gb, ctx.tol, &mut out);
+            both(closed::arc_arc(ga, gb, ctx.tol, &mut out));
         }
         (Shape::Cubic, Shape::Cubic) => {
-            solved = false;
+            solved = None;
             general::cubic_cubic(ga, gb, ctx, &mut out)?;
         }
         _ => {
-            solved = false;
+            solved = None;
             general::hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, &mut out)?;
         }
     }
-    if solved {
+    if solved == Some(Found::Unsure) {
+        // rounding is in the way: searched, which drops nothing it has not shown to be apart
+        out.clear();
+        general::hits(ga, gb, [0.0, 1.0], [0.0, 1.0], ctx, &mut out)?;
+    }
+    if solved.is_some() {
         closed::ends(ga, gb, ctx.tol, &mut out);
+    }
+    let arcs = [ga, gb]
+        .into_iter()
+        .filter(|g| matches!(g, Geo::Arc { .. }));
+    let shared = (arcs.count() > 0 && solved.is_some())
+        .then(|| closed::stretch(ga, gb, ctx.tol))
+        .flatten();
+    if let Some([lo, hi]) = shared.filter(|_| out.iter().all(|h| h.kind != Meet::OverlapStart)) {
+        let (b0, b1) = (lo.1.min(hi.1), lo.1.max(hi.1));
+        out.retain(|h| h.ta < lo.0 || h.ta > hi.0 || h.tb < b0 || h.tb > b1);
+        out.push(Raw::at(ga, gb, lo.0, lo.1, Meet::OverlapStart));
+        out.push(Raw::at(ga, gb, hi.0, hi.1, Meet::OverlapEnd));
     }
     Ok(finish(ga, gb, out, ctx.tol))
 }
@@ -394,7 +426,10 @@ fn own_hits(g: &Geo, ctx: &mut Ctx) -> Result<Vec<Raw>, CrossError> {
             for (i, pa) in l.iter().enumerate() {
                 for pb in &l[i + 1..] {
                     ctx.tick()?;
-                    closed::line_line(g, g, pa, pb, ctx.tol, &mut out);
+                    // (two runs along one line: in closed form at all times)
+                    if closed::line_line(g, g, pa, pb, ctx.tol, &mut out) == closed::Found::Unsure {
+                        return Err(CrossError::TooMuchWork);
+                    }
                 }
             }
         }
@@ -533,6 +568,29 @@ fn boxes_meet(a: &[f64; 4], b: &[f64; 4]) -> bool {
     a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3]
 }
 
+/// The segments by their left edge, each with the farthest right that it or one before it goes: those that can reach a box are one run.
+fn by_left_edge(g: &[(Geo, [f64; 4])]) -> Vec<(usize, f64)> {
+    let mut order: Vec<usize> = (0..g.len()).collect();
+    order.sort_by(|&x, &y| g[x].1[0].total_cmp(&g[y].1[0]));
+    let mut right = f64::NEG_INFINITY;
+    let with_right = order.into_iter().map(|j| {
+        right = right.max(g[j].1[2]);
+        (j, right)
+    });
+    with_right.collect()
+}
+
+/// The segments of [`by_left_edge`] that can reach the box `b`, from left to right.
+fn beside<'a>(
+    order: &'a [(usize, f64)],
+    g: &[(Geo, [f64; 4])],
+    b: &[f64; 4],
+) -> impl Iterator<Item = usize> + 'a {
+    let to = order.partition_point(|x| g[x.0].1[0] <= b[2]);
+    let from = order.partition_point(|x| x.1 < b[0]);
+    order[from.min(to)..to].iter().map(|x| x.0)
+}
+
 /// The place `(seg, t)` with the end of a segment written as the start of the next one, so that a node has one name.
 fn place(c: &Contour, seg: usize, t: f64) -> Along {
     if t >= 1.0 {
@@ -549,9 +607,9 @@ fn place(c: &Contour, seg: usize, t: f64) -> Along {
     Along { seg, t }
 }
 
-/// Sort, and keep one of the crossings and touches that name one place on both contours (a node meets as the end of one
-/// segment and the start of the next).
-fn tidy(mut v: Vec<Crossing>) -> Vec<Crossing> {
+/// Sort, and keep one of the crossings and touches that are at one place on both contours (a node meets as the end of one
+/// segment and the start of the next, and then rounding can name the place on the other contour a little differently).
+fn tidy(mut v: Vec<Crossing>, tol: f64) -> Vec<Crossing> {
     let key = |c: &Crossing| (c.a.seg, c.a.t, c.b.seg, c.b.t);
     v.sort_by(|x, y| {
         let (kx, ky) = (key(x), key(y));
@@ -560,15 +618,18 @@ fn tidy(mut v: Vec<Crossing>) -> Vec<Crossing> {
             .then(kx.2.cmp(&ky.2))
             .then(kx.3.total_cmp(&ky.3))
     });
+    let close = |x: &Along, y: &Along| x.seg == y.seg && (x.t - y.t).abs() <= 1e-6;
     let mut out: Vec<Crossing> = Vec::new();
     for c in v {
         let point = matches!(c.kind, Meet::Cross | Meet::Touch);
         match out
             .iter_mut()
             .rev()
-            .take_while(|o| o.a == c.a)
-            .find(|o| point && o.b == c.b && matches!(o.kind, Meet::Cross | Meet::Touch))
-        {
+            .take_while(|o| close(&o.a, &c.a))
+            .find(|o| {
+                let one = (o.a == c.a && o.b == c.b) || dist(o.p, c.p) <= 2.0 * tol;
+                point && one && close(&o.b, &c.b) && matches!(o.kind, Meet::Cross | Meet::Touch)
+            }) {
             Some(o) => {
                 if c.kind == Meet::Cross {
                     o.kind = Meet::Cross;
@@ -603,12 +664,10 @@ impl Contour {
         };
         let (ga, gb) = (geos(self, origin, tol), geos(other, origin, tol));
         // the other contour's segments by their left edge, so that each of ours only meets those that can reach it
-        let mut order: Vec<usize> = (0..gb.len()).collect();
-        order.sort_by(|&x, &y| gb[x].1[0].total_cmp(&gb[y].1[0]));
+        let order = by_left_edge(&gb);
         let mut out = Vec::new();
         for (i, (a, abox)) in ga.iter().enumerate() {
-            let reach = order.partition_point(|&j| gb[j].1[0] <= abox[2]);
-            for &j in &order[..reach] {
+            for j in beside(&order, &gb, abox) {
                 let (b, bbox) = &gb[j];
                 if !boxes_meet(abox, bbox) {
                     continue;
@@ -623,7 +682,7 @@ impl Contour {
                 }
             }
         }
-        Ok(tidy(out))
+        Ok(tidy(out, tol))
     }
 
     /// Every meeting of this contour with itself: of two different segments away from the node they share, of a cubic
@@ -645,8 +704,7 @@ impl Contour {
         };
         let g = geos(self, origin, tol);
         let n = g.len();
-        let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by(|&x, &y| g[x].1[0].total_cmp(&g[y].1[0]));
+        let order = by_left_edge(&g);
         let mut out = Vec::new();
         for (i, (a, abox)) in g.iter().enumerate() {
             for h in own_hits(a, &mut ctx)? {
@@ -661,8 +719,7 @@ impl Contour {
                     kind: h.kind,
                 });
             }
-            let reach = order.partition_point(|&j| g[j].1[0] <= abox[2]);
-            for &j in &order[..reach] {
+            for j in beside(&order, &g, abox) {
                 let (b, bbox) = &g[j];
                 if j <= i || !boxes_meet(abox, bbox) {
                     continue;
@@ -689,7 +746,7 @@ impl Contour {
                 }
             }
         }
-        Ok(tidy(out))
+        Ok(tidy(out, tol))
     }
 }
 

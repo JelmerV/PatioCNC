@@ -11,8 +11,8 @@ use crate::selection::Selection;
 use std::collections::{HashMap, HashSet};
 
 use crate::document::edit::{Change, EditError, ListEdit};
+use crate::document::Remade;
 use crate::document::{Changed, Document};
-use crate::generators::Remade;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, ProjectData};
 use crate::opkind::OpKind;

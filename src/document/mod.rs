@@ -36,6 +36,7 @@ pub(crate) use gesture_end::FrameOf;
 pub use gesture_end::{GestureFailure, GesturesEnded};
 use journaled::LibrarySync;
 use linked::linked_changes;
+pub use places::Remade;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]

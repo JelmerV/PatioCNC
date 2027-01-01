@@ -2,8 +2,8 @@
 //! an edit began, and how a gesture ended, for the app to report and count.
 use super::edit::{Change, EditError};
 use super::Document;
+use super::Remade;
 use crate::curve::primitive::PrimitiveValue;
-use crate::generators::Remade;
 use crate::ids::ObjectId;
 use crate::model::ProjectData;
 use crate::selection::Selection;

@@ -7,7 +7,7 @@ use super::modify::copy_things;
 use super::{on_working_copy, run, run_selecting, translate_changes, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
-use crate::generators::Remade;
+use crate::document::Remade;
 use crate::i18n::tr;
 use crate::ids::ObjectId;
 use crate::model::{Clamp, ProjectData, Sheet, Stock};

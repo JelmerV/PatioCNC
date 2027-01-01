@@ -2,7 +2,7 @@
 //! thickness. That sheet is an ordinary one. `OpParams::sheet` only says where the inlay commands put the plug, and a linked plug is
 //! placed from that sheet's corner; what is cut from where is decided by where it lies, as for everything else.
 use super::{all, index_of, layout, Places, SheetError, SheetView};
-use crate::generators::Remade;
+use crate::document::Remade;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, PartDef, PartInstance, ProjectData, Stock};
 use crate::nesting::Defs;

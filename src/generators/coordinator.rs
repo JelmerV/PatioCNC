@@ -8,6 +8,7 @@ use super::{
     GeneratorContext, Instance, InstanceKey, Member, Owned, RegenError, RegenPlan, Request,
     SetScope, Touched,
 };
+use crate::document::{places::Gone, Remade};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartTabPt, ProjectData, Relief, ShapeGroup};
 use crate::settings::{same_form, FieldContext, Values};
@@ -28,34 +29,6 @@ impl Default for Limits {
             instances: 10_000,
             members: 1_000_000,
         }
-    }
-}
-
-/// The outlines that were made again in an edit, which its changes do not say. Whoever makes sets again hands it to
-/// `Document::remaking` with the changes, or tabs and starts go without a word.
-#[derive(Clone, Debug, Default, PartialEq)]
-#[must_use]
-pub struct Remade {
-    /// Those that were replaced, as they lay then: moved by the edit that was followed but not made again yet.
-    pub(crate) from: Vec<LoopData>,
-    /// Those their sets do not have any more.
-    pub(crate) gone: Vec<Gone>,
-}
-
-/// An outline that a set does not have any more, and what was on it.
-#[derive(Clone, Debug, PartialEq)]
-pub(crate) struct Gone {
-    pub id: ObjectId,
-    pub tabs: usize,
-    pub start: bool,
-}
-
-impl Remade {
-    /// What was made again after it in the same edit, added to it.
-    pub(crate) fn then(mut self, later: Self) -> Self {
-        self.from.extend(later.from);
-        self.gone.extend(later.gone);
-        self
     }
 }
 

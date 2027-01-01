@@ -4,7 +4,6 @@
 //! belong itself (`shapes::keep`): places it changed are left as it has them.
 use super::edit::{Change, ListEdit};
 use super::Document;
-use crate::generators::Remade;
 use crate::i18n;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartTabPt, Place, ProjectData, TabPt};
@@ -15,6 +14,34 @@ use std::sync::Arc;
 
 mod copies;
 use copies::Copied;
+
+/// The outlines that were made again in an edit, which its changes do not say. Whoever makes sets again hands it to
+/// [`Document::remaking`] with the changes, or tabs and starts go without a word.
+#[derive(Clone, Debug, Default, PartialEq)]
+#[must_use]
+pub struct Remade {
+    /// Those that were replaced, as they lay then: moved by the edit that was followed but not made again yet.
+    pub(crate) from: Vec<LoopData>,
+    /// Those their sets do not have any more.
+    pub(crate) gone: Vec<Gone>,
+}
+
+/// An outline that a set does not have any more, and what was on it.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Gone {
+    pub id: ObjectId,
+    pub tabs: usize,
+    pub start: bool,
+}
+
+impl Remade {
+    /// What was made again after it in the same edit, added to it.
+    pub(crate) fn then(mut self, later: Self) -> Self {
+        self.from.extend(later.from);
+        self.gone.extend(later.gone);
+        self
+    }
+}
 
 /// What the commands say of the step being written, which its changes do not.
 #[derive(Clone, Debug, Default)]

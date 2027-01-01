@@ -8,7 +8,8 @@ use std::collections::HashMap;
 use super::divided::{self, Home, Homes};
 use super::effects::{taken_in, Cuts, Effects, Standings};
 use super::{all, check, keep_size, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
-use crate::generators::{relief, Remade};
+use crate::document::Remade;
+use crate::generators::relief;
 use crate::ids::{self, ObjectId, OperationId};
 use crate::model::{
     Around, Clamp, Generated, LoopData, Operation, PartInstance, ProjectData, Sheet, Stock,

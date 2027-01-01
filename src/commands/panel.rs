@@ -10,7 +10,7 @@
 use crate::backdrop::Backdrop;
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
-use crate::generators::Remade;
+use crate::document::Remade;
 use crate::i18n::tr_f;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Clamp, Layer, Operation, ProjectData, Relief, Stock};

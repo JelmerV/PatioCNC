@@ -1,7 +1,7 @@
 //! Linked-Part commands (Ext 2b-2): `make_part`, `make_unique`, `break_into_shapes`, Skip cutting and committing a group editor
 //! session. Each makes one step.
 
-use crate::generators::Remade;
+use crate::document::Remade;
 use crate::ids::{ObjectId, OperationId};
 use crate::selection::Selection;
 use std::collections::HashSet;

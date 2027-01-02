@@ -124,6 +124,22 @@ fn words_with_two_meanings_have_a_text_for_each() {
     }
 }
 
+/// What cuts is a "tool" in every text, and something is "deleted", not "removed", when its button takes it out of the project.
+#[test]
+fn one_word_for_one_thing() {
+    let json = std::fs::read_to_string(root().join("locales/template.json")).unwrap();
+    let texts: HashMap<String, String> = serde_json::from_str(&json).unwrap();
+    for text in texts.keys() {
+        assert!(!text.to_lowercase().contains("cutter"), "say tool: {text}");
+        for thing in ["sheet", "clamp", "slot", "backdrop", "3D model", "picture"] {
+            for start in ["Remove ", "Remove the ", "Remove this "] {
+                let wrong = text.starts_with(&format!("{start}{thing}"));
+                assert!(!wrong, "say Delete: {text}");
+            }
+        }
+    }
+}
+
 // the only test that changes the language (the setting is global to the process)
 #[test]
 fn languages_switch_and_fall_back_to_english() {

@@ -114,7 +114,7 @@ pub const FIELDS: &[FieldSpec] = &[
         key: DOGBONE,
         label: n_("Dogbones in the slots"),
         tip: Some(n_(
-            "A small round relief in each slot corner so a round cutter leaves room for the square tab",
+            "A small round relief in each slot corner so a round tool leaves room for the square tab",
         )),
         kind: FieldKind::Bool,
         default: DefaultValue::Bool(false),
@@ -122,7 +122,7 @@ pub const FIELDS: &[FieldSpec] = &[
     },
     FieldSpec {
         key: CUTTER,
-        label: n_("Cutter"),
+        label: n_("Diameter from"),
         tip: None,
         kind: FieldKind::Choice(corners::CUTTERS),
         default: DefaultValue::Choice(corners::FROM_OPERATION),
@@ -143,7 +143,7 @@ pub const FIELDS: &[FieldSpec] = &[
         key: DIAMETER,
         label: n_("Diameter"),
         tip: Some(n_(
-            "Also used when the shapes are in no operation with a cutter, or no tool is chosen",
+            "Also used when the shapes are in no operation with a tool, or none is chosen",
         )),
         kind: FieldKind::Length {
             min: 0.1,
@@ -179,7 +179,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     name: n_("Finger joint…"),
     title: n_("Finger joint"),
     help: n_(
-        "Cuts tabs or slots into the edges of the selected rectangle. Give one plate Tabs and the plate it meets Slots on edges of the same length, and they slot together. The fingers are as deep as the stock is thick. The number of fingers is odd, so both ends of an edge match. Dogbones make room in the slot corners for a round cutter.",
+        "Cuts tabs or slots into the edges of the selected rectangle. Give one plate Tabs and the plate it meets Slots on edges of the same length, and they slot together. The fingers are as deep as the stock is thick. The number of fingers is odd, so both ends of an edge match. Dogbones make room in the slot corners for a round tool.",
     ),
     needs: n_("Select a rectangle"),
     palette: "joinery box",
@@ -266,7 +266,7 @@ impl TypedTool for Fingers {
                         vec![ToolNote::warning(
                             NO_CUTTER,
                             tr_f(
-                                "Not in an operation with a cutter yet: using {d} mm.",
+                                "Not in an operation with a tool yet: using {d} mm.",
                                 &[("d", &dia)],
                             ),
                         )],

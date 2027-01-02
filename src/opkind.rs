@@ -889,7 +889,7 @@ pub fn tip(kind: OpKind, s: Setting) -> Option<&'static str> {
         (S::Depth, K::Chamfer) => n_("How far the chamfer reaches in from the edge on the top face. Its depth follows from the bit's angle (the same as the width for a 90° V-bit)"),
         (S::ChamferSide, _) => n_("Outside breaks the edge of a part; inside breaks the edge of a hole, a cut-out or a pocket"),
         (S::Overrun, _) => n_("The tip goes this much deeper than the chamfer and the same distance further from the material, so the flank of the bit cuts the edge cleanly. Off: as deep as the bit, the stock and the shape allow, up to 1 mm. The cut that clears that side should run before the Chamfer"),
-        (S::BoreAngle, _) => n_("How steeply the tool spirals down into the hole. A lower angle is gentler on the cutter and takes more turns; one turn never goes down more than the pass depth"),
+        (S::BoreAngle, _) => n_("How steeply the tool spirals down into the hole. A lower angle is gentler on it and takes more turns; one turn never goes down more than the pass depth"),
         (S::PassDepth, K::Drill) => n_("Depth of one peck: the drill goes this deep, lifts to clear the chips and goes in again until the full depth is reached"),
         (S::PassDepth, K::Inlay | K::Plug) => n_("Maximum depth of a single pass of the flat end mill. The V-bit has its own"),
         (S::VbitPass, _) => n_("Maximum depth of a single pass of the V-bit, up to the pass depth of the bit in the tool list. The flat end mill has its own"),

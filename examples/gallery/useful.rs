@@ -40,7 +40,7 @@ pub fn cutting_board() -> ProjectFile {
 \n\
 Operations\n\
 1. On the line: the juice groove, 6 mm wide and 3 mm deep. The ball nose gives it a round bottom that wipes clean and leaves 17 mm of wood underneath.\n\
-2. Pocket: the handle, right through the board, so that no loose piece is left beside the cutter.\n\
+2. Pocket: the handle, right through the board, so that no loose piece is left beside the tool.\n\
 3. Profile (outside): cuts the board out and leaves 4 holding tabs.\n\
 4. On the line, 60° V-bit: small lettering in the corner, 0.8 mm deep, in the band above the groove where no knife comes.\n\
 5-6. Chamfer, the same V-bit: breaks the edges of the handle and the board.\n\

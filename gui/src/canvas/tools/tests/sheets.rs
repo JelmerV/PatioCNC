@@ -63,7 +63,7 @@ fn a_right_click_on_a_label_opens_the_menu_of_that_sheet() {
         "Rename sheet…",
         "Duplicate sheet",
         "Zoom to sheet",
-        "Remove sheet",
+        "Delete sheet",
     ] {
         assert!(shown.iter().any(|t| t == text), "{text}: {shown:?}");
     }

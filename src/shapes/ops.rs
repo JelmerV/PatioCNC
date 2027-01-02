@@ -376,7 +376,7 @@ pub fn tool_missing(d: &ProjectData, kind: OpKind) -> Option<&'static str> {
             return Some(tr("There is no V-bit in the tool list, and Chamfer needs one. Add one in Manage tools."));
         }
     } else if pens == d.tools.len() {
-        return Some(tr("The tool list has only pens, and a pen can only draw. Use Draw for it, or switch to a library with cutters (File → Tool library)."));
+        return Some(tr("The tool list has only pens, and a pen can only draw. Use Draw for it, or switch to a library with cutting tools (File → Tool library)."));
     }
     None
 }

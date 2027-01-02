@@ -476,7 +476,7 @@ impl Strategy for VCarve {
                     Note::of_op(
                         k,
                         tr_f(
-                            "{pre}This cutter profile uses offset paths.",
+                            "{pre}This tool profile uses offset paths.",
                             &[("pre", &pre)],
                         ),
                     )

@@ -52,7 +52,7 @@ See the [roadmap](ROADMAP.md) for priorities and the [documentation guide](docs/
 
 [![The 3D preview replaying a job (click to play the video)](website/demo-poster.jpg)](website/demo.mp4)
 
-*The 3D preview replaying a job: the cutter follows the toolpath and the stock is carved as it goes ([full-quality video](website/demo.mp4)).*
+*The 3D preview replaying a job: the tool follows the toolpath and the stock is carved as it goes ([full-quality video](website/demo.mp4)).*
 
 ## The desktop app
 

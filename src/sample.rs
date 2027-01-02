@@ -701,7 +701,7 @@ This project was made for your machine and tools: an open box {w} x {dd} x {h} o
 What is on the stock
 - The five plates of the box (bottom, front, back, left, right), laid out in rows.
 - One operation, Profile (outside), cuts all the plates out, all the way through, leaving 4 small holding tabs on each so they stay in place.
-- The notches of the fingers have small round reliefs (dogbones) in the corners, so a round cutter leaves room for the square corners of the fingers.
+- The notches of the fingers have small round reliefs (dogbones) in the corners, so a round tool leaves room for the square corners of the fingers.
 
 Look around
 - The 3D preview shows the plates being cut as the preview plays.

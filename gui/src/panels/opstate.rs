@@ -65,8 +65,8 @@ pub fn of_state(s: OpState) -> Badge {
             format!("{} {count}", s.label()),
             tr_n(
                 count as u64,
-                "{n} error about this operation: the cutter or its holder runs into a clamp. The Checks list says where",
-                "{n} errors about this operation: the cutter or its holder runs into a clamp. The Checks list says where",
+                "{n} error about this operation: the tool or its holder runs into a clamp. The Checks list says where",
+                "{n} errors about this operation: the tool or its holder runs into a clamp. The Checks list says where",
             ),
         ),
         OpState::Warning { count } => (

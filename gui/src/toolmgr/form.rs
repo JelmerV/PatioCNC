@@ -253,7 +253,7 @@ pub(super) fn tool_form(ui: &mut Ui, app: &mut App) {
                         let (lo, hi) = chip_load_range(&t);
                         let dark = ui.visuals().dark_mode;
                         let (txt, col) = match load_level(&t) {
-                            Some(Load::Light) => (tr("light: the cutter may rub and heat up"), crate::msg::colour(crate::app::Level::Warning, dark)),
+                            Some(Load::Light) => (tr("light: the tool may rub and heat up"), crate::msg::colour(crate::app::Level::Warning, dark)),
                             Some(Load::Heavy) => (tr("heavy: risk of a rough cut or a broken bit"), crate::msg::colour(crate::app::Level::Error, dark)),
                             _ => (tr("in the usual range"), crate::theme::status(dark).success),
                         };

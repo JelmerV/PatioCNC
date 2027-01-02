@@ -25,7 +25,7 @@ export const PLACES = ['front 1', 'front 2', 'front 3', 'back 1', 'back 2', 'bac
 
 export const DEFAULTS = { width: 1000, thick: 18, sheetL: 2400, sheetW: 1200, casters: 100, cutter: 6, play: 0.3 };
 const LIMITS = { width: [500, 1400], thick: [15, 21], sheetL: [1200, 3100], sheetW: [600, 2100], cutter: [4, 8], play: [0, 0.8] };
-const NAMES = { width: 'The width', thick: 'The sheet thickness', sheetL: 'The sheet length', sheetW: 'The sheet width', cutter: 'The cutter', play: 'The play' };
+const NAMES = { width: 'The width', thick: 'The sheet thickness', sheetL: 'The sheet length', sheetW: 'The sheet width', cutter: 'The tool', play: 'The play' };
 export const CLAMPS = [
   { type: 'parallel', length: 1000, count: 8, place: 'front 1' }, { type: 'f', length: 1000, count: 8, place: 'front 1' },
   { type: 'f', length: 500, count: 10, place: 'back 1' }, { type: 'parallel', length: 600, count: 6, place: 'back 1' },

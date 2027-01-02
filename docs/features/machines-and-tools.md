@@ -20,7 +20,7 @@ Machines, posts, tool racks and tool changers, tool libraries and old projects. 
   the number of an empty slot. Notes are saved with the machine and are not in the program. The program writes the rack's numbers, and the export stops when two tools of one program share a
   number or, for a post that requires slots, a tool has none.
 - Opening a project whose operations use tools that are not in the current tool library (one from the gallery, or from somebody else) asks
-  which of your own tools take their place. Suggested for each is the same cutter from the machine's tool rack, else the nearest one there
+  which of your own tools take their place. Suggested for each is the same tool from the machine's tool rack, else the nearest one there
   (the same form, a diameter within a quarter), else the same or the nearest one in the library. A drilled hole and a groove on the line
   keep their size, so only the same diameter is suggested for those. The list next to each tool has every tool that can do its work, and a remark when the choice
   is wider, smaller or of another shape. **Replace the tools** changes every operation in one undo step; custom feeds made for the old

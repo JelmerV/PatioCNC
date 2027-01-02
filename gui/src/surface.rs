@@ -54,14 +54,14 @@ impl App {
 }
 
 pub const HELP: &[&str] = &[
-    n_("Takes a thin layer off the whole stock with a wide flat cutter, so the top is flat and level with the work zero. Use it on a new stock, or on the spoilboard to level the bed."),
+    n_("Takes a thin layer off the whole stock with a wide flat end mill, so the top is flat and level with the work zero. Use it on a new stock, or on the spoilboard to level the bed."),
     n_("It adds an ordinary Pocket operation over a rectangle as big as the stock, so you can still change it in Operations."),
 ];
 
 /// Why Apply cannot surface anything: there is no cutter to do it with.
 pub fn why(app: &App) -> Option<String> {
     let none = app.tools.surface.spec.is_none();
-    none.then(|| tr("Add a flat cutter in the tool library first.").into())
+    none.then(|| tr("Add a flat end mill in the tool library first.").into())
 }
 
 impl App {
@@ -149,7 +149,7 @@ impl App {
         }
         ui.add_space(space::S);
         let Some(s) = t.spec.as_mut() else {
-            ui.label(tr("Add a flat cutter in the tool library first."));
+            ui.label(tr("Add a flat end mill in the tool library first."));
             ui.add_space(space::S);
             if ui.button(tr("Tool library…")).clicked() {
                 app.open_tool_library(crate::toolmgr::Wanted::Surface);
@@ -170,7 +170,7 @@ impl App {
             .collect();
         let wide = fields::row::tool_width(ui, &names);
         let mut section = Section::new("surface_form")
-            .custom("cutter", tr("Cutter"), wide, |ui, w| {
+            .custom("cutter", tr("Tool"), wide, |ui, w| {
                 let shown = crate::widgets::combo_elide(ui, &name, w);
                 let cut = shown != name;
                 let (r, p) = crate::toolpick::picker(
@@ -199,7 +199,7 @@ impl App {
             ))
             .number("stepover", tr("Stepover"), STEPOVER, &mut s.stepover)
             .tip(tr(
-                "Distance between passes, as a percentage of the cutter's diameter",
+                "Distance between passes, as a percentage of the tool's diameter",
             ))
             .check("first", tr("Run before the other operations"), &mut s.first)
             .tip(tr("The later operations then start from a flat top"))

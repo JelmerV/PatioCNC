@@ -179,7 +179,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut PicRelief, tools: &[Tool]) -> Option<
             ui.end_row();
             crate::toolmgr::rlabel(ui, lw, tr("Smoothing"));
             ui.horizontal(|ui| {
-                if crate::widgets::len(ui, [66.0, 24.0], &mut t.p.smooth_mm, 0.0, 10.0, 0.05, 2, "").tip(tr("Blur the picture by this much first: it hides the grain and the noise that a cutter would only follow")).changed() { changed = true; }
+                if crate::widgets::len(ui, [66.0, 24.0], &mut t.p.smooth_mm, 0.0, 10.0, 0.05, 2, "").tip(tr("Blur the picture by this much first: it hides the grain and the noise that a tool would only follow")).changed() { changed = true; }
                 ui.weak(crate::widgets::len_unit(ui));
             });
             ui.end_row();

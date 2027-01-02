@@ -44,6 +44,8 @@ which is not changed. PutiaCNC projects still open.
 - **A tool you add from an operation's tool list** is chosen for that operation when you come back.
 - **Drag an operation by its whole row** to change the order.
 - **Dialogs work alike:** *Cancel* and the main button at the bottom right, Enter for the main button, Esc for the window in front.
+- **One word for one thing:** *tool* everywhere, no longer also "cutter", and *Delete* everywhere for sheets, clamps, rack slots and what else
+  you take out of a project. The buttons of dialogs have no icons.
 - **A blocked action says why.**
 - **Z0 is on the bed in a new project**, no longer on top of the stock. If you set Z0 on the stock by mistake, the tool stays in the air
   instead of cutting into the bed. Projects you open keep their own Z zero.
@@ -62,12 +64,13 @@ which is not changed. PutiaCNC projects still open.
 - **The cutting length** of an operation's second and corner tools is checked too.
 - **A part cut out by separate open lines** gets the warning that it comes loose too.
 - **Tool rack:** each slot can have a *Note*, for example for its collet, and can be an *Empty slot*.
-- **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile cutters, lower feeds for fine tapered bits,
-  and never a higher spindle speed than a large cutter's own. It now also sets the pass of V-bits.
+- **Safer *Suggest for <material>*:** shallower passes with wide, long, tapered and profile tools, lower feeds for fine tapered bits,
+  and never a higher spindle speed than a large tool's own. It now also sets the pass of V-bits.
 - **Changing the tool** of an operation resets its custom feeds, and a pass that is too deep for the new tool.
 - **Corner relief with a *Corners* tool:** that tool now cuts the dogbones or T-bones, sized to its own diameter.
 - **Hidden corner relief:** *T-bone, short wall* cuts the notch into the side of a tenon, so the joint hides it.
 - **Welcome to PatioCNC.** Explore an engraved sample in 3D, set up your machine, open a project or start with a blank drawing. Review the settings before applying them.
+  *Do not show again* keeps it away, and the first sample offers the quick tour.
 - **The setup assistant** never replaces machines or tools you already have, and waits when you start PatioCNC by opening a project.
 - **A slow or missing network folder no longer freezes the window.**
 - **Click a toolpath** to select its operation.

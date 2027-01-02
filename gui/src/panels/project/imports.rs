@@ -58,7 +58,7 @@ pub(super) fn imports_section(
                 long_name_r(ui, &tr_f("Backdrop: {name}", &[("name", &bd.name)]), 164.0);
                 // from the right: remove, lock, show, set the scale, fit to stock
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if small_icon_button(ui, Icon::Trash, true, tr("Remove the backdrop")).clicked() { *act = Some((Card::Backdrop, GroupAct::Delete)); }
+                    if small_icon_button(ui, Icon::Trash, true, tr("Delete the backdrop")).clicked() { *act = Some((Card::Backdrop, GroupAct::Delete)); }
                     if small_toggle_button(ui, Icon::Lock, bd.locked, if bd.locked { tr("Unlock the picture: then you can drag it to move it and its corners to resize it") } else { tr("Lock the picture so a drag does not move it") }).clicked() { bd.locked = !bd.locked; }
                     if small_toggle_button(ui, if bd.visible { Icon::Eye } else { Icon::EyeOff }, !bd.visible, if bd.visible { tr("Hide the picture without removing it") } else { tr("Show the picture") }).clicked() { bd.visible = !bd.visible; }
                     if small_icon_button(ui, Icon::Measure, true, tr("Set the scale: click two points on the picture whose real distance you know, then type that distance")).clicked() { *act = Some((Card::Backdrop, GroupAct::SetScale)); }
@@ -101,7 +101,7 @@ pub(super) fn imports_section(
             ui.horizontal(|ui| {
                 long_name_r(ui, &if is_picture { tr_f("Picture: {name}", &[("name", &rel.name)]) } else { tr_f("3D model: {name}", &[("name", &rel.name)]) }, 64.0);
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if small_icon_button(ui, Icon::Trash, true, if is_picture { tr("Remove the picture (its Photo V-carve operations stop working)") } else { tr("Remove the 3D model (its relief operations stop working)") }).clicked() { *act = Some((Card::Relief, GroupAct::Delete)); }
+                    if small_icon_button(ui, Icon::Trash, true, if is_picture { tr("Delete the picture (its Photo V-carve operations stop working)") } else { tr("Delete the 3D model (its relief operations stop working)") }).clicked() { *act = Some((Card::Relief, GroupAct::Delete)); }
                     if small_icon_button(ui, Icon::Fit, true, tr("Fit to stock: as large as fits, centred")).clicked() { fit = true; }
                 });
             });

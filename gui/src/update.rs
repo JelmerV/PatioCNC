@@ -2,9 +2,8 @@
 //! offers to download it. An AppImage can replace itself; other builds open the release page.
 //! Nothing is contacted unless the user chooses "Check for updates" (or turns on the startup check).
 use crate::app::Chrome;
-use crate::icons::Icon;
 use crate::jobs::{Job, Poll};
-use crate::panels::dlg_button;
+use crate::theme::components;
 use eframe::egui;
 use patiocnc_core::i18n::{tr, tr_f};
 use std::path::PathBuf;
@@ -343,7 +342,6 @@ pub fn parse_release(json: &str) -> Result<Release, String> {
 // ---------------------------------------------------------------------------- window
 
 pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
-    let accent = chrome.theme.accent();
     let up = &mut chrome.updater;
     if !up.open {
         return;
@@ -416,51 +414,33 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                             }
                             ui.add_space(8.0);
                             ui.allocate_ui_with_layout(
-                                egui::vec2(ui.available_width(), 32.0),
+                                egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
                                     ui.spacing_mut().item_spacing.x = 8.0;
                                     if can_self_update(r) {
-                                        if dlg_button(
-                                            ui,
-                                            Icon::Import,
-                                            tr("Download and install"),
-                                            Some(accent),
-                                            Some(ui.visuals().selection.stroke.color),
-                                            true,
-                                        )
-                                        .on_hover_text(tr(
-                                            "Replaces this AppImage with the new version",
-                                        ))
-                                        .clicked()
+                                        if ui
+                                            .add(components::primary(
+                                                ui,
+                                                tr("Download and install"),
+                                            ))
+                                            .on_hover_text(tr(
+                                                "Replaces this AppImage with the new version",
+                                            ))
+                                            .clicked()
                                         {
                                             do_download = Some(r.clone());
                                         }
                                     } else if let Some((name, url)) = &r.asset {
-                                        if dlg_button(
-                                            ui,
-                                            Icon::Import,
-                                            tr("Download"),
-                                            Some(accent),
-                                            Some(ui.visuals().selection.stroke.color),
-                                            true,
-                                        )
-                                        .on_hover_text(name.as_str())
-                                        .clicked()
+                                        if ui
+                                            .add(components::primary(ui, tr("Download")))
+                                            .on_hover_text(name.as_str())
+                                            .clicked()
                                         {
                                             let _ = open::that_detached(url);
                                         }
                                     }
-                                    if dlg_button(
-                                        ui,
-                                        Icon::Export,
-                                        tr("Release page"),
-                                        None,
-                                        None,
-                                        false,
-                                    )
-                                    .clicked()
-                                    {
+                                    if ui.button(tr("Release page")).clicked() {
                                         let _ = open::that_detached(&r.page);
                                     }
                                 },
@@ -477,28 +457,18 @@ pub fn window(ctx: &egui::Context, chrome: &mut Chrome) {
                     ui.add_space(2.0);
                     ui.add_space(6.0);
                     ui.allocate_ui_with_layout(
-                        egui::vec2(ui.available_width(), 32.0),
+                        egui::vec2(ui.available_width(), ui.spacing().interact_size.y),
                         egui::Layout::right_to_left(egui::Align::Center),
                         |ui| {
                             ui.spacing_mut().item_spacing.x = 8.0;
                             let busy =
                                 matches!(up.status, Status::Checking | Status::Downloading(_));
-                            if dlg_button(ui, Icon::Close, tr("Close"), None, None, false).clicked()
-                            {
+                            if ui.button(tr("Close")).clicked() {
                                 close = true;
                             }
                             crate::widgets::why_ui(
                                 ui.add_enabled_ui(!busy, |ui| {
-                                    if dlg_button(
-                                        ui,
-                                        Icon::Redo,
-                                        tr("Check again"),
-                                        None,
-                                        None,
-                                        false,
-                                    )
-                                    .clicked()
-                                    {
+                                    if ui.button(tr("Check again")).clicked() {
                                         do_check = true;
                                     }
                                 }),

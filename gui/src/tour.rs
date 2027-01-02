@@ -1,8 +1,6 @@
 //! The quick tour: a few steps that dim the window, outline one part of it and say what it is for. It runs from the end of the setup
 //! assistant and from Help → Quick tour. It changes nothing in the project: it only shows panels that are hidden and the drawing tab.
-#[cfg(test)]
-use crate::app::App;
-use crate::app::Chrome;
+use crate::app::{App, Chrome, Level};
 use eframe::egui::{self, Pos2, Rect, Vec2};
 use patiocnc_core::i18n::{n_, tr, tr_f};
 use std::collections::HashMap;
@@ -11,12 +9,41 @@ use std::collections::HashMap;
 pub struct Tour {
     pub open: bool,
     pub step: usize,
+    /// The message that offers the tour; the offer is there as long as the message is.
+    offer: Option<String>,
 }
 
 impl Tour {
     pub fn start(&mut self) {
         self.open = true;
         self.step = 0;
+    }
+
+    /// Whether `message`, what the message bar says now, is the one that offers the tour.
+    pub(crate) fn is_offered(&self, message: Option<&str>) -> bool {
+        self.offer.is_some() && self.offer.as_deref() == message
+    }
+}
+
+impl App {
+    /// Says what the first sample shows, with the tour as the next step.
+    pub(crate) fn offer_tour(&mut self) {
+        let text = tr(
+            "Press Play under the picture to see this sample being cut. New here? Take the tour.",
+        );
+        self.ui.tour.offer = Some(text.to_owned());
+        self.say(Level::Info, text.to_owned());
+    }
+
+    /// The button beside that message.
+    pub(crate) fn tour_button(&mut self, ui: &mut egui::Ui) {
+        if !self.ui.tour.is_offered(self.ui.error.as_deref()) {
+            self.ui.tour.offer = None;
+        } else if ui.button(tr("Quick tour")).clicked() {
+            self.ui.tour.offer = None;
+            self.ui.error = None;
+            self.ui.tour.start();
+        }
     }
 }
 

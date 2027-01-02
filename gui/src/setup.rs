@@ -164,7 +164,11 @@ impl App {
     }
 
     fn remember_start(&mut self) -> bool {
-        if let Err(e) = self.keep_setting(|s| s.setup_done = Some(true)) {
+        self.hide_welcome(true)
+    }
+
+    fn hide_welcome(&mut self, hide: bool) -> bool {
+        if let Err(e) = self.keep_setting(|s| s.setup_done = Some(hide)) {
             self.say_too(
                 crate::app::Level::Error,
                 &tr_f("Save failed: {e}", &[("e", &e)]),
@@ -1252,7 +1256,7 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
                 if welcome {
                     egui::ScrollArea::vertical().id_salt("welcome").max_height(body_h).show_following(ui, |ui| {
                         ui.set_width(pane_w - 14.0);
-                        choice = welcome::show(ui);
+                        choice = welcome::show(ui, app.ui.prefs.setup_done == Some(true));
                     });
                     return;
                 }
@@ -1298,7 +1302,12 @@ pub fn window(ctx: &egui::Context, app: &mut App) {
         match choice {
             welcome::Choice::Action(id) => app.run_action(ctx, id),
             welcome::Choice::Configure => app.ui.setup.entry = Entry::FromWelcome,
-            welcome::Choice::Blank => app.complete_welcome(),
+            welcome::Choice::Blank => {
+                app.complete_welcome();
+            }
+            welcome::Choice::Hide(hide) => {
+                app.hide_welcome(hide);
+            }
             welcome::Choice::Language(code) => app.choose_language(code),
         }
         return;

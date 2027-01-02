@@ -98,7 +98,7 @@ fn a_finding_of_a_deleted_operation_leads_nowhere_until_it_is_back() {
     assert_eq!(rig.app.doc.data().ops[0].id, second);
     assert_eq!(rig.leads_to(), None);
     assert!(rig.text(DEEP).is_some(), "still said, as of the one before");
-    assert!(rig.text(tr("operation removed")).is_some());
+    assert!(rig.text(tr("operation deleted")).is_some());
     assert!(rig.text(tr("Go to operation")).is_none());
     let ctx = rig.ctx.clone();
     (rig.app).run_action(&ctx, crate::app::actions::ActionId::Undo);

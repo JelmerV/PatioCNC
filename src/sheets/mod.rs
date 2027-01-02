@@ -81,7 +81,7 @@ impl SheetError {
             Self::Place => n_("A sheet lies outside the drawing or not on a whole millimetre."),
             Self::Overlap => n_("Two sheets lie over each other."),
             Self::Missing => n_("That sheet is no longer in the project."),
-            Self::Last => n_("The only sheet of a project cannot be removed."),
+            Self::Last => n_("The only sheet of a project cannot be deleted."),
             Self::NoRoom => n_("There is no room for the plug on this sheet."),
             Self::NoPlace => n_("No sheet fits under the parts beside this one."),
             Self::Disturbs => n_("Another sheet would be cut differently, so nothing was changed. Move what lies beside the sheets out of the way, and ungroup, unlink or flatten what has parts on several sheets."),

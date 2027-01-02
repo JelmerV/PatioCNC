@@ -41,7 +41,7 @@ pub fn honeycomb_trivet() -> ProjectFile {
         "HONEYCOMB TRIVET\nA trivet for a hot pan, 189 x 166 mm, from a 12 mm hardwood board. A good first project: one tool, two operations, nothing to assemble.\n\
 \n\
 Operations\n\
-1. Pocket: the 37 cells, right through the board. Everything inside a cell becomes chips, so no loose pieces are left near the cutter.\n\
+1. Pocket: the 37 cells, right through the board. Everything inside a cell becomes chips, so no loose pieces are left near the tool.\n\
 2. Profile (outside): cuts the trivet out and leaves 4 small holding tabs.\n\
 \n\
 Make it yours\n\

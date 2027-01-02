@@ -115,7 +115,7 @@ pub fn rack_tab(ui: &mut Ui, libs: &mut Libraries, doc: &Document, tools_open: &
                 let about = if long { s.note.clone() } else { about.to_string() };
                 let note = egui::TextEdit::singleline(&mut s.note).id_salt(("rack_note", i)).desired_width(nw).min_size(egui::vec2(nw, 0.0));
                 if crate::theme::components::field(ui, note).tip(about).changed() { changed = true; }
-                if crate::icons::small_icon_button(ui, crate::icons::Icon::Trash, true, tr("Remove this slot")).clicked() { remove = Some(i); }
+                if crate::icons::small_icon_button(ui, crate::icons::Icon::Trash, true, tr("Delete this slot")).clicked() { remove = Some(i); }
                 ui.end_row();
                 if !problems[i].is_empty() {
                     ui.label(""); ui.label(""); ui.label("");

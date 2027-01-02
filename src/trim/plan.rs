@@ -210,7 +210,7 @@ fn share(c: &Contour, i: usize, t: f64) -> Option<f64> {
             let parts = one.split(0, t).ok()?.0;
             let [a, b] = [0, 1].map(|k| parts.part(k, 1).ok().as_ref().and_then(long));
             let (a, b) = (a?, b?);
-            (a + b > 0.0).then(|| a / (a + b))
+            Some(a / (a + b)).filter(|s| s.is_finite())
         }
         _ => Some(t),
     }

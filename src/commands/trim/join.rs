@@ -3,11 +3,11 @@
 //! The rule: a piece grows at an end that the trim made, and nowhere else. There it goes on with another piece that was cut there, or with
 //! an open shape that ends there, is cut alike and may be changed. So a path that is made always holds a piece, and every other shape stays
 //! as it is, whatever it touches. A path that comes round is closed.
-use crate::cleanup::{can_close, joined_curve};
-use crate::curve::{dist, Pt};
+use crate::cleanup::{can_close, joined_segments};
+use crate::curve::{dist, Moves, Pt};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData};
-use crate::shapes::keep::{Became, Succession};
+use crate::shapes::keep::{Became, Carried, Succession};
 use crate::trim::MEET_MM;
 use crate::why;
 use std::collections::HashMap;
@@ -136,15 +136,17 @@ fn paths(all: &[Open]) -> Vec<Path> {
 }
 
 /// After a trim, its pieces `made` (each with which of its ends were cut) go on as one path with what they meet at the cut. The tabs of all
-/// of them go to the path. The shape that is listed first keeps it, and an open path runs the way that shape did. Returns what each piece
-/// is now.
+/// of them go to the path, each along with its segment. The shape that is listed first keeps it, and an open path runs the way that shape
+/// did. Where that is the trimmed shape, each node of it (`whole`, with the piece and the node there that each of its nodes is) has its
+/// number still, in whichever piece it was. Returns what each piece is now, with where its segments went when it was joined, and what became of the tabs.
 pub(super) fn at_the_cut(
     d: &mut ProjectData,
     made: &[(ObjectId, [bool; 2])],
+    (whole, nodes): (&LoopData, &[Option<(usize, usize)>]),
     beside: impl Fn(&LoopData) -> bool,
-) -> Vec<ObjectId> {
+) -> (Vec<(ObjectId, Option<Moves>)>, Carried) {
     let all = open_shapes(d, made, beside);
-    // the path in the place of the shape that keeps it, and which shape each of the others went into
+    // the path in the place of the shape that keeps it, and for each shape in one which that is and where its segments went
     let (mut kept, mut into) = (HashMap::new(), HashMap::new());
     for mut path in paths(&all) {
         let close = path.comes_round(&all);
@@ -163,30 +165,47 @@ pub(super) fn at_the_cut(
             .map(|&(i, back)| (&all[i].shape, back))
             .collect();
         // (not when it would be no valid curve: then they stay apart)
-        let Some(l) = joined_curve(&pieces, &all[keeper].shape, close) else {
+        let was = &all[keeper].shape;
+        let Some((mut l, moves)) = joined_segments(&pieces, was, close) else {
             continue;
         };
-        let others = path.0.iter().filter(|l| l.0 != keeper);
-        into.extend(others.map(|o| (all[o.0].slot, l.id)));
+        let to = |id: ObjectId, node: usize| {
+            let k = path.0.iter().position(|o| all[o.0].shape.id == id)?;
+            Some((*moves[k].nodes.get(node)?)?.1)
+        };
+        let count = l.nodes().len();
+        let numbers = if was.id == whole.id {
+            let pairs = nodes.iter().enumerate().filter_map(|(k, at)| {
+                let (piece, node) = (*at)?;
+                Some((k, to(made.get(piece)?.0, node)?))
+            });
+            whole.numbers().carried(nodes.len(), count, pairs)
+        } else {
+            let own = was.nodes().len();
+            let pairs = (0..own).filter_map(|k| Some((k, to(was.id, k)?)));
+            was.numbers().carried(own, count, pairs)
+        };
+        l.renumber(numbers);
+        for (&(i, _), moves) in path.0.iter().zip(moves) {
+            into.insert(all[i].slot, (l.id, moves));
+        }
         kept.insert(all[keeper].slot, l);
     }
-    if kept.is_empty() {
-        return made.iter().map(|m| m.0).collect();
-    }
     let mut became = Succession::default();
-    let mut now: HashMap<ObjectId, ObjectId> = HashMap::new();
+    let mut now: HashMap<ObjectId, (ObjectId, Moves)> = HashMap::new();
     for (slot, old) in std::mem::take(&mut d.loops).into_iter().enumerate() {
-        if let Some(&id) = into.get(&slot) {
-            now.insert(old.id, id);
-            became.say(old, Became::Into(id));
-        } else if let Some(l) = kept.remove(&slot) {
-            d.loops.push(l);
-            became.say(old, Became::Itself);
-        } else {
+        d.loops.extend(kept.remove(&slot));
+        let Some((id, moves)) = into.remove(&slot) else {
             d.loops.push(old);
-        }
+            continue;
+        };
+        now.insert(old.id, (id, moves.clone()));
+        became.say(old, Became::Moved(vec![id], moves));
     }
-    became.carry(d);
-    let of = |id: ObjectId| now.get(&id).copied().unwrap_or(id);
-    made.iter().map(|m| of(m.0)).collect()
+    let carried = became.carry(d);
+    let of = |id: ObjectId| match now.get(&id) {
+        Some((id, moves)) => (*id, Some(moves.clone())),
+        None => (id, None),
+    };
+    (made.iter().map(|m| of(m.0)).collect(), carried)
 }

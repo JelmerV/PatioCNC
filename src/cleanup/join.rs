@@ -7,7 +7,7 @@
 //! the curves it took in are listed in [`Report::to_polyline`] (removed ones) or are replaced by it, so the edit names
 //! them afterwards and Undo brings them back (CVD4 as amended on 19 December 2026).
 use super::{dist, is_open_path, plain, pts, Options, Report, P};
-use crate::curve::Builder;
+use crate::curve::{Builder, Moves};
 use crate::model::{LoopData, Points};
 use crate::shapes::S;
 
@@ -187,6 +187,17 @@ pub(crate) fn joined_curve(
     l: &LoopData,
     close: bool,
 ) -> Option<LoopData> {
+    let (mut r, _) = joined_segments(pieces, l, close)?;
+    r.number_as(l);
+    Some(r)
+}
+
+/// [`joined_curve`] with where the segments of each piece went, and with new numbers for its nodes.
+pub(crate) fn joined_segments(
+    pieces: &[(&LoopData, bool)],
+    l: &LoopData,
+    close: bool,
+) -> Option<(LoopData, Vec<Moves>)> {
     let mut ce = 0.0f64;
     let mut exact = true;
     for (piece, _) in pieces {
@@ -197,20 +208,37 @@ pub(crate) fn joined_curve(
     }
     // the builder starts from the pieces' bound and adds any sub-nanometre move of a joint's start to it
     let mut b = Builder::with_bound(ce);
+    let mut went = vec![];
     for (piece, rev) in pieces {
-        let n = piece.native()?;
-        if *rev {
-            b.extend(&n.contour().reversed().0);
-        } else {
-            b.extend(n.contour());
-        }
+        let c = piece.native()?.contour();
+        went.push(match rev {
+            true => b.extend(&c.reversed().0),
+            false => b.extend(c),
+        });
     }
     let (k, ce) = b.finish(close).ok()?;
     let mut r = l.clone();
     let bound = if exact && ce == 0.0 { None } else { Some(ce) };
+    let count = k.node_count();
     r.set_native(k, bound).ok()?;
-    r.number_as(l);
-    Some(r)
+    let moves = pieces.iter().zip(went).map(|((_, rev), mut segs)| {
+        // the node a segment starts at, and after the last one that it ends at
+        let starts = segs.iter().map(|s| s.map(|s| s % count));
+        let end = segs.last().copied().flatten().map(|s| (s + 1) % count);
+        let mut nodes: Vec<Option<usize>> = starts.chain([end]).collect();
+        if *rev {
+            segs.reverse();
+            nodes.reverse();
+        }
+        let one = |v: Vec<Option<usize>>| v.into_iter().map(|k| k.map(|k| (0, k))).collect();
+        Moves {
+            nodes: one(nodes),
+            segs: one(segs),
+            reversed: *rev,
+        }
+    });
+    let moves = moves.collect();
+    Some((r, moves))
 }
 
 /// The polyline of the chain `c` in the place of `l`: each piece's points in order (a curve's derived points), the shared

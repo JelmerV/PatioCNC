@@ -99,7 +99,13 @@ impl LoopData {
         let c = through_points(self).ok_or(LiftError::TooFewPoints)?;
         let was = self.clone();
         self.set_native(c, None).map_err(LiftError::Native)?;
-        self.number_as(&was);
+        match same_points(&was, self) {
+            Some(nodes) => {
+                let to = self.nodes().len();
+                self.renumber(was.pts.numbers().carried(was.pts.count(), to, nodes));
+            }
+            None => self.number_as(&was),
+        }
         self.start = was.start.and_then(|s| follow(&was, self, s).place());
         Ok(())
     }
@@ -159,6 +165,19 @@ impl LoopData {
             }
         }
     }
+}
+
+/// Which point of the polyline `l` each node of its curve of lines is: every point in order, but of points drawn on one spot in a row the
+/// first.
+pub(super) fn same_points(l: &LoopData, curve: &LoopData) -> Option<Vec<(usize, usize)>> {
+    let points = l.pts.as_chunks::<2>().0;
+    let rows = (0..points.len()).filter(|&k| k == 0 || points[k] != points[k - 1]);
+    let pairs: Vec<(usize, usize)> = rows.zip(0..).collect();
+    let nodes = curve.nodes();
+    // (the last points can be on the first of a closed one)
+    let pairs = &pairs[..nodes.len().min(pairs.len())];
+    let same = pairs.len() == nodes.len() && pairs.iter().all(|&(k, n)| points[k] == nodes[n]);
+    same.then(|| pairs.to_vec())
 }
 
 /// The lines through the points of a polyline.

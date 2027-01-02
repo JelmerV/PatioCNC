@@ -106,16 +106,21 @@ impl Builder {
     /// Add `seg`, drawn from `from`. A segment too short to be valid is left out; the next one then starts where this
     /// one would have, within its length.
     pub fn push(&mut self, from: Pt, seg: Seg) {
+        self.add(from, seg);
+    }
+
+    /// [`Builder::push`], and which segment of the contour it is, when it is one.
+    fn add(&mut self, from: Pt, seg: Seg) -> Option<usize> {
         if !finite_pt(from) || !finite_seg(&seg) {
             self.not_finite = true;
-            return;
+            return None;
         }
         let extent = match seg {
             Seg::Cubic { c1, c2, to } => dist(from, c1).max(dist(from, c2)).max(dist(from, to)),
             s => dist(from, s.to()),
         };
         if extent < self.min_len {
-            return;
+            return None;
         }
         match self.end() {
             None => self.start = Some(from),
@@ -129,18 +134,21 @@ impl Builder {
             }
         }
         self.segs.push(seg);
+        Some(self.segs.len() - 1)
     }
 
-    /// Append every segment of `c`.
-    pub fn extend(&mut self, c: &Contour) {
+    /// Append every segment of `c`. Returns which segment each of them is.
+    pub fn extend(&mut self, c: &Contour) -> Vec<Option<usize>> {
         self.typed |= !c.types().is_empty();
+        let mut at = Vec::with_capacity(c.segs.len());
         for (i, s) in c.segs.iter().enumerate() {
-            self.push(c.seg_from(i), *s);
+            at.push(self.add(c.seg_from(i), *s));
             // the node this segment ends at, when it is an inner one with a type of its own
             if let Some(t) = c.chosen_type(i + 1) {
                 self.types.push((self.segs.len(), t));
             }
         }
+        at
     }
 
     /// The validated contour and its bound, closed if asked: an end short of the start gets a line back, or its last

@@ -5,7 +5,7 @@ use crate::shapes::S;
 use std::collections::HashMap;
 
 mod join;
-pub(crate) use join::{can_close, joined_curve};
+pub(crate) use join::{can_close, joined_segments};
 
 type P = [f64; 2];
 

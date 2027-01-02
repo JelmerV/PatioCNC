@@ -7,10 +7,10 @@
 //! An open end that lies on the other outline but for [`MEET_MM`] meets it too: Extend runs an end on to the points of a curve, and the
 //! points of a polyline are on a grid, so few ends lie on a curve exactly. What is left over there, shorter than that, goes along.
 use super::P;
-use crate::curve::{dist, seg_eval, Along, Contour, CrossLimits, Meet, Moves, Pt, MIN_LEN_MM};
+use crate::curve::{dist, seg_eval, Along, Contour, CrossLimits, Meet, Moves, Pt, Seg, MIN_LEN_MM};
 use crate::i18n::n_;
 use crate::model::{native::DERIVE_TOL_MM, LoopData};
-use crate::shapes::bbox;
+use crate::shapes::{bbox, twice_area};
 use std::cmp::Ordering;
 
 /// An open end this near (mm) another outline is on it, and a piece no longer than this is none. The pieces of a trim join the ends
@@ -35,12 +35,15 @@ const TOO_MUCH: &str =
     n_("There are too many crossings here to find them all, so nothing can be trimmed.");
 const NOT_MADE: &str =
     n_("The pieces would be too large or have too many points, so nothing can be trimmed.");
+const NO_AREA: &str = n_("This closed shape has no area, so it cannot be trimmed.");
 
 /// What a trim click would do: the stretch that goes, and the open pieces that stay.
 #[derive(Clone, Debug)]
 pub struct TrimPlan {
     /// The stretch that goes, as points to draw.
     pub remove: Vec<P>,
+    /// Where the curve that it is gets a node: on which segment, and at which share of the length of that, in order.
+    pub(crate) cuts: Vec<(usize, f64)>,
     /// The shape with a node at each cut.
     pub(crate) whole: LoopData,
     /// The open curves that stay, with everything else the shape has. None: all of it goes.
@@ -189,8 +192,32 @@ fn cuts<'a>(c: &Contour, others: impl Iterator<Item = &'a LoopData>) -> Result<V
     Ok(cuts)
 }
 
-/// `c` with a node at each of the places `a` and `b`, and the numbers of those nodes.
-fn with_nodes(c: &Contour, a: Along, b: Along) -> Option<(Contour, [usize; 2])> {
+/// A contour with a node at each of two places.
+struct Cut {
+    whole: Contour,
+    /// Which nodes those are.
+    at: [usize; 2],
+    /// [`TrimPlan::cuts`].
+    cuts: Vec<(usize, f64)>,
+}
+
+/// Which share of its length segment `i` of `c` has before `t`.
+fn share(c: &Contour, i: usize, t: f64) -> Option<f64> {
+    let long = |c: &Contour| c.length(1e-4).ok();
+    let one = c.part(i, 1).ok()?;
+    match one.segs[0] {
+        Seg::Cubic { .. } => {
+            let parts = one.split(0, t).ok()?.0;
+            let [a, b] = [0, 1].map(|k| parts.part(k, 1).ok().as_ref().and_then(long));
+            let (a, b) = (a?, b?);
+            (a + b > 0.0).then(|| a / (a + b))
+        }
+        _ => Some(t),
+    }
+}
+
+/// `c` with a node at each of the places `a` and `b`.
+fn with_nodes(c: &Contour, a: Along, b: Along) -> Option<Cut> {
     let inside = |p: Along| p.t > 0.0 && p.t < 1.0;
     // the later one first, so that the earlier one is still where it was
     let (first, last) = match order(&a, &b) {
@@ -198,6 +225,8 @@ fn with_nodes(c: &Contour, a: Along, b: Along) -> Option<(Contour, [usize; 2])> 
         _ => (a, b),
     };
     let node = |p: Along| p.seg + usize::from(p.t > 0.0);
+    let cuts = [first, last].into_iter().filter(|p| inside(*p));
+    let cuts: Option<Vec<_>> = cuts.map(|p| Some((p.seg, share(c, p.seg, p.t)?))).collect();
     let (mut c, mut at) = (c.clone(), [node(first), node(last)]);
     if inside(last) {
         c = c.split(last.seg, last.t).ok()?.0;
@@ -214,7 +243,11 @@ fn with_nodes(c: &Contour, a: Along, b: Along) -> Option<(Contour, [usize; 2])> 
     if order(&a, &b) == Ordering::Greater {
         at.reverse();
     }
-    Some((c, at))
+    Some(Cut {
+        whole: c,
+        at,
+        cuts: cuts?,
+    })
 }
 
 fn long(c: &Contour) -> bool {
@@ -244,7 +277,12 @@ pub fn plan_trim(
     if target.pt.is_some() || target.pts.len() < 4 {
         return Err(none);
     }
-    let old = curve_of(target).ok_or(refused)?;
+    let old = curve_of(target).ok_or_else(|| {
+        match target.closed() && twice_area(target).abs() < 1e-6 {
+            true => NoTrim::Refused(NO_AREA),
+            false => refused,
+        }
+    })?;
     let n = old.native().ok_or(refused)?;
     let (c, ce) = (n.contour(), n.error_bound());
     let others = loops.iter().enumerate().filter(|(i, _)| *i != own);
@@ -278,23 +316,23 @@ pub fn plan_trim(
     };
     for k in order {
         let (a, b) = (cuts[k], cuts[(k + 1) % cuts.len()]);
-        let (whole, [from, to]) = with_nodes(c, a, b).ok_or(refused)?;
-        let gone = run(&whole, from, to);
-        let Ok(stretch) = whole.part(gone.0, gone.1) else {
+        let cut = with_nodes(c, a, b).ok_or(refused)?;
+        let gone = run(&cut.whole, cut.at[0], cut.at[1]);
+        let Ok(stretch) = cut.whole.part(gone.0, gone.1) else {
             continue;
         };
         if !long(&stretch) {
             continue;
         }
-        return take(&old, whole, gone, ce);
+        return take(&old, cut, gone, ce);
     }
     Err(none)
 }
 
-/// The plan that takes the run `gone` of segments out of `whole`, the outline of `old` with nodes at the cuts.
+/// The plan that takes the run `gone` of segments out of the outline of `old` with nodes at the cuts.
 fn take(
     old: &LoopData,
-    whole: Contour,
+    Cut { whole, cuts, .. }: Cut,
     gone: (usize, usize),
     ce: Option<f64>,
 ) -> Result<TrimPlan, NoTrim> {
@@ -337,6 +375,7 @@ fn take(
     let pieces: Result<Vec<_>, _> = edited.pieces.into_iter().map(&shape).collect();
     Ok(TrimPlan {
         remove,
+        cuts,
         pieces: pieces.map_err(|_| NoTrim::Refused(NOT_MADE))?,
         cut,
         moves: edited.moves,

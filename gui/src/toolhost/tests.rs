@@ -698,7 +698,7 @@ fn reopening_a_fillet_restores_its_radius_and_edits_the_same_corners() {
     assert_eq!(*a.doc.data().loops.last().unwrap().pts, *expected.pts);
 }
 
-/// A fillet rounds the corner at the picked node of a curve and makes a polyline of it: the picked nodes are let go, so applying another radius changes the
+/// A fillet rounds the corner at the picked node of a curve, which stays one: the picked nodes are let go, so applying another radius changes the
 /// saved fillet instead of rounding whatever points now have those numbers.
 #[test]
 fn a_curves_fillet_lets_go_of_its_picked_nodes_and_can_be_changed() {
@@ -722,9 +722,11 @@ fn a_curves_fillet_lets_go_of_its_picked_nodes_and_can_be_changed() {
     assert!(a.canvas.node_sel.is_empty());
     assert!(a.apply_shape_tool_with(ID, &[(RADIUS, FieldValue::Length(5.))]));
     // the corner picked, no other
-    let corner = shapes::places::points_of(&curve, [2]).into_iter().collect();
+    let corner = curve.numbers_of_nodes(&[1].into());
     let kind = shapes::CornerKind::Fillet;
     let expected = shapes::round_corners_at(&curve, kind, 5., Some(&corner)).unwrap();
     assert_eq!(expected.1, 1);
-    assert_eq!(*a.doc.data().loops.last().unwrap().pts, *expected.0.pts);
+    let last = a.doc.data().loops.last().unwrap();
+    assert!(last.is_native());
+    assert_eq!(*last.pts, *expected.0.pts);
 }

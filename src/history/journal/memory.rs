@@ -71,11 +71,7 @@ fn shape_bytes(shape: &LoopData) -> usize {
     shape.pts.heap_bytes()
         + buffer_bytes(&shape.ops)
         + shape.name.capacity()
-        + shape.fillet.as_ref().map_or(0, |f| {
-            std::mem::size_of_val(&**f)
-                + f.source.heap_bytes()
-                + f.corners.as_ref().map_or(0, buffer_bytes)
-        })
+        + shape.fillet().map_or(0, crate::model::Fillet::heap_bytes)
 }
 
 fn group_bytes(group: &ShapeGroup) -> usize {

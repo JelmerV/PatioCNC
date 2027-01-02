@@ -1,5 +1,5 @@
 //! What an outline has in common with the one its maker made in its place from other settings, as rules 4 to 6 of contract 7 say it.
-use super::judge::Shared;
+use super::did::Shared;
 use super::seen::{far, Line, Seen, P};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::{Generated, LoopData, ProjectData, ShapeGroup};

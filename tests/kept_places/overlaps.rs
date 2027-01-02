@@ -4,9 +4,10 @@ use super::judge::{ROUNDING, SAME};
 use super::seen::{far, Line, P};
 
 /// The places both have, in order: how far along each. And how much of the old outline goes on between them as it did.
-pub fn pairs(old: &Line, new: &Line, to: &dyn Fn(P) -> P) -> (f64, Vec<(f64, f64)>) {
+/// `recut`: with as many nodes they are not the same ones.
+pub fn pairs(old: &Line, new: &Line, to: &dyn Fn(P) -> P, recut: bool) -> (f64, Vec<(f64, f64)>) {
     let (n, m) = (old.nodes.len(), new.nodes.len());
-    if n == m {
+    if n == m && !recut {
         // node for node, from the first that fits best
         let off = |by: usize| -> f64 {
             let one = |k| far(to(old.node(k).0), new.node((k + by) % n).0);

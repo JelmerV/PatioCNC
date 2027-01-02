@@ -8,7 +8,7 @@ mod construct;
 mod drawn;
 mod edit;
 mod fillet;
-pub use fillet::{fillet_radius, round_corners, round_corners_at};
+pub use fillet::{corners_to_cut, fillet_radius, round_corners, round_corners_at};
 pub(crate) mod keep;
 mod lift;
 pub mod linked;

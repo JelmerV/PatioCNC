@@ -86,6 +86,25 @@ impl Line {
         best
     }
 
+    /// When the place `s` is on a part that `new` does not have: where that ends, along this outline by the shorter way.
+    pub fn end_of_gone(&self, s: f64, new: &Line) -> Option<P> {
+        let end = |way: f64| {
+            let mut gone = 0.0;
+            while gone < self.len() {
+                let p = self.at(s + way * gone);
+                let off = new.on(p).1;
+                if off < 0.01 {
+                    return Some((gone, p));
+                }
+                // (as far on as that is away, there is nothing of it)
+                gone += off - 0.005;
+            }
+            None
+        };
+        let ends = end(1.0).into_iter().chain(end(-1.0));
+        ends.min_by(|a, b| a.0.total_cmp(&b.0)).map(|e| e.1)
+    }
+
     /// The same on its piece `k` alone.
     fn on_piece(&self, k: usize, p: P) -> (f64, f64) {
         let (a, b) = (self.pts[k], self.pts[(k + 1) % self.pts.len()]);
@@ -95,6 +114,28 @@ impl Line {
         let t = if len2 > 0.0 { t.clamp(0.0, 1.0) } else { 0.0 };
         let off = far(p, [a[0] + t * d[0], a[1] + t * d[1]]);
         (self.along[k] + t * len2.sqrt(), off)
+    }
+
+    /// Its bowed sides: how far along each begins and ends.
+    pub fn bowed(&self) -> Vec<[f64; 2]> {
+        let n = self.nodes.len();
+        let side = |k: usize| {
+            let (i, last) = (self.nodes[k], k + 1 == n);
+            let j = if last {
+                self.pts.len()
+            } else {
+                self.nodes[k + 1]
+            };
+            let end = if last { self.len() } else { self.along[j] };
+            (j > i + 1 && (self.closed || !last)).then_some([self.along[i], end])
+        };
+        (0..n).filter_map(side).collect()
+    }
+
+    /// Whether two of its nodes are at `p`.
+    pub fn twice(&self, p: P) -> bool {
+        let at = |k: &usize| far(self.node(*k).0, p) < 1e-3;
+        (0..self.nodes.len()).filter(at).count() > 1
     }
 
     /// How far along each of its short pieces is nearest to `p`, when that is within `within` (mm).
@@ -210,6 +251,8 @@ pub struct Seen {
     pub native: bool,
     /// The centre of a drawn shape, and where its own axes leave its box.
     pub frame: Option<[P; 3]>,
+    /// The operations it is linked to.
+    pub linked: Vec<OperationId>,
     /// Only those of a closed outline: on an open one they wait.
     pub tabs: Vec<(OperationId, P)>,
     /// Those that wait on an open one.
@@ -355,6 +398,7 @@ pub fn seen(d: &ProjectData) -> Vec<Seen> {
             native: l.is_native(),
             frame: lifted.as_ref().and_then(frame),
             line,
+            linked: l.ops.clone(),
             tabs,
             waiting,
             ops: all.cut_by(own),

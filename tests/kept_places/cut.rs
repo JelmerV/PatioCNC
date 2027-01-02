@@ -1,6 +1,7 @@
 //! What Trim must do to a shape and to what its pieces join, worked out from the outlines there were: where they cross each other, here
 //! between short straight pieces, and which part the click is on. What the program says it takes away is checked against that.
-use super::judge::{Did, Fault, What, Wrong, CHANGED, SAME};
+use super::did::Did;
+use super::judge::{Fault, What, Wrong, CHANGED, SAME};
 use super::seen::{far, Line, Maker, Seen, P};
 use patiocnc_core::ids::OperationId;
 

@@ -286,11 +286,13 @@ pub fn waiting(doc: &mut Document, r: &mut Rng, id: ObjectId) {
     .expect("tabs");
 }
 
-/// The corners of `l` a fillet of `mm` can round, some of them.
+/// The corners of `l` a fillet of `mm` can round, some of them, by the places of their nodes.
 pub fn sharp(r: &mut Rng, l: &LoopData, mm: f64) -> Vec<usize> {
-    let n = l.pts.len() / 2;
+    let n = l
+        .native()
+        .map_or(l.pts.len() / 2, |n| n.contour().node_count());
     let fits = |k: &usize| {
-        let one = std::collections::BTreeSet::from([*k]);
+        let one = l.numbers_of_nodes(&[*k].into());
         let made = shapes::round_corners_at(l, shapes::CornerKind::Fillet, mm, Some(&one));
         made.is_some_and(|(_, done, held)| done == 1 && held == 0)
     };

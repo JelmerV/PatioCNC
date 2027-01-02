@@ -364,7 +364,6 @@ fn edits(ctx: &ToolContext, p: &Params, dog: Option<f64>) -> Planned {
                 rc: None,
                 cr: None,
                 el: None,
-                fillet: None,
                 ..l.clone()
             },
         });

@@ -75,7 +75,7 @@ fn only_the_chosen_corners_are_rounded() {
     )
     .unwrap();
     let mut only = std::collections::BTreeSet::new();
-    only.insert(2usize);
+    only.insert(sq.numbers().at(2));
     let (c, n, _) = round_corners_at(&sq, CornerKind::Chamfer, 2.0, Some(&only)).unwrap();
     assert_eq!(n, 1);
     assert_eq!(c.pts.len() / 2, 5); // three corners stay, one becomes two points

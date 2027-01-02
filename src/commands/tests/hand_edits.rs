@@ -363,9 +363,10 @@ fn the_reason_on_a_member_names_a_way_that_works() {
     }
 }
 
-/// Convert to path makes an ordinary outline of a shape whose fillet or finger joint can still be changed, as the reasons say.
+/// Convert to path makes an ordinary outline of a shape whose finger joint can still be changed, as the reasons say, and of one whose
+/// fillet can, which is a curve to edit without that.
 #[test]
-fn the_reason_on_a_live_fillet_or_finger_joint_names_a_way_that_works() {
+fn a_live_fillet_or_finger_joint_becomes_an_ordinary_outline() {
     let mut d = stock(6.0);
     let rect = shapes::new_rect([0.0, 0.0], [90.0, 60.0], 0.0, None);
     let fingered = modify::add_shape(&mut d, rect).unwrap().value;
@@ -381,14 +382,12 @@ fn the_reason_on_a_live_fillet_or_finger_joint_names_a_way_that_works() {
     let v = Values::defaults(crate::tools::corners::DESCRIPTOR.fields);
     let plan = corners.plan(&ToolContext::of(&d), &v).unwrap();
     crate::commands::tools::commit(&mut d, &plan).unwrap();
-    for (id, e) in [
-        (fingered, LiftError::Fingers),
-        (filleted, LiftError::Fillet),
-    ] {
-        assert_eq!(shape(&d, id).keeps_polyline(), Some(e.clone()));
-        assert!(e.why().contains("use Convert to path first"));
+    for (id, e) in [(fingered, Some(LiftError::Fingers)), (filleted, None)] {
+        assert_eq!(shape(&d, id).keeps_polyline(), e);
+        let why = e.as_ref().map(LiftError::why);
+        assert!(why.is_none_or(|w| w.contains("use Convert to path first")));
         let one = Selection::from([id]);
-        assert_eq!(why::curve_close(d.data(), &one), Some(e.why()));
+        assert_eq!(why::curve_close(d.data(), &one), why);
         d.set_selection(one.clone());
         assert_eq!(why::to_path(&ToolContext::of(&d)), None);
         let pts = shape(&d, id).pts.clone();
@@ -396,6 +395,7 @@ fn the_reason_on_a_live_fillet_or_finger_joint_names_a_way_that_works() {
         assert_eq!(shape(&d, id).pts, pts);
         assert_eq!(why::curve_close(d.data(), &one), None);
         let done = curves::convert_to_curves(&mut d, &one, None).unwrap();
-        assert_eq!(done.value.shapes, 1);
+        assert_eq!(done.value.shapes, usize::from(e.is_some()));
+        assert!(shape(&d, id).fillet().is_none());
     }
 }

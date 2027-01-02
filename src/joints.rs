@@ -4,6 +4,7 @@
 //! in. A dogbone cuts a little further into the walls at the corner, with the cutter's centre going out to a point one radius
 //! from the corner, so the corner itself is reached.
 use crate::clip::{self, BoolKind, Path};
+use crate::curve::Pt;
 use crate::i18n::{tr, tr_f};
 use crate::ids::OperationId;
 use crate::model::{FingerSpec, LoopData, Points};
@@ -19,10 +20,49 @@ pub enum Cut {
 }
 
 /// Corners opener than this (the angle between the two walls, degrees) are left alone: the cutter nearly reaches them, and the
-/// vertices of a flattened curve are never touched.
-const MAX_ANGLE: f64 = 140.0;
+/// vertices of a flattened curve are never touched. Not 140, the angle of every corner of a polygon of 9 sides: the last digit would
+/// choose among them (as in `curve::corners`).
+const MAX_ANGLE: f64 = 140.123;
 /// Corners sharper than this are spikes, not corners.
 const MIN_ANGLE: f64 = 5.0;
+
+/// Whether two walls at `psi` degrees make a corner that needs a relief.
+fn is_corner(psi: f64) -> bool {
+    (MIN_ANGLE..=MAX_ANGLE).contains(&psi)
+}
+
+/// How much wider than the cutter (mm) a relief is: at exactly the cutter's width an offset by the cutter radius collapses to nothing and
+/// the toolpath never enters the relief.
+const HAIR_MM: f64 = 0.03;
+
+/// The straight line the centre of a cutter of radius `r` runs along to cut the relief of the corner `p`. `walls`: the directions of its
+/// two walls from there, and how long they are; `u`: the bisector between them, and `psi` their angle (degrees).
+#[expect(clippy::too_many_arguments, reason = "one formula for two callers")]
+fn relief_at(
+    p: [f64; 2],
+    [ua, ub]: [[f64; 2]; 2],
+    [da, db]: [f64; 2],
+    u: [f64; 2],
+    psi: f64,
+    r: f64,
+    style: Relief,
+    undercut: f64,
+) -> ([f64; 2], [f64; 2]) {
+    // the cutter's centre runs along the bisector as far as r/sin(angle/2) from the corner; going on to a distance r reaches it
+    let far = r / (psi.to_radians() / 2.0).sin();
+    // an undercut leaves the cutter that much short of the corner; it never goes past where the plain toolpath already stops
+    // (with a small bit left over, so the relief is still a notch the toolpath enters)
+    let short = undercut.min((far - r) * 0.8);
+    let cf = [p[0] + u[0] * far, p[1] + u[1] * far];
+    if style == Relief::TBone && (70.0..=110.0).contains(&psi) {
+        // the cutter backs out along the shorter wall, so the relief goes into the longer one: its centre ends a radius from the corner
+        let e = if da >= db { ub } else { ua };
+        let reach = (r - undercut).max(r * 0.2);
+        return (cf, [cf[0] - e[0] * reach, cf[1] - e[1] * reach]);
+    }
+    let c0 = [p[0] + u[0] * (r + short), p[1] + u[1] * (r + short)];
+    (c0, cf)
+}
 
 /// The polygon of two discs of radius `r` at `a` and `b` and everything between them (a slot with round ends).
 fn capsule(a: [f64; 2], b: [f64; 2], r: f64) -> Path {
@@ -62,9 +102,19 @@ fn closed_paths(loops: &[&LoopData]) -> Vec<Path> {
         .collect()
 }
 
+/// Whether `cap` adds anything to `region`, or takes anything out of it (`add` not set).
+fn takes(cap: &Path, region: &[Path], add: bool) -> bool {
+    let what = if add {
+        BoolKind::Difference
+    } else {
+        BoolKind::Intersect
+    };
+    !clip::boolean(what, std::slice::from_ref(cap), region).is_empty()
+}
+
 /// The shapes with a dogbone relief at each inside corner, for a cutter of diameter `tool_dia` (mm). The shapes are joined as one
 /// region first (a shape inside another is a hole, as everywhere in the app), so a result may have fewer or more shapes than the
-/// input; all take operation `op`. Returns the new shapes and the number of corners done, or `None` when there is no such corner.
+/// input; all take operation `op`. Returns the new shapes and the number of reliefs made, or `None` when there is none to make.
 pub fn dogbones(
     loops: &[&LoopData],
     tool_dia: f64,
@@ -133,6 +183,7 @@ pub fn reliefs_with_undercut(
             .fold(0.0_f64, |m, a| if a.abs() > m.abs() { a } else { m });
     let left_is_region = big > 0.0;
     let mut caps: Vec<Path> = Vec::new();
+    let mut count = 0;
     for path in &region {
         let n = path.len();
         if n < 3 {
@@ -154,7 +205,7 @@ pub fn reliefs_with_undercut(
                 .clamp(-1.0, 1.0)
                 .acos()
                 .to_degrees();
-            if !(MIN_ANGLE..=MAX_ANGLE).contains(&psi) {
+            if !is_corner(psi) {
                 continue;
             }
             // a turn towards the region's side is a corner of the region itself (an inside corner for a cutter working inside it)
@@ -170,36 +221,26 @@ pub fn reliefs_with_undercut(
                 continue;
             }
             let u = [bis[0] / bl, bis[1] / bl];
-            // the cutter's centre runs along the bisector as far as r/sin(angle/2) from the corner; going on to a distance r reaches it
-            let far = r / (psi.to_radians() / 2.0).sin();
-            // an undercut leaves the cutter that much short of the corner; it never goes past where the plain toolpath already stops
-            // (with a small bit left over, so the relief is still a notch the toolpath enters)
-            let short = undercut.min((far - r) * 0.8);
-            // a hair wider than the cutter (0.03 mm): at exactly the cutter's width an offset by the cutter radius collapses to nothing and the toolpath never enters the relief
-            let c0 = [p[0] + u[0] * (r + short), p[1] + u[1] * (r + short)];
-            if style == Relief::TBone && (70.0..=110.0).contains(&psi) {
-                // the cutter backs out along the shorter wall, so the relief goes into the longer one: its centre ends a radius from the corner
-                let e = if da >= db { ub } else { ua };
-                let cf = [p[0] + u[0] * far, p[1] + u[1] * far];
-                let reach = (r - undercut).max(r * 0.2);
-                caps.push(capsule(
-                    cf,
-                    [cf[0] - e[0] * reach, cf[1] - e[1] * reach],
-                    r + 0.03,
-                ));
-            } else {
-                caps.push(capsule(
-                    c0,
-                    [p[0] + u[0] * far, p[1] + u[1] * far],
-                    r + 0.03,
-                ));
-            }
+            let (from, to) = relief_at(p, [ua, ub], [da, db], u, psi, r, style, undercut);
+            let cap = capsule(from, to, r + HAIR_MM);
+            // one that stops short of the corner may touch neither wall where they bend away: that one is not counted
+            let into = |(u, d): (Pt, f64)| {
+                [from, to].into_iter().any(|q| {
+                    let v = [q[0] - p[0], q[1] - p[1]];
+                    let along = u[0] * v[0] + u[1] * v[1];
+                    let off = (u[0] * v[1] - u[1] * v[0]).abs();
+                    along > 0.0 && along < d && off < r + HAIR_MM / 2.0
+                })
+            };
+            count += usize::from(
+                into((ua, da)) || into((ub, db)) || takes(&cap, &region, cut == Cut::Inside),
+            );
+            caps.push(cap);
         }
     }
-    if caps.is_empty() {
+    if count == 0 {
         return None;
     }
-    let count = caps.len();
     let caps = clip::simplify_even_odd(&caps.to_vec());
     // the capsules were joined with the even-odd rule only to merge overlaps: orient them as regions again
     let caps: Vec<Path> = caps.into_iter().collect();
@@ -927,6 +968,7 @@ pub fn layout(panels: &[Panel], gap: f64, max_w: f64) -> Vec<[f64; 2]> {
     out
 }
 
+pub(crate) mod exact;
 pub(crate) mod frame;
 pub(crate) mod sides;
 

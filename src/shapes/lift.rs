@@ -4,7 +4,7 @@
 //! a circle becomes that primitive instead of hundreds of short lines, when the primitive is the outline within [`LIFT_TOL_MM`]: the
 //! points then lie on it, and between them it is the curve they were taken from.
 use super::construct::{fit_circle, is_circle};
-use super::drawn::lines;
+use super::drawn::{lines, nodes_of_lines};
 use super::places::follow;
 use super::query::{iter_points, nearest_on_loop};
 use super::{bbox, fillet_radius};
@@ -100,9 +100,10 @@ impl LoopData {
         let was = self.clone();
         self.set_native(c, None).map_err(LiftError::Native)?;
         match same_points(&was, self) {
-            Some(nodes) => {
-                let to = self.nodes().len();
-                self.renumber(was.pts.numbers().carried(was.pts.count(), to, nodes));
+            Some((from, _)) => {
+                let (count, to) = (was.pts.count(), from.len());
+                let nodes = from.into_iter().zip(0..);
+                self.renumber(was.pts.numbers().carried(count, to, nodes));
             }
             None => self.number_as(&was),
         }
@@ -167,17 +168,14 @@ impl LoopData {
     }
 }
 
-/// Which point of the polyline `l` each node of its curve of lines is: every point in order, but of points drawn on one spot in a row the
-/// first.
-pub(super) fn same_points(l: &LoopData, curve: &LoopData) -> Option<Vec<(usize, usize)>> {
-    let points = l.pts.as_chunks::<2>().0;
-    let rows = (0..points.len()).filter(|&k| k == 0 || points[k] != points[k - 1]);
-    let pairs: Vec<(usize, usize)> = rows.zip(0..).collect();
-    let nodes = curve.nodes();
-    // (the last points can be on the first of a closed one)
-    let pairs = &pairs[..nodes.len().min(pairs.len())];
-    let same = pairs.len() == nodes.len() && pairs.iter().all(|&(k, n)| points[k] == nodes[n]);
-    same.then(|| pairs.to_vec())
+/// Which point of the polyline `l` each node of its curve of lines is, and how many points there are before those that only repeat the
+/// first one ([`nodes_of_lines`]). `None` when it was made a curve in another way.
+pub(super) fn same_points(l: &LoopData, curve: &LoopData) -> Option<(Vec<usize>, usize)> {
+    let points: Vec<Pt> = iter_points(l).collect();
+    let (from, end) = nodes_of_lines(&points, l.closed());
+    let (was, now) = (l.pts.as_chunks::<2>().0, curve.nodes());
+    let same = from.len() == now.len() && from.iter().zip(&now).all(|(k, n)| was[*k] == *n);
+    same.then_some((from, end))
 }
 
 /// The lines through the points of a polyline.

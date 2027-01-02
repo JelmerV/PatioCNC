@@ -2,6 +2,7 @@
 use super::cut::Cut;
 use super::did::Did;
 use super::drawing::{self, closed, nodes, sharp, values, Rng};
+use super::loops;
 use super::made;
 use super::seen::{self, far, shape, Line, Seen, P};
 use super::Stage;
@@ -421,6 +422,14 @@ pub fn tool_to_curve(s: &mut Stage) -> Option<Did> {
 
 /// A click of Trim on a shape, loose or in a group, that a new line or circle crosses at two places, or on that one.
 pub fn trimmed(s: &mut Stage) -> Option<Did> {
+    if s.r.chance(4) {
+        let id = loops::crossing_itself(s)?;
+        s.settled();
+        return clicked(s, id).map(|cut| Did {
+            cut: Some(cut),
+            ..Did::pieces_of(id)
+        });
+    }
     let arch = s.r.chance(3).then(|| flat_or_round(s)).flatten();
     let d = s.doc.data();
     let made = seen::made(d);
@@ -511,19 +520,8 @@ pub fn trimmed(s: &mut Stage) -> Option<Did> {
             drawing::waiting(&mut s.doc, &mut s.r, id);
         }
         s.settled();
-        let view = trim::in_view(&s.doc).to_vec();
-        let t = view.iter().position(|l| l.id == id)?;
-        let line = Line::of(&view[t]);
-        let at = line.at(s.r.unit() * line.len());
-        let shape = match trim::from_group(&s.doc, id) {
-            Some(l) => l.ok()?,
-            None => view[t].clone(),
-        };
-        let plan = patiocnc_core::trim::plan_trim(&shape, &view, t, at).ok()?;
-        let red = plan.remove.clone();
         let was = id;
-        trim::trim(&mut s.doc, id, plan).ok()?;
-        let cut = Some(Cut { at, red });
+        let cut = Some(clicked(s, id)?);
         if s.r.chance(2) || id == wall {
             return Some(Did {
                 cut,
@@ -534,6 +532,22 @@ pub fn trimmed(s: &mut Stage) -> Option<Did> {
         id = wall;
     }
     None
+}
+
+/// A click of Trim somewhere on shape `id`.
+fn clicked(s: &mut Stage, id: ObjectId) -> Option<Cut> {
+    let view = trim::in_view(&s.doc).to_vec();
+    let t = view.iter().position(|l| l.id == id)?;
+    let line = Line::of(&view[t]);
+    let at = line.at(s.r.unit() * line.len());
+    let shape = match trim::from_group(&s.doc, id) {
+        Some(l) => l.ok()?,
+        None => view[t].clone(),
+    };
+    let plan = patiocnc_core::trim::plan_trim(&shape, &view, t, at).ok()?;
+    let red = plan.remove.clone();
+    trim::trim(&mut s.doc, id, plan).ok()?;
+    Some(Cut { at, red })
 }
 
 /// A new shape: the arched top of a door, which is a very flat arc, alone or on its two posts, or a plate with round corners.

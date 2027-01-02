@@ -8,6 +8,7 @@
 //! read the edited shapes make of the edit (a text along a shape that moved, Ext 5i), so one undo takes both back.
 
 use crate::selection::Selection;
+use crate::shapes::keep::Carried;
 use std::collections::{HashMap, HashSet};
 
 use crate::document::edit::{Change, EditError, ListEdit};
@@ -277,8 +278,31 @@ pub(crate) fn run_selecting<R>(
     f: impl FnOnce(&mut ProjectData) -> R,
     pick: impl FnOnce(&R) -> Option<Selection>,
 ) -> Result<Outcome<R>, EditError> {
+    selecting(doc, label, |d| (f(d), None), pick)
+}
+
+/// [`run_selecting`] the shapes `f` returns, for a command that put every tab and start on the shapes it changed along with the edge it is
+/// on: they are left as they are, and what it returns besides is what is said of the tabs.
+pub(crate) fn run_carrying(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> (Selection, Carried),
+) -> Result<Outcome<Selection>, EditError> {
+    let f = |d: &mut ProjectData| {
+        let (sel, carried) = f(d);
+        (sel, Some(carried))
+    };
+    selecting(doc, label, f, |sel| Some(sel.clone()))
+}
+
+fn selecting<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> (R, Option<Carried>),
+    pick: impl FnOnce(&R) -> Option<Selection>,
+) -> Result<Outcome<R>, EditError> {
     doc.end_continuous();
-    let (r, changes, sets) = derived(doc.data(), f);
+    let ((r, carried), changes, sets) = derived(doc.data(), f);
     let select = pick(&r);
     let changed = if changes.is_empty() {
         if let Some(s) = select {
@@ -286,8 +310,10 @@ pub(crate) fn run_selecting<R>(
         }
         Changed::default()
     } else {
-        doc.remaking(sets.remade, |doc| {
-            doc.apply_selecting(label, changes, select)
+        doc.carrying(carried, |doc| {
+            doc.remaking(sets.remade, |doc| {
+                doc.apply_selecting(label, changes, select)
+            })
         })?
     };
     doc.note_followed(sets.note, false);

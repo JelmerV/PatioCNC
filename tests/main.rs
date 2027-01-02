@@ -153,6 +153,7 @@ mod tool_rack;
 mod toolpath_hunt;
 mod tools;
 mod trim_corners;
+mod trim_crossing_itself;
 mod trim_joins;
 mod trimmed_curves;
 mod trochoidal;

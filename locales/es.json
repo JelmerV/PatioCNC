@@ -2773,6 +2773,7 @@
   "This change cannot be redone now: the project has changed since, and a linked shape would no longer match it. Make the change again instead.": "Este cambio no se puede rehacer ahora: el proyecto ha cambiado desde entonces y una forma vinculada ya no coincidiría con él. Vuelve a hacer el cambio.",
   "This change cannot be undone now: a linked shape would no longer match what it follows.": "Este cambio no se puede deshacer ahora: una forma vinculada ya no coincidiría con aquello que sigue.",
   "This change would make too many generated shapes follow it at once. Nothing changed.": "Este cambio haría que demasiadas formas generadas lo siguieran a la vez. No se ha cambiado nada.",
+  "This closed shape has no area, so it cannot be trimmed.": "",
   "This colour is already in the palette": "Este color ya está en la paleta",
   "This cutter reaches {n} times its diameter and bends easily: the depth per pass is lowered for that.": "Esta fresa alcanza {n} veces su diámetro y se dobla con facilidad: por eso se reduce la profundidad por pasada.",
   "This does not look like an ASCII DXF file.": "Esto no parece un archivo DXF ASCII.",

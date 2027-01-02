@@ -13,9 +13,11 @@ use near::Boxes;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
+mod carried;
 mod near;
 mod rounded;
 mod same;
+pub(crate) use carried::{as_curve_of, cut, moved_to, one_pass};
 use same::Same;
 
 type P = [f64; 2];
@@ -68,7 +70,7 @@ struct Edges<'a> {
     l: &'a LoopData,
     numbers: &'a Numbers,
     /// The point at each node of a curve; every point of a polyline is a node.
-    first: Option<Vec<usize>>,
+    first: Option<&'a [usize]>,
 }
 
 impl<'a> Edges<'a> {
@@ -78,28 +80,16 @@ impl<'a> Edges<'a> {
         if points < 2 || l.pt.is_some() {
             return None;
         }
-        let first = l.native().map(|_| {
-            // each node is one of the points drawn for the curve, in the same order; the last of a closed one can lie on the first,
-            // which is drawn once
-            let mut from = 0;
-            let ends = points + usize::from(l.closed());
-            let node = |p: [i64; 2]| {
-                let at = |k: usize| 2 * (k % points);
-                let there = (from..ends).find(|&k| l.pts[at(k)..at(k) + 2] == p);
-                from = there.unwrap_or(from);
-                from
-            };
-            l.nodes().into_iter().map(node).collect()
-        });
+        let n = l.native();
         Some(Self {
             l,
-            numbers: l.numbers(),
-            first,
+            numbers: n.map_or(l.pts.numbers(), |n| n.contour().numbers()),
+            first: n.map(|n| n.nodes_at()),
         })
     }
 
     fn nodes(&self) -> usize {
-        self.first.as_ref().map_or(self.l.pts.count(), Vec::len)
+        self.first.map_or(self.l.pts.count(), <[usize]>::len)
     }
 
     fn edges(&self) -> usize {
@@ -140,7 +130,7 @@ impl<'a> Edges<'a> {
     /// The point a share `at` along edge `k`, and the direction of the outline there.
     fn along(&self, k: usize, at: f64) -> (P, P) {
         let mut left = at * self.length(k);
-        let node = self.first.as_ref().map_or(k, |v| v[k]);
+        let node = self.first.map_or(k, |v| v[k]);
         let mut last = (self.point(node), [1.0, 0.0]);
         for [a, b] in self.pieces(k) {
             let len = far(a, b);
@@ -340,7 +330,7 @@ pub fn points_of(l: &LoopData, of: impl IntoIterator<Item = u32>) -> Vec<usize> 
     };
     let point = |n: u32| {
         let k = e.index(n)?;
-        Some(e.first.as_ref().map_or(k, |v| v[k] % l.pts.count()))
+        Some(e.first.map_or(k, |v| v[k] % l.pts.count()))
     };
     of.into_iter().filter_map(point).collect()
 }
@@ -371,12 +361,7 @@ impl<'a> Line<'a> {
             }
             points.push((len, p));
         }
-        let node = |k: usize| {
-            (
-                e.numbers.at(k),
-                points[e.first.as_ref().map_or(k, |v| v[k])].0,
-            )
-        };
+        let node = |k: usize| (e.numbers.at(k), points[e.first.map_or(k, |v| v[k])].0);
         let mut nodes: Vec<(u32, f64)> = (0..e.nodes()).map(node).collect();
         if turned {
             for (_, s) in &mut nodes {

@@ -22,6 +22,7 @@ mod drawing;
 mod follow;
 mod joined;
 mod judge;
+mod loops;
 mod made;
 mod outlines;
 mod overlaps;

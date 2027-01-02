@@ -101,8 +101,17 @@ impl Lowered {
     /// returned bound (mm) adds [`QUANT_ERR_MM`] to [`Lowered::max_err_mm`]. A result that collapsed
     /// (see [`LowerError::Collapsed`]) is refused.
     pub fn to_kernel(&self) -> Result<(Vec<i64>, f64), LowerError> {
+        self.to_kernel_at().map(|(pts, bound, _)| (pts, bound))
+    }
+
+    /// [`Lowered::to_kernel`] with which of its points each node is at, in order. Nodes that round to one point are at that one. A node
+    /// that rounds to the first point of a closed contour on the way back to it is at the count of the points: once round.
+    pub fn to_kernel_at(&self) -> Result<(Vec<i64>, f64, Vec<usize>), LowerError> {
         let mut out: Vec<i64> = Vec::with_capacity(self.pts.len() * 2);
-        for p in &self.pts {
+        let last = (!self.closed).then(|| self.pts.len().saturating_sub(1));
+        let mut nodes = self.seg_start.iter().copied().chain(last).peekable();
+        let mut at = Vec::with_capacity(self.seg_start.len() + 1);
+        for (k, p) in self.pts.iter().enumerate() {
             let (x, y) = (p[0] * S, p[1] * S);
             // Validated contours stay inside MAX_ABS_MM; check again rather than trust the caller.
             if !(x.is_finite() && y.is_finite())
@@ -113,10 +122,12 @@ impl Lowered {
             }
             let q = [x.round() as i64, y.round() as i64];
             let n = out.len();
-            if n >= 2 && out[n - 2] == q[0] && out[n - 1] == q[1] {
-                continue;
+            if !(n >= 2 && out[n - 2] == q[0] && out[n - 1] == q[1]) {
+                out.extend_from_slice(&q);
             }
-            out.extend_from_slice(&q);
+            while nodes.next_if_eq(&k).is_some() {
+                at.push(out.len() / 2 - 1);
+            }
         }
         if self.closed && out.len() >= 4 && out[..2] == out[out.len() - 2..] {
             out.truncate(out.len() - 2);
@@ -139,7 +150,7 @@ impl Lowered {
         if collapsed {
             return Err(LowerError::Collapsed);
         }
-        Ok((out, self.max_err_mm + QUANT_ERR_MM))
+        Ok((out, self.max_err_mm + QUANT_ERR_MM, at))
     }
 }
 

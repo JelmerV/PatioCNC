@@ -28,7 +28,9 @@ impl Tour {
 impl App {
     /// Says what the first sample shows, with the tour as the next step.
     pub(crate) fn offer_tour(&mut self) {
-        let text = tr("Press Play under the picture to see this name plate being cut. New here? Take the tour.");
+        let text = tr(
+            "Press Play under the picture to see this sample being cut. New here? Take the tour.",
+        );
         self.ui.tour.offer = Some(text.to_owned());
         self.say(Level::Info, text.to_owned());
     }

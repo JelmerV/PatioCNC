@@ -25,15 +25,14 @@ impl Wizard {
 }
 impl App {
     /// A successful open, sample or explicit blank start suppresses the next welcome, also after this one was closed. Returns whether
-    /// this was the first start.
+    /// this was the first start and could be stored: a failure to store it is in the message bar, which should then stay as it is.
     pub fn complete_welcome(&mut self) -> bool {
         if self.ui.setup.entry != Entry::Welcome {
             return false;
         }
         self.ui.setup.open = false;
         self.ui.setup.entry = Entry::Assistant;
-        self.remember_start();
-        true
+        self.remember_start()
     }
 }
 impl Wizard {
@@ -224,6 +223,40 @@ mod tests {
         app.ui.error = None;
         app.request(sample);
         assert!(!app.ui.tour.is_offered(app.ui.error.as_deref()));
+    }
+
+    /// The offer names no sample in particular: any of them can be the first.
+    #[test]
+    fn another_sample_offers_the_tour_with_the_same_words() {
+        let offer = |kind| {
+            let mut app = App::new(None);
+            app.ui.setup.welcome(true);
+            app.request(crate::app::Action::Sample(kind));
+            assert!(app.ui.tour.is_offered(app.ui.error.as_deref()));
+            app.ui.error.clone().unwrap()
+        };
+        let text = offer(patiocnc_core::sample::Kind::Box);
+        assert_eq!(text, offer(patiocnc_core::sample::Kind::NamePlate));
+        assert!(!text.contains("name plate"), "{text}");
+    }
+
+    /// The message that the start could not be stored is not covered by the offer.
+    #[test]
+    fn a_start_that_cannot_be_stored_says_so_and_offers_nothing() {
+        let mut app = App::new(None);
+        app.ui.setup.welcome(true);
+        // a file in the place of this test's own config folder: nothing can be written in it
+        let config = crate::toolmgr::config_dir().unwrap();
+        let _ = std::fs::remove_dir_all(&config);
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        std::fs::write(&config, "in the way").unwrap();
+        app.request(crate::app::Action::Sample(
+            patiocnc_core::sample::Kind::NamePlate,
+        ));
+        let said = app.ui.error.clone().unwrap_or_default();
+        assert!(said.contains("Save failed"), "{said}");
+        assert!(!app.ui.tour.is_offered(Some(&said)));
+        assert!(!app.ui.setup.open);
     }
 
     #[test]

@@ -112,7 +112,11 @@ fn same(a: &(Pt, Pt), b: &(Pt, Pt)) -> bool {
 
 /// Where `p` is when the points `from` are at `to`: moved, turned, and mirrored when they are.
 fn along_with(from: &[Pt], to: &[Pt], p: Pt) -> Pt {
-    let (a, b, x, y) = (from[0], from[1], to[0], to[1]);
+    // (two of them that lie well apart)
+    let off = |k: &usize| far(from[0], from[*k]);
+    let k = (1..from.len()).max_by(|j, k| off(j).total_cmp(&off(k)));
+    let k = k.unwrap();
+    let (a, b, x, y) = (from[0], from[k], to[0], to[k]);
     let d = [b[0] - a[0], b[1] - a[1]];
     let on = |p: Pt| {
         let e = [p[0] - a[0], p[1] - a[1]];
@@ -299,11 +303,17 @@ fn two_tabs_where_an_outline_crosses_itself_both_stay() {
     let c = cubic([100.0, 70.0], [-10.0, 70.0], false);
     let w = walk(&c);
     let cuts = crossings(&w);
-    let t = |s: f64| w.iter().find(|x| x.2 >= s).unwrap().0;
+    let t = |s: f64| {
+        let k = w.iter().position(|x| x.2 >= s).unwrap();
+        let ((a, _, from), (b, _, to)) = (w[k - 1], w[k]);
+        (0, a.1 + (b.1 - a.1) * (s - from) / (to - from))
+    };
     // (a line cuts off the end of the second leg)
     let wall = Contour::new([40.0, 5.0]).line([80.0, 5.0]);
-    let tabs = [(0, t(cuts[0]).1), (0, t(cuts[1]).1), (0, 0.5)];
-    let gone = [false; 3];
+    let tabs = [t(cuts[0]), (0, 0.5), t(cuts[1]), (0, 0.97)];
+    let at = [tabs[0], tabs[2]].map(|t| c.eval(0, t.1).unwrap());
+    assert!(far(at[0], at[1]) < 1e-3, "{at:?}");
+    let gone = [false; 4];
     for home in [Home::Loose, Home::Turned] {
         let walls = std::slice::from_ref(&wall);
         check(

@@ -472,7 +472,10 @@ pub(super) fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f
 }
 
 /// The groups of placed texts among `shapes`.
-fn texts<'a>(d: &ProjectData, shapes: impl Iterator<Item = &'a LoopData>) -> Vec<PlanEdit> {
+pub(super) fn texts<'a>(
+    d: &ProjectData,
+    shapes: impl Iterator<Item = &'a LoopData>,
+) -> Vec<PlanEdit> {
     let mut g: Vec<i64> = shapes
         .filter_map(|l| l.grp)
         .filter(|g| d.groups.iter().any(|x| x.id == *g && x.text.is_some()))
@@ -737,7 +740,7 @@ fn joined(of: &[&LoopData], made: Vec<LoopData>, dia: f64) -> Vec<PlanEdit> {
 }
 
 /// A changed text became plain outlines.
-fn text_outlines() -> ToolNote {
+pub(super) fn text_outlines() -> ToolNote {
     ToolNote::warning(
         TEXT_OUTLINES,
         tr("The text is now plain outlines, so it can no longer be edited as text."),

@@ -1,4 +1,5 @@
 //! What an edit of the random test did to the outlines, as the edit itself says it for [`super::judge`].
+use super::beside::Beside;
 use super::cut::Cut;
 use super::seen::{Line, Seen, P};
 use patiocnc_core::ids::ObjectId;
@@ -37,6 +38,8 @@ pub struct Did {
     pub pieces: Option<ObjectId>,
     /// A click of Trim made them.
     pub cut: Option<Cut>,
+    /// It put offsets in the place of these.
+    pub beside: Option<Beside>,
     /// The outlines were opened and closed again: a tab waited, and the start is automatic again.
     pub opened: bool,
     /// It made linked outlines again from other settings.
@@ -69,6 +72,7 @@ impl Did {
             joined: false,
             pieces: None,
             cut: None,
+            beside: None,
             opened: false,
             remade: false,
             set: 0,
@@ -119,6 +123,12 @@ impl Did {
         Self {
             pieces: Some(id),
             ..Self::edit()
+        }
+    }
+    pub fn beside(self, of: Selection, by: f64) -> Self {
+        Self {
+            beside: Some(Beside { of, by }),
+            ..self
         }
     }
     pub fn opened(self) -> Self {

@@ -59,7 +59,10 @@ impl Rounded {
 }
 
 /// Takes places of `old` to `source`, when that is its outline, or the curve that an edit of it begins with.
-fn to_source(old: &LoopData, source: &Contour) -> Option<impl Fn(Place) -> Option<Place>> {
+pub(super) fn to_source(
+    old: &LoopData,
+    source: &Contour,
+) -> Option<impl Fn(Place) -> Option<Place>> {
     let is = |l: &LoopData| {
         l.native().is_some_and(|n| {
             let c = n.contour();

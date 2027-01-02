@@ -324,11 +324,24 @@ fn offset(d: &mut Document, ids: &[ObjectId], mm: f64, keep: bool) {
     commit(d, &plan).expect("offsets");
 }
 
-/// Offset: a circle's offset is the concentric circle, a curve (exact); any other curve's is a polyline within the
-/// lowering and the edit's tolerance of the exact offset, named when it replaces or splits the curve, which Undo brings
+/// A box with a wave in its lower side whose bends are tighter than 5 mm: the polygon kernel cuts a notch beside them when a bevelled
+/// offset goes past, which is on no exact curve.
+fn wave() -> Contour {
+    Contour::new([0.0, 0.0])
+        .cubic([5.0, 3.0], [5.0, -3.0], [10.0, 0.0])
+        .cubic([15.0, 3.0], [15.0, -3.0], [20.0, 0.0])
+        .line([20.0, 20.0])
+        .line([0.0, 20.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("a wave")
+}
+
+/// Offset: a circle's offset is the concentric circle and a slot's a slot, exactly. One that can't be made as a curve is a polyline
+/// within the lowering and the edit's tolerance, named when it takes the place of the curve, which Undo brings
 /// back.
 #[test]
-fn offset_keeps_circles_and_names_the_curves_it_converts() {
+fn offset_keeps_curves_and_splits_them() {
     let circle = Contour::circle_of([100.0, 10.0], 10.0).expect("a circle");
     let (mut d, ids) = doc_with(vec![slot(), circle.clone()]);
     let (s, c) = (ids[0], ids[1]);
@@ -346,13 +359,23 @@ fn offset_keeps_circles_and_names_the_curves_it_converts() {
     );
     assert_eq!(note(&mut d), "");
 
-    // the slot 3 mm out: every point 13 mm from its middle line
+    // the slot 3 mm out: two lines and two arcs of 13 mm round the same centres, in its place
     offset(&mut d, &[s], 3.0, false);
-    let l = shape(&d, selected(&d));
-    assert!(!l.is_native());
-    let w = worst(l, |q| seg_dist([0.0, 10.0], [40.0, 10.0], q) - 13.0);
-    assert!(w <= DERIVED + 2.0 * CURVE_EDIT_TOL_MM + QUANT_ERR_MM, "{w}");
-    assert!(note(&mut d).contains("became a polyline"), "named");
+    assert_eq!(selected(&d), s);
+    let out = contour(&d, s);
+    let arcs = (0..out.segs.len()).filter_map(|i| match out.segs[i] {
+        Seg::Arc { to, bulge } => Some(arc_geom(out.seg_from(i), to, bulge)),
+        _ => None,
+    });
+    let arcs: Vec<_> = arcs.collect();
+    assert_eq!((out.segs.len(), arcs.len()), (4, 2), "{out:?}");
+    for (g, c) in arcs.iter().zip([[40.0, 10.0], [0.0, 10.0]]) {
+        assert!(
+            (g.radius - 13.0).abs() < 1e-9 && (g.center[0] - c[0]).hypot(g.center[1] - c[1]) < 1e-9
+        );
+    }
+    assert_eq!(shape(&d, s).native().expect("a curve").error_bound(), None);
+    assert_eq!(note(&mut d), "");
     d.undo(Scope::All).expect("undo");
     assert_eq!(contour(&d, s), slot());
 
@@ -845,7 +868,7 @@ fn to_outline(l: &LoopData, q: P) -> f64 {
 /// tolerance (a mitre at every chord of the derived points missed it by 0.0136 mm on the U-turn, offset by
 /// 10 mm); only at the curve's two corners does it take the asked style: the mitre's point, the bevel's chord, the arc.
 #[test]
-fn offset_corner_styles_on_a_curve_make_named_polylines() {
+fn offset_corner_styles_on_a_curve_make_curves() {
     use tools::offset::{BEVEL, BOTH, INWARD, OUTWARD, ROUND, SHARP};
     let bound = DERIVED + 2.0 * CURVE_EDIT_TOL_MM + QUANT_ERR_MM;
     let corners: [P; 2] = [[0.0, 0.0], [0.0, 6.0]];
@@ -858,9 +881,8 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
         let (mut d, ids) = doc_with(vec![hairpin()]);
         offset_modes(&mut d, &ids, OUTWARD, 10.0, 1, style, false);
         let l = shape(&d, selected(&d)).clone();
-        assert!(!l.is_native(), "{style}");
-        let said = note(&mut d);
-        assert!(said.contains("became a polyline"), "{style}: {said}");
+        assert!(l.is_native(), "{style}");
+        assert_eq!(note(&mut d), "", "{style}");
         // away from the corners: the round offset of the curve
         let w = worst(&l, |q| {
             if near_corner(q, 10.0 * std::f64::consts::SQRT_2 + 0.01) && q[0] < 0.0 {
@@ -908,7 +930,7 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
         let (mut d, ids) = doc_with(vec![ell.clone()]);
         offset_modes(&mut d, &ids, INWARD, 2.0, 1, style, false);
         let l = shape(&d, selected(&d)).clone();
-        assert!(!l.is_native());
+        assert!(l.is_native());
         assert!(
             to_outline(&l, probe) <= bound,
             "{style}: {}",
@@ -917,39 +939,59 @@ fn offset_corner_styles_on_a_curve_make_named_polylines() {
         assert_eq!(note(&mut d), "", "{style}: straight lines alone");
     }
 
-    // both ways in two copies, replacing the curve: four polylines, the curve named, and Undo brings it back alone
+    // both ways in two copies, in the place of the curve: four curves, and Undo brings it back alone
     for style in [ROUND, SHARP, BEVEL] {
         let (mut d, ids) = doc_with(vec![hairpin()]);
         offset_modes(&mut d, &ids, BOTH, 1.0, 2, style, false);
         // inward: 1 mm leaves a strip 4 mm wide; 2 mm a strip 2 mm wide
         assert_eq!(d.data().loops.len(), 4, "{style}");
-        assert!(d.data().loops.iter().all(|l| !l.is_native()), "{style}");
-        let said = note(&mut d);
-        assert!(said.contains("became a polyline"), "{style}: {said}");
+        assert!(d.data().loops.iter().all(|l| l.is_native()), "{style}");
+        assert_eq!(note(&mut d), "", "{style}");
         d.undo(Scope::All).expect("undo");
         assert_eq!(d.data().loops.len(), 1);
         assert_eq!(contour(&d, ids[0]), hairpin(), "{style}");
     }
 }
 
+/// An offset that is a polyline beside a curve is named, whether it takes the place of the curve, is added beside it or is a further copy;
+/// the circle offset with it is not.
 #[test]
-fn mixed_circle_and_curve_offset_does_not_report_preserved_circle_as_polyline() {
-    use patiocnc_core::tools::offset::{OUTWARD, ROUND};
-    let circle = Contour::circle_of([100.0, 100.0], 20.0).expect("circle");
-    let (mut d, ids) = doc_with(vec![circle, hairpin()]);
-    // Name the circle so we can confirm the note does not falsely claim it became a polyline.
-    patiocnc_core::commands::scripted::run(&mut d, None, |p| {
-        p.loops[0].name = "ExactHole".into();
-        p.loops[1].name = "Hairpin".into();
-    })
-    .expect("names");
-    offset_modes(&mut d, &ids, OUTWARD, 1.0, 2, ROUND, false);
-    let said = note(&mut d);
-    assert!(said.contains("Hairpin"), "non-circle curve named: {said}");
-    assert!(
-        !said.contains("ExactHole"),
-        "preserved native circle must not be reported as a polyline: {said}"
-    );
+fn an_offset_that_is_no_curve_is_named() {
+    use tools::offset::{BEVEL, COPIES, CORNERS, DIRECTION, OUTWARD, POLYLINES};
+    let ctx = FieldContext::default();
+    for (keep, mm, copies) in [(false, 5.0, 1), (true, 5.0, 1), (false, 2.5, 2)] {
+        let circle = Contour::circle_of([100.0, 100.0], 20.0).expect("circle");
+        let (mut d, ids) = doc_with(vec![circle, wave()]);
+        patiocnc_core::commands::scripted::run(&mut d, None, |p| {
+            p.loops[0].name = "ExactHole".into();
+            p.loops[1].name = "Wave".into();
+        })
+        .expect("names");
+        let mut v = offset_values(mm, keep);
+        v.set(DIRECTION, FieldValue::Choice(OUTWARD), &ctx).unwrap();
+        v.set(COPIES, FieldValue::Count(copies), &ctx).unwrap();
+        v.set(CORNERS, FieldValue::Choice(BEVEL), &ctx).unwrap();
+        d.set_selection(sel(&ids));
+        let plan = tools::offset::OFFSET.plan(&ToolContext::of(&d), &v);
+        let plan = plan.expect("plans");
+        commit(&mut d, &plan).expect("offsets");
+        let polylines = d.data().loops.iter().filter(|l| !l.is_native());
+        assert_eq!(polylines.count(), 1, "{keep} {copies}");
+        let (before, after) = (plan.message().unwrap_or_default(), note(&mut d));
+        let in_place = !keep && copies == 1;
+        assert_eq!(
+            after.contains("\"Wave\" became a polyline"),
+            in_place,
+            "{after}"
+        );
+        assert_eq!(
+            before.contains("\"Wave\" is a polyline"),
+            !in_place,
+            "{before}"
+        );
+        assert_eq!(plan.note_ids().contains(&POLYLINES), !in_place);
+        assert!(!format!("{before}{after}").contains("ExactHole"));
+    }
 }
 
 #[test]

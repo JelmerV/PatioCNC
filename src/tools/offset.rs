@@ -1,15 +1,18 @@
 //! Offset, the registry's pilot tool: grows or shrinks the selected closed shapes by a distance (inlays, clearances). With
-//! *Keep the original shapes* the results are added; otherwise a result replaces its original. Open shapes are skipped, and a
-//! shape that vanishes when shrunk is left alone; both are reported in one [`ToolNote`] ([`note`]). The geometry is `shapes::offset_loop`.
+//! *Keep the original shapes* the results are added as new shapes without operations; otherwise the nearest result takes the place of
+//! its original, with its operations, tabs and start, and further ones are added. Open shapes are skipped, and a shape that vanishes
+//! when shrunk is left alone; both are reported in one [`ToolNote`] ([`note`]). The geometry is `shapes::offset_beside`.
 use super::{
-    reshape_refusal, Finish, PlanEdit, Planned, Removed, Scope, ToolContext, ToolDescriptor,
+    corners, reshape_refusal, Finish, PlanEdit, Planned, Scope, ToolContext, ToolDescriptor,
     ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::commands::modify::OffsetSkips;
-use crate::i18n::{n_, tr_n, tr_nf};
+use crate::curve::Sides;
+use crate::i18n::{n_, tr_f, tr_n, tr_nf};
 use crate::ids;
+use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::settings::{Choice, DefaultValue, FieldError, FieldKind, FieldSpec, Values, When};
-use crate::shapes;
+use crate::shapes::{self, places::among, Beside};
 use crate::workflow::StepOf;
 
 pub const ID: ToolId = ToolId("offset");
@@ -119,7 +122,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Offset…"),
     title: n_("Offset"),
-    help: n_("Open shapes are skipped. A circle drawn as a curve stays one, whatever the corners; the offset of another curved shape is a polyline."),
+    help: n_("Open shapes are skipped. The offset of a curve is a curve. Without the originals, the nearest offset takes the place of its shape, with its operations and tabs."),
     needs: n_("Select the shapes to offset first"),
     palette: "grow shrink outline both",
     order: 40,
@@ -218,13 +221,18 @@ impl TypedTool for Offset {
     }
 
     fn edits(ctx: &ToolContext, p: &Params) -> Planned {
-        let (edits, skips, kept_native) =
-            plan_with(ctx, p.direction, p.distance_mm, p.copies, p.join, p.keep);
-        Planned {
-            kept_native,
-            ..Planned::results(edits, note(skips, p.distance_mm).into_iter().collect())
-        }
+        let made = plan_with(ctx, p.direction, p.distance_mm, p.copies, p.join, p.keep);
+        let notes = note(made.skips, p.distance_mm).into_iter();
+        Planned::results(made.edits, notes.chain(made.notes).collect())
     }
+}
+
+/// What the tool makes of a selection.
+#[derive(Default)]
+pub(crate) struct Made {
+    pub(crate) edits: Vec<PlanEdit>,
+    pub(crate) skips: OffsetSkips,
+    notes: Vec<ToolNote>,
 }
 
 /// The edits for offsetting the selection by `dist` mm (negative shrinks), keeping the originals or not. Also used by
@@ -237,18 +245,21 @@ pub fn edits(ctx: &ToolContext, dist: f64, keep: bool) -> (Vec<PlanEdit>, Offset
     }
 }
 
-/// [`edits`] also returning removed native shapes whose results all stayed native.
-pub(crate) fn plan_dist(
-    ctx: &ToolContext,
-    dist: f64,
-    keep: bool,
-) -> (Vec<PlanEdit>, OffsetSkips, Vec<crate::ids::ObjectId>) {
-    let (dir, d) = if dist < 0.0 {
-        (Direction::Inward, -dist)
+/// [`edits`] with what the tool says of them.
+pub(crate) fn plan_dist(ctx: &ToolContext, dist: f64, keep: bool) -> Made {
+    let dir = if dist < 0.0 {
+        Direction::Inward
     } else {
-        (Direction::Outward, dist)
+        Direction::Outward
     };
-    plan_with(ctx, dir, d, 1, crate::clip::OffsetJoin::Round, keep)
+    plan_with(
+        ctx,
+        dir,
+        dist.abs(),
+        1,
+        crate::clip::OffsetJoin::Round,
+        keep,
+    )
 }
 
 /// The edits for offsetting the selection in `direction` by positive `distance_mm` with rounded corners.
@@ -277,8 +288,8 @@ pub fn edits_with(
     join: crate::clip::OffsetJoin,
     keep: bool,
 ) -> (Vec<PlanEdit>, OffsetSkips) {
-    let (edits, skips, _) = plan_with(ctx, direction, distance_mm, copies, join, keep);
-    (edits, skips)
+    let made = plan_with(ctx, direction, distance_mm, copies, join, keep);
+    (made.edits, made.skips)
 }
 
 fn plan_with(
@@ -288,57 +299,124 @@ fn plan_with(
     copies: usize,
     join: crate::clip::OffsetJoin,
     keep: bool,
-) -> (Vec<PlanEdit>, OffsetSkips, Vec<crate::ids::ObjectId>) {
-    let copies = copies.max(1);
-    let (mut open, mut vanished) = (0, 0);
-    let mut out = vec![];
-    let mut kept_native = vec![];
+) -> Made {
+    let mut out = Made::default();
+    let (mut changed, mut straight) = (vec![], vec![]);
     for pos in ids::positions(ctx.data, ctx.selection) {
         let l = &ctx.data.loops[pos];
         if !l.closed() {
-            open += 1;
+            out.skips.open += 1;
             continue;
         }
-        let mut res = vec![];
-        if matches!(direction, Direction::Outward | Direction::Both) {
-            for step in 1..=copies {
-                res.extend(shapes::offset_loop_with_join(
-                    l,
-                    distance_mm * step as f64,
-                    join,
-                ));
-            }
-        }
-        if matches!(direction, Direction::Inward | Direction::Both) {
-            for step in 1..=copies {
-                let r = shapes::offset_loop_with_join(l, -distance_mm * step as f64, join);
-                if r.is_empty() {
-                    if step == 1 {
-                        vanished += 1;
-                    }
+        let out_to = matches!(direction, Direction::Outward | Direction::Both);
+        let in_to = matches!(direction, Direction::Inward | Direction::Both);
+        // the shapes at each distance, the nearest first
+        let mut res: Vec<(f64, Beside)> = vec![];
+        for (sign, _) in [(1.0, out_to), (-1.0, in_to)].iter().filter(|x| x.1) {
+            for step in 1..=copies.max(1) {
+                let dist = sign * distance_mm * step as f64;
+                let r = shapes::offset_beside(l, dist, join);
+                if r.shapes.is_empty() && *sign < 0.0 {
+                    out.skips.vanished += usize::from(step == 1);
                     break;
                 }
-                res.extend(r);
+                res.push((dist, r));
             }
         }
-        if res.is_empty() {
-            continue;
-        }
-        if !keep {
-            if l.is_native() && res.iter().all(|s| s.is_native()) {
-                kept_native.push(l.id);
-            }
-            out.push(PlanEdit::Remove {
+        res.retain(|(_, r)| !r.shapes.is_empty());
+        let curved = l.native().is_some_and(|n| !n.contour().only_lines());
+        let mut lost = curved && res.iter().any(|(_, r)| r.why.is_some());
+        let mut res = res.into_iter();
+        // what a linked feature made is made again where it is, and stays
+        let keep = keep || shapes::linked::is_result(ctx.data, l);
+        if let Some((dist, first)) = res.as_slice().first().filter(|_| !keep).cloned() {
+            res.next();
+            changed.push(l);
+            // (the document says it of a shape that is a polyline now)
+            lost &= first.why.is_none();
+            out.edits.push(PlanEdit::Beside {
                 id: l.id,
-                to: Removed::Remade,
+                shapes: in_place(ctx.data, l, first, dist.abs()),
+                by: dist.abs(),
             });
         }
-        out.extend(res.into_iter().map(|shape| PlanEdit::Add {
+        if lost {
+            straight.push(l);
+        }
+        let more = res.flat_map(|(_, r)| r.shapes);
+        out.edits.extend(more.map(|shape| PlanEdit::Add {
             shape,
             from: vec![l.id],
         }));
     }
-    (out, OffsetSkips { open, vanished }, kept_native)
+    let plain = corners::texts(ctx.data, changed.into_iter());
+    if !plain.is_empty() {
+        out.edits.extend(plain);
+        out.notes.push(corners::text_outlines());
+    }
+    out.notes.extend(polylines(&straight));
+    out
+}
+
+/// The outlines `made` at the distance `by` (mm) beside `l`, in its place: with everything it has but its outline. The one with its chosen
+/// start comes first and keeps its id, or else the largest, the first of equal ones.
+fn in_place(d: &ProjectData, l: &LoopData, made: Beside, by: f64) -> Vec<LoopData> {
+    let named = |g: &&ShapeGroup| Some(g.id) == l.grp;
+    let plain = |g: &ShapeGroup| g.text.is_none() && g.linked.is_none() && g.generated.is_none();
+    let grp = l
+        .grp
+        .filter(|_| d.groups.iter().find(named).is_some_and(plain));
+    let mut shapes = made.shapes;
+    for (shape, of) in shapes.iter_mut().zip(made.of) {
+        if let Some(source) = &made.source {
+            shape.set_beside(Sides {
+                sources: vec![source.clone()],
+                of,
+                by,
+            });
+        }
+    }
+    let all: Vec<&LoopData> = shapes.iter().collect();
+    let first = l.start.and_then(|s| among(l, &all, by, s)).map(|f| f.0);
+    let largest = || {
+        let area = |k: &usize| shapes::twice_area(&shapes[*k]).abs();
+        (0..shapes.len())
+            .rev()
+            .max_by(|a, b| area(a).total_cmp(&area(b)))
+    };
+    let first = first.or_else(largest).unwrap_or(0);
+    shapes.swap(0, first);
+    let with = |(k, shape): (usize, LoopData)| LoopData {
+        id: shape.id,
+        grp: if k == 0 { l.grp } else { grp },
+        ops: l.ops.clone(),
+        name: l.name.clone(),
+        hide: l.hide,
+        lock: l.lock,
+        arr: l.arr,
+        ..shape
+    };
+    shapes.into_iter().enumerate().map(with).collect()
+}
+
+/// The note's id: curves whose offset is a polyline.
+pub const POLYLINES: &str = "offset.polylines";
+
+/// Names the curves `of` that have an offset as a polyline beside them.
+fn polylines(of: &[&LoopData]) -> Option<ToolNote> {
+    let text = match of {
+        [] => return None,
+        [l] if !l.name.is_empty() => tr_f(
+            "An offset of \"{name}\" is a polyline: it could not be made as an exact curve.",
+            &[("name", &l.name)],
+        ),
+        _ => tr_n(
+            of.len() as u64,
+            "The offset of {n} curved shape is a polyline: it could not be made as an exact curve.",
+            "Offsets of {n} curved shapes are polylines: they could not be made as exact curves.",
+        ),
+    };
+    Some(ToolNote::warning(POLYLINES, text))
 }
 
 /// The note's id: shapes left alone (open, or too small to shrink).

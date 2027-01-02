@@ -21,7 +21,7 @@
 use super::points::{runs_back, same_places};
 use super::LoopData;
 use crate::curve::primitive::Primitive;
-use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Route, Seg};
+use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Route, Seg, Sides};
 use crate::i18n;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -291,13 +291,22 @@ pub struct Native {
     /// What its corners were rounded with ([`LoopData::set_fillet`]); every other way to set a contour leaves none.
     fillet: Option<Box<Fillet>>,
     /// What an edit just made it of ([`LoopData::set_cut`]).
-    route: Came,
+    came: Came,
 }
 
 /// What an edit made an outline of and where each part of that went, for the places on it. It is there until the document has the edit,
 /// says nothing of the shape itself and is neither saved nor compared.
 #[derive(Clone, Default)]
-struct Came(Option<Arc<Route>>);
+struct Came(Option<Arc<Of>>);
+
+/// See [`Came`].
+#[derive(Clone)]
+enum Of {
+    /// That outline with parts of it cut away ([`LoopData::set_cut`]).
+    Cut(Route),
+    /// Outlines it was made beside or along ([`LoopData::set_beside`]).
+    Beside(Sides),
+}
 
 impl PartialEq for Came {
     fn eq(&self, _: &Self) -> bool {
@@ -328,9 +337,19 @@ impl Native {
     pub fn error_bound(&self) -> Option<f64> {
         self.ce
     }
-    /// What an edit just made it of.
+    /// What an edit just cut it out of.
     pub(crate) fn route(&self) -> Option<&Route> {
-        self.route.0.as_deref()
+        match self.came.0.as_deref() {
+            Some(Of::Cut(route)) => Some(route),
+            _ => None,
+        }
+    }
+    /// What an edit just made it beside or along.
+    pub(crate) fn sides(&self) -> Option<&Sides> {
+        match self.came.0.as_deref() {
+            Some(Of::Beside(sides)) => Some(sides),
+            _ => None,
+        }
     }
     /// The primitive this shape is: the contour is what the record builds. `None` = a plain path.
     pub fn primitive(&self) -> Option<&Primitive> {
@@ -392,7 +411,7 @@ impl LoopData {
             at,
             pr: None,
             fillet: None,
-            route: Came::default(),
+            came: Came::default(),
         });
         self.pts = crate::model::Points::new(pts);
         Ok(())
@@ -406,35 +425,45 @@ impl LoopData {
         route: Route,
     ) -> Result<(), NativeError> {
         self.set_native(c, ce)?;
-        self.keep_route(Some(Arc::new(route)));
+        self.keep_came(Some(Arc::new(Of::Cut(route))));
         Ok(())
     }
 
-    fn keep_route(&mut self, route: Option<Arc<Route>>) {
+    /// Say of this curve shape, which an edit just made beside or along others, which part of them each segment is from.
+    pub(crate) fn set_beside(&mut self, sides: Sides) {
+        self.keep_came(Some(Arc::new(Of::Beside(sides))));
+    }
+
+    fn keep_came(&mut self, of: Option<Arc<Of>>) {
         if let Some(n) = &mut self.cv {
-            n.route = Came(route);
+            n.came = Came(of);
         }
     }
 
     /// Forget what the edit said that made the outline: the places on it are where they belong.
     pub(crate) fn arrived(&mut self) {
-        self.keep_route(None);
+        self.keep_came(None);
     }
 
     /// What made the outline, when that is mapped by `m` now and turned round after that or not. A share of a length is not the same on
     /// a shape that is stretched, which has none.
-    fn route_moved(&self, m: &Affine, reverse: bool) -> Option<Arc<Route>> {
+    fn came_moved(&self, m: &Affine, reverse: bool) -> Option<Arc<Of>> {
         let n = self.native()?;
-        let route = n.route.0.as_deref().filter(|_| m.is_similarity())?;
-        let (source, _) = route.source.transformed(m, TRANSFORM_TOL_MM).ok()?;
-        let route = Route {
-            source: source.contour,
-            ..route.clone()
+        let of = match n.came.0.as_deref().filter(|_| m.is_similarity())? {
+            Of::Cut(route) => {
+                let (source, _) = route.source.transformed(m, TRANSFORM_TOL_MM).ok()?;
+                let route = Route {
+                    source: source.contour,
+                    ..route.clone()
+                };
+                Of::Cut(match reverse {
+                    true => route.turned(&n.contour),
+                    false => route,
+                })
+            }
+            Of::Beside(sides) => Of::Beside(sides.moved(m, TRANSFORM_TOL_MM, reverse).ok()?),
         };
-        Some(Arc::new(match reverse {
-            true => route.turned(&n.contour),
-            false => route,
-        }))
+        Some(Arc::new(of))
     }
 
     /// Map a native shape by `m` (mm), keeping it native. A primitive stays one when its own axes stay square to each other, and its
@@ -473,10 +502,10 @@ impl LoopData {
             (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
         };
         let fillet = self.fillet_moved(m, reverse);
-        let route = self.route_moved(m, reverse);
+        let came = self.came_moved(m, reverse);
         let done = self.set_with_fillet(c, ce, fillet).is_ok();
         if done {
-            self.keep_route(route);
+            self.keep_came(came);
         }
         done
     }
@@ -510,9 +539,9 @@ impl LoopData {
             None => {
                 let (c, ce) = (n.contour.reversed().0, n.ce);
                 let fillet = self.fillet_moved(&Affine::IDENTITY, true);
-                let route = self.route_moved(&Affine::IDENTITY, true);
+                let came = self.came_moved(&Affine::IDENTITY, true);
                 self.set_with_fillet(c, ce, fillet)?;
-                self.keep_route(route);
+                self.keep_came(came);
                 Ok(())
             }
         }

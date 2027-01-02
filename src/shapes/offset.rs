@@ -14,8 +14,9 @@ use super::{CURVE_EDIT_TOL_MM, OFFSET_ARC_TOLERANCE, S};
 #[derive(Clone, Debug, Default)]
 pub struct Beside {
     pub shapes: Vec<LoopData>,
-    /// For each shape, for each segment of its curve, the part of the source it lies beside ([`Source`], of the contour of
-    /// [`exact`]). Empty for polylines.
+    /// The curve they lie beside. None for polylines.
+    pub source: Option<Contour>,
+    /// For each shape, for each segment of its curve, the part of the source it lies beside. Empty for polylines.
     pub of: Vec<Vec<Source>>,
     /// Why the shapes are polylines. `None` when they are curves, or when there are none.
     pub why: Option<Why>,
@@ -69,6 +70,7 @@ pub fn offset_beside(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> Beside {
             let (shapes, of) = made.into_iter().unzip();
             return Beside {
                 shapes,
+                source: Some(n.contour().clone()),
                 of,
                 why: None,
             };
@@ -91,13 +93,7 @@ pub fn offset_beside(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> Beside {
         return Beside::default();
     }
     let why = match curves(l, &region, &out, delta_mm, join) {
-        Ok((shapes, of)) => {
-            return Beside {
-                shapes,
-                of,
-                why: None,
-            }
-        }
+        Ok(made) => return made,
         Err(why) => Some(why),
     };
     let shapes = crate::clip::thin(&out, thin).into_iter().map(|p| LoopData {
@@ -108,8 +104,8 @@ pub fn offset_beside(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> Beside {
     });
     Beside {
         shapes: shapes.collect(),
-        of: vec![],
         why,
+        ..Beside::default()
     }
 }
 
@@ -139,7 +135,7 @@ fn curves(
     out: &[Path],
     delta_mm: f64,
     join: OffsetJoin,
-) -> Result<(Vec<LoopData>, Vec<Vec<Source>>), Why> {
+) -> Result<Beside, Why> {
     let c = exact(l).ok_or(Why::Source)?;
     let (ce, arcs) = match l.native() {
         Some(n) => (n.error_bound(), DERIVE_TOL_MM + CURVE_EDIT_TOL_MM),
@@ -160,16 +156,16 @@ fn curves(
             break;
         }
     }
-    let mut shapes = (vec![], vec![]);
+    let mut out = Beside::default();
     for made in made? {
         let bound = ce.unwrap_or(0.0) + made.off;
         let bound = (bound > 1e-9).then_some(bound);
-        shapes
-            .0
-            .push(curve_shape(l, made.contour, bound).ok_or(Why::Source)?);
-        shapes.1.push(made.of);
+        let shape = curve_shape(l, made.contour, bound).ok_or(Why::Source)?;
+        out.shapes.push(shape);
+        out.of.push(made.of);
     }
-    Ok(shapes)
+    out.source = Some(c.into_owned());
+    Ok(out)
 }
 
 /// Everything the offset of the contour `c` by `delta_mm` outward can be made of. `region` is its area by the even-odd rule (integer

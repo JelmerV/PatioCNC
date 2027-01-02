@@ -216,7 +216,6 @@ fn sheets_of_nested_groups_are_copied_and_resized_alone() {
         notes: vec![],
         select: AfterSelect::Keep,
         to_polyline: vec![],
-        kept_native: vec![],
         lifted: None,
     };
     commit(&mut doc, &step).unwrap();

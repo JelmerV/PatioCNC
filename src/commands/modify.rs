@@ -103,7 +103,7 @@ pub fn offset(
         ..crate::tools::ToolContext::of(doc)
     };
     let lifted = parts::lift::needs(doc.data(), sel).then(|| parts::lift::lift(doc.data(), sel));
-    let (edits, skips, kept_native) = match &lifted {
+    let made = match &lifted {
         Some(Err(_)) => Default::default(),
         Some(Ok(l)) => {
             let ctx = crate::tools::ToolContext {
@@ -121,23 +121,15 @@ pub fn offset(
             &crate::settings::Values::defaults(crate::tools::offset::DESCRIPTOR.fields),
         ),
         label: crate::tools::offset::DESCRIPTOR.title,
-        edits,
+        edits: made.edits,
         notes: vec![],
         select: crate::tools::AfterSelect::Results,
         to_polyline: vec![],
-        kept_native,
         lifted: lifted.and_then(Result::ok).map(|_| sel.clone()),
     };
-    let consumed = super::tools::consumed(doc, &plan);
-    let o = run_selecting(
-        doc,
-        Some(tr(plan.label)),
-        |d| plan.apply_to(d),
-        |sel| Some(sel.clone()),
-    )?;
-    doc.note_consumed_curves(consumed);
+    let o = super::tools::write(doc, &plan)?;
     Ok(Outcome {
-        value: skips,
+        value: made.skips,
         changed: o.changed,
         revision: o.revision,
     })

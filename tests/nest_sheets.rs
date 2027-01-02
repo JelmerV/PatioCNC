@@ -134,7 +134,6 @@ fn as_plan(doc: &Document, made: &Nested) -> ToolPlan {
         notes: made.notes.clone(),
         select: AfterSelect::Keep,
         to_polyline: vec![],
-        kept_native: vec![],
         lifted: None,
     }
 }

@@ -347,20 +347,23 @@ pub fn offsets(s: &mut Stage) -> Option<Did> {
     let sel = s.some();
     let keep = s.r.chance(2);
     let way = s.r.of(&[offset::INWARD, offset::OUTWARD])?;
+    let by = s.r.from(0.5, 3.0);
     let set = [
-        (offset::DISTANCE, FieldValue::Length(s.r.from(0.5, 3.0))),
+        (offset::DISTANCE, FieldValue::Length(by)),
         (offset::DIRECTION, FieldValue::Choice(way)),
         (offset::KEEP, FieldValue::Bool(keep)),
     ];
-    s.tool(&offset::OFFSET, &set, sel);
-    Some(offset_did(keep))
+    s.tool(&offset::OFFSET, &set, sel.clone());
+    // what it says of its own is not about tabs and starts
+    s.said = false;
+    Some(offset_did(keep, sel, by))
 }
 
-fn offset_did(keep: bool) -> Did {
-    Did::edit().named(match keep {
-        true => "offset (originals kept)",
-        false => "offset (without the originals)",
-    })
+fn offset_did(keep: bool, of: Selection, by: f64) -> Did {
+    match keep {
+        true => Did::edit().named("offset (originals kept)"),
+        false => (Did::edit().beside(of, by)).named("offset (without the originals)"),
+    }
 }
 
 pub fn modify_offset(s: &mut Stage) -> Option<Did> {
@@ -368,7 +371,7 @@ pub fn modify_offset(s: &mut Stage) -> Option<Did> {
     let keep = s.r.chance(2);
     let by = s.r.from(0.5, 3.0);
     commands::modify::offset(&mut s.doc, &sel, by, keep).ok()?;
-    Some(offset_did(keep))
+    Some(offset_did(keep, sel, by))
 }
 
 /// Clean up of the whole drawing with one shape on it twice, or of only the second of the two.

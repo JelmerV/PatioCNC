@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use crate::document::{places::Instead, Document};
+use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
@@ -42,6 +42,7 @@ pub mod improve;
 mod joined;
 pub mod nest;
 pub mod offset;
+mod said;
 pub mod to_curve;
 
 /// A tool's stable id: never translated, never reused.
@@ -405,6 +406,13 @@ pub enum PlanEdit {
     Replace { id: ObjectId, shape: LoopData },
     /// Shape `id` goes; `to` says what became of it.
     Remove { id: ObjectId, to: Removed },
+    /// Shape `id` becomes `shapes`, made beside it at the distance `by` (mm): the first keeps its id, the others are added. Its tabs
+    /// and its start go to those that have the part they were on.
+    Beside {
+        id: ObjectId,
+        shapes: Vec<LoopData>,
+        by: f64,
+    },
     /// `shape` is added at the end; its id is a local handle, made a fresh document id when the plan is applied. It was made from the
     /// shapes `from`, whose group it goes into (none: from the whole selection).
     Add {
@@ -480,22 +488,11 @@ pub struct ToolPlan {
     /// Curve shapes the plan removes because a polyline it makes took them in (Clean up joining a curve to a polyline;
     /// native curves CV4b): named after the step as curves that became polylines.
     pub to_polyline: Vec<ObjectId>,
-    /// Native shapes removed only because native results replaced them (e.g. a circle offset into concentric circles): not
-    /// converted to polylines.
-    pub kept_native: Vec<ObjectId>,
     /// The edits are to the shapes of groups as loose ones ([`crate::parts::lift`]): of these.
     pub lifted: Option<Selection>,
 }
 
 impl ToolPlan {
-    /// The shapes the plan turns from a curve into a polyline, in place.
-    pub(crate) fn straightened(&self) -> impl Iterator<Item = ObjectId> + '_ {
-        self.edits.iter().filter_map(|e| match e {
-            PlanEdit::Replace { id, shape } if !shape.is_native() => Some(*id),
-            _ => None,
-        })
-    }
-
     fn of(key: PlanKey, d: &'static ToolDescriptor, p: Planned) -> ToolPlan {
         ToolPlan {
             key,
@@ -504,59 +501,8 @@ impl ToolPlan {
             notes: p.notes,
             select: p.select,
             to_polyline: p.to_polyline,
-            kept_native: p.kept_native,
             lifted: None,
         }
-    }
-
-    /// The shapes the plan removes while it adds shapes that are not curves: what Combine and an Offset that splits a shape
-    /// make their polyline results from (native curves CV4a), and its [`ToolPlan::to_polyline`]. Empty when it adds none
-    /// and has none.
-    pub fn consumed(&self) -> Vec<ObjectId> {
-        let adds_polyline = self
-            .edits
-            .iter()
-            .any(|e| matches!(e, PlanEdit::Add { shape, .. } if !shape.is_native()));
-        let removed = self.edits.iter().filter_map(|e| match e {
-            PlanEdit::Remove { id, .. } if adds_polyline && !self.kept_native.contains(id) => {
-                Some(*id)
-            }
-            _ => None,
-        });
-        let mut ids = self.to_polyline.clone();
-        ids.extend(removed.filter(|id| !self.to_polyline.contains(id)));
-        ids
-    }
-
-    /// The notes as one text; `None` when there are none.
-    pub fn message(&self) -> Option<String> {
-        if self.notes.is_empty() {
-            return None;
-        }
-        let texts: Vec<&str> = self.notes.iter().map(|n| n.text.as_str()).collect();
-        Some(texts.join(" "))
-    }
-
-    /// The warnings as one text: what the tool says about a plan before it is applied (an info note tells what the tool did,
-    /// which is only true afterwards). `None` when there are none.
-    pub fn warning(&self) -> Option<String> {
-        let texts: Vec<&str> = self
-            .notes
-            .iter()
-            .filter(|n| n.level == NoteLevel::Warning)
-            .map(|n| n.text.as_str())
-            .collect();
-        (!texts.is_empty()).then(|| texts.join(" "))
-    }
-
-    /// True when a note tells what went wrong or was left out.
-    pub fn warns(&self) -> bool {
-        self.notes.iter().any(|n| n.level == NoteLevel::Warning)
-    }
-
-    /// The ids of the notes, in order.
-    pub fn note_ids(&self) -> Vec<&'static str> {
-        self.notes.iter().map(|n| n.id).collect()
     }
 
     /// The project as it would be after the plan, and the selection it would leave, computed on a copy.
@@ -564,18 +510,6 @@ impl ToolPlan {
         let mut after = d.clone();
         let sel = self.apply_to(&mut after);
         (after, sel)
-    }
-
-    /// The shapes the plan takes away for another one or for those it adds.
-    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, Instead)> + '_ {
-        self.edits.iter().filter_map(|e| match e {
-            PlanEdit::Remove { id, to } => match to {
-                Removed::Into(to) | Removed::CopyOf(to) => Some((*id, Instead::Shape(*to))),
-                Removed::Joined => Some((*id, Instead::New)),
-                Removed::Remade | Removed::Gone => None,
-            },
-            _ => None,
-        })
     }
 
     /// Writes the plan into `d` (a working copy) and returns the new selection ([`AfterSelect`]). Shared by
@@ -615,6 +549,7 @@ impl ToolPlan {
         let mut became = Succession::default();
         let mut removed: Vec<(ObjectId, Removed)> = vec![];
         let mut added: Vec<LoopData> = vec![];
+        let mut beside = vec![];
         let mut texts: Vec<i64> = vec![];
         let mut moves: Vec<(Selection, f64, f64)> = vec![];
         let mut places: Vec<crate::commands::modify::Placement> = vec![];
@@ -627,6 +562,18 @@ impl ToolPlan {
                     if let Some(slot) = d.loops.iter_mut().find(|l| l.id == *id) {
                         became.replace(slot, shape.clone());
                         replaced.push(*id);
+                    }
+                }
+                PlanEdit::Beside { id, shapes, by } => {
+                    let slot = d.loops.iter_mut().find(|l| l.id == *id);
+                    if let (Some(slot), Some((first, more))) = (slot, shapes.split_first()) {
+                        let old = std::mem::replace(slot, first.clone());
+                        slot.id = *id;
+                        replaced.push(*id);
+                        let n = added.len();
+                        beside.push((old, n..n + more.len(), *by));
+                        added.extend_from_slice(more);
+                        from.extend(more.iter().map(|_| std::slice::from_ref(id)));
                     }
                 }
                 PlanEdit::Remove { id, to } => removed.push((*id, *to)),
@@ -680,6 +627,7 @@ impl ToolPlan {
         d.loops.extend(added);
         ids::normalize(d);
         joined.carry(d, start, &from);
+        joined::beside(d, start, beside);
         let mut cut_op = None;
         if let Some(depth) = cut {
             let new: Selection = d.loops[start..].iter().map(|l| l.id).collect();
@@ -783,8 +731,6 @@ pub struct Planned {
     pub select: AfterSelect,
     /// See [`ToolPlan::to_polyline`].
     pub to_polyline: Vec<ObjectId>,
-    /// See [`ToolPlan::kept_native`].
-    pub kept_native: Vec<ObjectId>,
 }
 
 impl Planned {
@@ -796,7 +742,6 @@ impl Planned {
             label: None,
             select: AfterSelect::Results,
             to_polyline: vec![],
-            kept_native: vec![],
         }
     }
 

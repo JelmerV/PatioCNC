@@ -53,11 +53,23 @@ pub fn commit_at(
     if !is_current(doc, plan, points) {
         return Err(CommitError::Stale);
     }
+    Ok(write(doc, plan)?)
+}
+
+/// Writes `plan`, which was made from the document as it is.
+pub(crate) fn write(doc: &mut Document, plan: &ToolPlan) -> Result<Outcome<Selection>, EditError> {
     let consumed = consumed(doc, plan);
     let label = Some(tr(plan.label));
-    let o = doc.taking_copies(plan.copies(), |doc| {
-        run_selecting(doc, label, |d| plan.apply_to(d), |sel| Some(sel.clone()))
-    })?;
+    // an offset in the place of a drawn rectangle is a path, as was asked
+    let beside: Vec<_> = plan.beside().collect();
+    let o = doc.on_purpose_for(
+        |id| beside.contains(&id),
+        |doc| {
+            doc.taking_copies(plan.copies(), |doc| {
+                run_selecting(doc, label, |d| plan.apply_to(d), |sel| Some(sel.clone()))
+            })
+        },
+    )?;
     // the curved shapes the plan removed to make polyline results from are named, as a shape replaced by one is
     doc.note_consumed_curves(consumed);
     Ok(o)

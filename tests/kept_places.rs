@@ -15,6 +15,7 @@ use patiocnc_core::tools::REGISTRY;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod alike;
+mod beside;
 mod boards;
 mod cut;
 mod did;
@@ -535,10 +536,7 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         assert!(on_nothing.is_empty(), "{seed}.{n} {name}: {on_nothing:?}");
         let mut whose = BTreeSet::new();
         for f in &faults {
-            // an offset in the place of what it is made from takes a set linked to that with it
-            let taken = f.wrong == Wrong::Lost && name == "offset (without the originals)";
-            let made = f.made.filter(|_| !taken);
-            let by = match made {
+            let by = match f.made {
                 Some(m) => format!("{m:?} made again"),
                 None => name.to_string(),
             };

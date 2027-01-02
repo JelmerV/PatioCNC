@@ -397,6 +397,28 @@ fn a_curve_in_a_group_stays_a_curve_or_is_named() {
     apply(&mut doc, &chamfer(0.5));
     assert_eq!(doc.take_follow_note(), None, "a chamfer keeps it");
     apply(&mut doc, &grow(0.5, false, false));
+    assert_eq!(doc.take_follow_note(), None, "an offset too");
+    // (past bends tighter than the distance a bevelled one can't be made)
+    let wave = patiocnc_core::curve::Contour::new([0.0, 0.0])
+        .cubic([5.0, 3.0], [5.0, -3.0], [10.0, 0.0])
+        .cubic([15.0, 3.0], [15.0, -3.0], [20.0, 0.0])
+        .line([20.0, 20.0])
+        .line([0.0, 20.0])
+        .line([0.0, 0.0])
+        .close()
+        .unwrap();
+    scripted::run(&mut doc, None, |d| {
+        let l = d.parts[0].loops.iter_mut().find(|l| l.id == n(2)).unwrap();
+        l.set_native(wave, None).unwrap();
+    })
+    .unwrap();
+    doc.take_follow_note();
+    let (tool, mut bevel) = grow(5.0, false, false);
+    let style = FieldValue::Choice(offset::BEVEL);
+    bevel
+        .set(offset::CORNERS, style, &FieldContext::default())
+        .unwrap();
+    apply(&mut doc, &(tool, bevel));
     let note = doc.take_follow_note().unwrap();
     assert!(note.contains("Leaf"), "{note}");
 }

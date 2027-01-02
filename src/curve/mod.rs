@@ -37,6 +37,7 @@ pub mod pen;
 pub mod primitive;
 pub mod recover;
 mod route;
+mod sides;
 mod slots;
 mod snap;
 #[cfg(test)]
@@ -58,6 +59,7 @@ pub use numbers::{Numbers, MAX_NUMBER};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
 pub(crate) use route::{Knots, Route};
+pub(crate) use sides::Sides;
 pub use slots::Slot;
 pub use snap::{CrossingsNear, SnapKind, SnapPoint};
 

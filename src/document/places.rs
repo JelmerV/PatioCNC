@@ -899,6 +899,9 @@ fn lost(
     let mut changed: Vec<&LoopData> = vec![];
     for c in changes {
         match c {
+            // (a shape that went into a group has its tabs there)
+            Change::Part(ListEdit::Replace { value, .. })
+                if !value.loops.iter().any(|l| olds.contains_key(&l.id)) => {}
             Change::Part(_) => return,
             Change::Shape(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
                 // (the tabs of the batch are on that one)

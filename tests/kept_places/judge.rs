@@ -1,5 +1,6 @@
 //! Where each place has to be after an edit, worked out from the outlines alone: contract 7, "What is kept", of
 //! `docs/plans/all-curves.md`. Nothing here asks the project how it stores a place.
+use super::beside;
 use super::cut;
 use super::did::{Did, How, Shared};
 use super::follow::{Follow, Now};
@@ -445,8 +446,13 @@ pub fn judge(
         .cut
         .as_ref()
         .map(|cut| cut::judge(before, after, did, cut, &mut used));
-    let (faults, judged) = trimmed.unwrap_or_default();
+    let (faults, mut judged) = trimmed.unwrap_or_default();
     bad.extend(faults);
+    if let Some(by) = &did.beside {
+        let (faults, offset) = beside::judge(before, after, by, did.said, &mut used);
+        bad.extend(faults);
+        judged.extend(offset);
+    }
     for (_, b) in before.iter().enumerate().filter(|b| !judged.contains(&b.0)) {
         let taken = did.gone.contains(&b.shape) || b.top.is_some_and(|t| did.gone.contains(&t));
         if taken && !after.iter().any(|a| (a.shape, a.top) == (b.shape, b.top)) {

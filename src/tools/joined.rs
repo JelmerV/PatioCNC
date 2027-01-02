@@ -44,3 +44,17 @@ impl Joined {
         became.carry(d);
     }
 }
+
+/// A shape that became others beside it ([`super::PlanEdit::Beside`]): as it was, which of the added shapes are of it, and the distance.
+pub(super) type Beside = (LoopData, std::ops::Range<usize>, f64);
+
+/// Puts the tabs and starts of the shapes `all` on those beside them; the added shapes are those from `start` on.
+pub(super) fn beside(d: &mut ProjectData, start: usize, all: Vec<Beside>) {
+    let mut became = Succession::default();
+    for (old, more, by) in all {
+        let more = d.loops[start..][more].iter().map(|l| l.id);
+        let ids = std::iter::once(old.id).chain(more).collect();
+        became.say(old, Became::Beside(ids, by));
+    }
+    became.carry(d);
+}

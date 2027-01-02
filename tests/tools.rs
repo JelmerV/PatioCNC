@@ -90,40 +90,40 @@ fn plan(doc: &Document, v: &Values) -> ToolPlan {
     offset::OFFSET.plan(&ToolContext::of(doc), v).unwrap()
 }
 
-/// Independent reference implementation with fresh, unassigned offsets.
+/// Independent reference implementation: copies without operations, or the largest result in the place of its original and the others
+/// with what it has. Tabs are left out.
 fn reference_offset(doc: &mut Document, dist: f64, keep: bool) -> (usize, usize) {
     let sel = doc.selection().clone();
     let o = patiocnc_core::commands::scripted::run(doc, Some(tr("Offset")), |d| {
         let (mut open, mut vanished) = (0, 0);
         let mut added: Vec<LoopData> = vec![];
-        let mut removed: Vec<ObjectId> = vec![];
+        let mut s = Selection::new();
         for pos in ids::positions(d, &sel) {
             let l = d.loops[pos].clone();
-            let id = l.id;
             if !l.closed() {
                 open += 1;
                 continue;
             }
-            let res = shapes::offset_loop(&l, dist);
+            let mut res = shapes::offset_loop(&l, dist);
             if res.is_empty() {
                 vanished += 1;
                 continue;
             }
             if !keep {
-                removed.push(id);
+                res.sort_by(|a, b| area(b).total_cmp(&area(a)));
+                for r in &mut res {
+                    (r.ops, r.name, r.lay) = (l.ops.clone(), l.name.clone(), l.lay);
+                }
+                let first = res.remove(0);
+                d.loops[pos] = LoopData { id: l.id, ..first };
+                s.insert(l.id);
             }
             added.extend(res);
-        }
-        if !removed.is_empty() {
-            let rem: std::collections::HashSet<ObjectId> = removed.iter().copied().collect();
-            d.loops.retain(|l| !rem.contains(&l.id));
-            shapes::tabs_drop(&mut d.ops, &removed);
         }
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
-        let fresh = d.loops[start..].iter().map(|l| l.id);
-        let s: Selection = fresh.collect();
+        s.extend(d.loops[start..].iter().map(|l| l.id));
         (open, vanished, s)
     })
     .unwrap();
@@ -215,6 +215,22 @@ fn duplicate_ids_shortcut_clashes_and_disorder_are_refused() {
     check_registry(&[&a, &b]).unwrap();
 }
 
+fn area(l: &LoopData) -> f64 {
+    let p = shapes::points(l);
+    let next = p.iter().cycle().skip(1);
+    let twice: f64 = (p.iter().zip(next))
+        .map(|(a, b)| a[0] * b[1] - b[0] * a[1])
+        .sum();
+    (twice * 1e6).round()
+}
+
+/// The project without its tabs: those are in `offset_places.rs`.
+fn bare(doc: &Document) -> patiocnc_core::model::ProjectData {
+    let mut d = doc.data().clone();
+    d.ops.iter_mut().for_each(|o| o.p.tab_pts = None);
+    d
+}
+
 #[test]
 fn offset_plans_match_the_reference_and_command() {
     for (mm, inward, keep) in [
@@ -230,7 +246,7 @@ fn offset_plans_match_the_reference_and_command() {
         let mut new = doc();
         let p = plan(&new, &values(mm, inward, keep));
         commit(&mut new, &p).unwrap();
-        assert_eq!(new.data(), old.data(), "{mm} {inward} {keep}");
+        assert_eq!(bare(&new), bare(&old), "{mm} {inward} {keep}");
         assert_eq!(new.selection(), old.selection());
         assert_eq!(new.history().undo_len(), 1);
         assert_eq!(new.history().undo_label(0), old.history().undo_label(0));
@@ -243,26 +259,26 @@ fn offset_plans_match_the_reference_and_command() {
         let mut cmd = doc();
         let sel = cmd.selection().clone();
         let o = patiocnc_core::commands::modify::offset(&mut cmd, &sel, dist, keep).unwrap();
-        assert_eq!(cmd.data(), old.data());
+        assert_eq!(cmd.data(), new.data());
         assert_eq!(cmd.selection(), old.selection());
         assert_eq!((o.value.open, o.value.vanished), skips);
     }
 }
 
 #[test]
-fn shrinking_splits_and_drops_the_tabs_of_a_removed_shape() {
+fn shrinking_splits_a_shape() {
     let mut d = doc();
-    d.set_selection([ObjectId::from_wire(2)].into_iter().collect());
+    let id = ObjectId::from_wire(2);
+    d.set_selection([id].into_iter().collect());
     let p = plan(&d, &values(1.5, true, false));
-    assert!(matches!(p.edits[0], PlanEdit::Remove { .. }));
-    assert_eq!(p.edits.len(), 3, "{:?}", p.edits);
+    assert!(
+        matches!(&p.edits[..], [PlanEdit::Beside { shapes, .. }] if shapes.len() == 2),
+        "{:?}",
+        p.edits
+    );
     let o = commit(&mut d, &p).unwrap();
     assert_eq!(o.value.len(), 2);
-    assert!(!d
-        .data()
-        .loops
-        .iter()
-        .any(|l| l.id == ObjectId::from_wire(2)));
+    assert!(o.value.contains(&id));
 }
 
 #[test]
@@ -402,19 +418,23 @@ fn offset_both_creates_outward_and_inward_in_one_step() {
     assert_eq!(d.data().loops[before_count].pts, want_out[0].pts);
     assert_eq!(d.data().loops[before_count + 1].pts, want_in[0].pts);
 
-    // Single rectangle: keep = false removes original and adds 2 shapes.
+    // Single rectangle: keep = false puts the outward one in its place and adds the other.
     let mut d = doc();
     d.set_selection([rect_id].into_iter().collect());
     let before_count = d.data().loops.len();
     let p = plan(&d, &values_dir(1.5, offset::BOTH, false));
-    assert!(matches!(p.edits[0], PlanEdit::Remove { id, .. } if id == rect_id));
+    assert!(matches!(p.edits[0], PlanEdit::Beside { id, .. } if id == rect_id));
     let o = commit(&mut d, &p).unwrap();
     assert_eq!(o.value.len(), 2);
     assert_eq!(d.data().loops.len(), before_count + 1);
-    assert!(!d.data().loops.iter().any(|l| l.id == rect_id));
+    let now = &d.data().loops[0];
+    assert_eq!(
+        (now.id, &now.ops, &now.pts),
+        (rect_id, &rect.ops, &want_out[0].pts)
+    );
     assert_eq!(d.history().undo_len(), 1);
     d.undo(Scope::All).unwrap();
-    assert!(d.data().loops.iter().any(|l| l.id == rect_id));
+    assert_eq!(d.data().loops[0], rect);
 
     // Small circle (r = 2) with distance 3 mm: outward succeeds, inward vanishes and is reported.
     let mut d = doc();
@@ -426,8 +446,7 @@ fn offset_both_creates_outward_and_inward_in_one_step() {
         Some("1 shape is too small to shrink by 3 mm.")
     );
     commit(&mut d, &p).unwrap();
-    assert!(!d.data().loops.iter().any(|l| l.id == small_id));
-    assert_eq!(d.selection().len(), 1);
+    assert_eq!(d.selection(), &[small_id].into_iter().collect());
 }
 
 #[test]
@@ -443,14 +462,14 @@ fn offset_corner_styles_control_outer_corners() {
             .unwrap();
         let p = plan(&d, &v);
         match &p.edits[0] {
-            PlanEdit::Add { shape, .. } => shape.pts.len() / 2,
+            PlanEdit::Add { shape, .. } => shape.native().expect("a curve").contour().segs.len(),
             other => panic!("expected Add, got {other:?}"),
         }
     };
 
     assert_eq!(run(offset::SHARP), 4, "sharp keeps 4 corners");
     assert_eq!(run(offset::BEVEL), 8, "bevel cuts each corner flat");
-    assert!(run(offset::ROUND) > 8, "round inserts arc chords");
+    assert_eq!(run(offset::ROUND), 8, "round has an arc at each corner");
 }
 
 #[test]

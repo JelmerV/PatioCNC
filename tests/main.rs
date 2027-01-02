@@ -104,6 +104,7 @@ mod nest_sheets;
 mod nested_groups;
 mod node_types;
 mod offset_curves;
+mod offset_places;
 mod open_lines;
 mod operation_names;
 mod opkind_cards;

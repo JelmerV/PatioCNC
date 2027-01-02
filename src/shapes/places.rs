@@ -13,10 +13,12 @@ use near::Boxes;
 use std::cell::OnceCell;
 use std::collections::HashMap;
 
+mod beside;
 mod carried;
 mod near;
 mod rounded;
 mod same;
+pub(crate) use beside::among;
 pub(crate) use carried::{as_curve_of, cut, moved_to, one_pass};
 use same::Same;
 
@@ -262,7 +264,7 @@ pub(crate) fn following<R>(
     if same_edges(old, new) {
         return each(&Now::At);
     }
-    if let Some(now) = rounded::follow(old, new) {
+    if let Some(now) = beside::follow(old, new).or_else(|| rounded::follow(old, new)) {
         return each(&now);
     }
     let found = OnceCell::new();

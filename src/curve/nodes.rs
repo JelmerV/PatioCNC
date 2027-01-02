@@ -120,7 +120,7 @@ pub(super) fn nearest_on(from: Pt, s: &Seg, p: Pt) -> (f64, Pt) {
 
 /// Newton steps on (B(t) - p) · B'(t) from `t`, kept within `reach` of it and inside [0, 1], while they come nearer to `p`: the
 /// parameter and the point.
-fn nearest_from(from: Pt, s: &Seg, p: Pt, mut t: f64, reach: f64) -> (f64, Pt) {
+pub(super) fn nearest_from(from: Pt, s: &Seg, p: Pt, mut t: f64, reach: f64) -> (f64, Pt) {
     let (low, high) = ((t - reach).max(0.0), (t + reach).min(1.0));
     for _ in 0..8 {
         let q = sub(seg_eval(from, s, t), p);

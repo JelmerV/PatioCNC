@@ -23,6 +23,7 @@
 //!   that changes `segs` or `closed` itself must do so before types are set: [`Contour::validate`] refuses a list of types
 //!   that does not match the nodes.
 
+pub mod beside;
 mod build;
 mod edit;
 pub mod fit;
@@ -33,6 +34,7 @@ mod numbers;
 mod ops;
 pub mod pen;
 pub mod primitive;
+pub mod recover;
 mod snap;
 #[cfg(test)]
 mod tests;

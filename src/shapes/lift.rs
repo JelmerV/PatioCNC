@@ -178,6 +178,22 @@ pub(super) fn same_points(l: &LoopData, curve: &LoopData) -> Option<(Vec<usize>,
     same.then_some((from, end))
 }
 
+/// The lines through the points of a polyline, whatever it was drawn as, with the numbers of its points.
+pub(super) fn lines_of(l: &LoopData) -> Option<Contour> {
+    let mut c = through_points(l)?;
+    let points: Vec<Pt> = iter_points(l).collect();
+    let (from, _) = nodes_of_lines(&points, l.closed());
+    let (count, to) = (points.len(), from.len());
+    if to == c.node_count() {
+        c.renumber(
+            l.pts
+                .numbers()
+                .carried(count, to, from.into_iter().zip(0..)),
+        );
+    }
+    Some(c)
+}
+
 /// The lines through the points of a polyline.
 fn through_points(l: &LoopData) -> Option<Contour> {
     let pts: Vec<Pt> = iter_points(l).collect();

@@ -37,7 +37,7 @@ pub use edit::{
 pub use lift::LiftError;
 pub(crate) use lift::{rect_along, twice_area};
 pub use linked_offset::{LinkedOffset, LinkedOffsetError, OffsetSide};
-pub use offset::{offset_loop, offset_loop_with_join};
+pub use offset::{offset_beside, offset_loop, offset_loop_with_join, Beside};
 pub(crate) use ops::keep_new_tabs;
 pub use ops::{
     add_inlay, add_operation, as_copy, assign_to_op, auto_tab_points, auto_tabs, copy_text_group,

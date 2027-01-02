@@ -1,10 +1,25 @@
 //! Offsetting a closed shape for the design tools (Offset, and Combine's helpers): a circle drawn as a curve exactly, any
 //! other shape through the kernel, with the outer corners joined round, sharp (mitred) or bevelled.
 use crate::clip::{BoolKind, OffsetJoin, Path};
-use crate::curve::Contour;
+use crate::curve::beside::{beside_of, min_miter_angle, FIT_TOL_MM, MIN_MITER_TURN};
+use crate::curve::recover::{Pieces, Source, Why};
+use crate::curve::{Contour, QUANT_ERR_MM};
+use crate::model::native::DERIVE_TOL_MM;
 use crate::model::{LoopData, Points};
+use std::borrow::Cow;
 
 use super::{CURVE_EDIT_TOL_MM, OFFSET_ARC_TOLERANCE, S};
+
+/// What an offset gives: the shapes, without operations, and why they are polylines when no curve could be made.
+#[derive(Clone, Debug, Default)]
+pub struct Beside {
+    pub shapes: Vec<LoopData>,
+    /// For each shape, for each segment of its curve, the part of the source it lies beside ([`Source`], of the contour of
+    /// [`exact`]). Empty for polylines.
+    pub of: Vec<Vec<Source>>,
+    /// Why the shapes are polylines. `None` when they are curves, or when there are none.
+    pub why: Option<Why>,
+}
 
 /// A new shape without operations, grown (`delta_mm` > 0) or shrunk (< 0) by a distance, with rounded outer corners.
 /// May give several shapes (a shape pinched in two) or none (shrunk out of existence). Open shapes give none.
@@ -12,27 +27,51 @@ pub fn offset_loop(l: &LoopData, delta_mm: f64) -> Vec<LoopData> {
     offset_loop_with_join(l, delta_mm, OffsetJoin::Round)
 }
 
-/// Like [`offset_loop`], with the chosen outer-corner [`OffsetJoin`]. A circle drawn as a curve has no corner, so every join
-/// gives the same exact concentric circle. Another curved shape gets its sharp or bevelled corners only where its curve has
-/// a corner (a node where the tangent turns); along the curve between them the offset is the round one, as fine as an
-/// operation's walls ([`CURVE_EDIT_TOL_MM`]), not a mitre or bevel at every chord of its derived points.
+/// The shapes of [`offset_beside`].
 pub fn offset_loop_with_join(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> Vec<LoopData> {
+    offset_beside(l, delta_mm, join).shapes
+}
+
+/// Like [`offset_loop`], with the chosen outer-corner [`OffsetJoin`]. The result is a curve shape whatever the shape is: beside a line a
+/// line, beside an arc an arc about the same centre, about a round corner an arc, and beside a cubic cubics within
+/// [`crate::curve::beside::FIT_TOL_MM`]. The polygon kernel says which parts there are, and each outline is checked against it
+/// ([`crate::curve::recover`]). Where that fails, all of them are the kernel's polylines and [`Beside::why`] says so.
+///
+/// A circle drawn as a curve has no corner, so every join gives the same exact concentric circle. Another curved shape gets its
+/// sharp or bevelled corners only where its curve has a corner (a node where the tangent turns).
+pub fn offset_beside(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> Beside {
     if !l.closed() || l.pts.len() / 2 < 3 {
-        return vec![];
+        return Beside::default();
+    }
+    let drawn = !l.is_native() && (l.rc.is_some() || l.el.is_some() || l.cr.is_some());
+    if let Some(c) = drawn
+        .then(|| l.lifted().ok())
+        .flatten()
+        .filter(|c| c.primitive().is_some())
+    {
+        // drawn as a rectangle, an ellipse or a circle, and that still: beside that, not beside the chords it was saved as
+        let made = offset_beside(&c, delta_mm, join);
+        if made.why.is_none() {
+            return made;
+        }
     }
     if let Some(n) = l.native() {
         if let Some(c) = concentric(n.contour(), delta_mm) {
-            return c
-                .and_then(|c| {
-                    let mut o = LoopData {
-                        c: 1,
-                        lay: l.lay,
-                        ..Default::default()
-                    };
-                    o.set_native(c, n.error_bound()).ok().map(|()| o)
-                })
-                .into_iter()
-                .collect();
+            let made = c.and_then(|c| {
+                let of = (0..c.segs.len()).map(|seg| Source::Side {
+                    contour: 0,
+                    seg,
+                    at: [0.0, 1.0],
+                });
+                let of = of.collect();
+                Some((curve_shape(l, c, n.error_bound())?, of))
+            });
+            let (shapes, of) = made.into_iter().unzip();
+            return Beside {
+                shapes,
+                of,
+                why: None,
+            };
         }
     }
     // a curved shape's offset is as fine as an operation's walls (CV4a); a polyline's keeps its old tolerances
@@ -48,21 +87,108 @@ pub fn offset_loop_with_join(l: &LoopData, delta_mm: f64, join: OffsetJoin) -> V
         }
         _ => crate::clip::offset_with_join(&region, delta_mm * S, join_tol, join),
     };
-    crate::clip::thin(&out, thin)
-        .into_iter()
-        .map(|p| LoopData {
-            c: 1,
-            rc: None,
-            cr: None,
-            el: None,
-            pt: None,
-            grp: None,
-            lay: l.lay,
-            fj: None,
-            pts: Points::new(p.iter().flat_map(|q| [q[0], q[1]]).collect()),
-            ..Default::default()
-        })
-        .collect()
+    if out.is_empty() {
+        return Beside::default();
+    }
+    let why = match curves(l, &region, &out, delta_mm, join) {
+        Ok((shapes, of)) => {
+            return Beside {
+                shapes,
+                of,
+                why: None,
+            }
+        }
+        Err(why) => Some(why),
+    };
+    let shapes = crate::clip::thin(&out, thin).into_iter().map(|p| LoopData {
+        c: 1,
+        lay: l.lay,
+        pts: Points::new(p.iter().flat_map(|q| [q[0], q[1]]).collect()),
+        ..Default::default()
+    });
+    Beside {
+        shapes: shapes.collect(),
+        of: vec![],
+        why,
+    }
+}
+
+/// A new curve shape of `c` on the layer of `l`.
+fn curve_shape(l: &LoopData, c: Contour, bound: Option<f64>) -> Option<LoopData> {
+    let mut o = LoopData {
+        c: 1,
+        lay: l.lay,
+        ..Default::default()
+    };
+    o.set_native(c, bound).ok().map(|()| o)
+}
+
+/// The outline of a closed shape as the exact curve its offsets lie beside: that of a curve shape, or the lines through the points of a
+/// polyline, with the numbers of their nodes.
+pub(crate) fn exact(l: &LoopData) -> Option<Cow<'_, Contour>> {
+    if let Some(n) = l.native() {
+        return Some(Cow::Borrowed(n.contour()));
+    }
+    super::lift::lines_of(l).map(Cow::Owned)
+}
+
+/// The rings `out` that the kernel made of `region`, the area of `l`, as exact curves.
+fn curves(
+    l: &LoopData,
+    region: &[Path],
+    out: &[Path],
+    delta_mm: f64,
+    join: OffsetJoin,
+) -> Result<(Vec<LoopData>, Vec<Vec<Source>>), Why> {
+    let c = exact(l).ok_or(Why::Source)?;
+    let (ce, arcs) = match l.native() {
+        Some(n) => (n.error_bound(), DERIVE_TOL_MM + CURVE_EDIT_TOL_MM),
+        None => (None, OFFSET_ARC_TOLERANCE / S),
+    };
+    // what the ring was approximated by, its rounding twice, and what the pieces are off by themselves
+    let tol = arcs + 2.0 * QUANT_ERR_MM + 2.0 * FIT_TOL_MM;
+    let mut made = Err(Why::Source);
+    for both in [false, true] {
+        let Some(pieces) = pieces_beside(&c, region, delta_mm, join, both) else {
+            continue;
+        };
+        made = out
+            .iter()
+            .map(|ring| pieces.recover(ring, tol))
+            .collect::<Result<Vec<_>, _>>();
+        if made.is_ok() {
+            break;
+        }
+    }
+    let mut shapes = (vec![], vec![]);
+    for made in made? {
+        let bound = ce.unwrap_or(0.0) + made.off;
+        let bound = (bound > 1e-9).then_some(bound);
+        shapes
+            .0
+            .push(curve_shape(l, made.contour, bound).ok_or(Why::Source)?);
+        shapes.1.push(made.of);
+    }
+    Ok(shapes)
+}
+
+/// Everything the offset of the contour `c` by `delta_mm` outward can be made of. `region` is its area by the even-odd rule (integer
+/// 1/1000 mm): a contour that goes round it once has its outside on one side, and then these are the pieces on that side. With `both`
+/// they are those on either side, for a contour that crosses itself. `None` when there is nothing to try.
+pub(crate) fn pieces_beside(
+    c: &Contour,
+    region: &[Path],
+    delta_mm: f64,
+    join: OffsetJoin,
+    both: bool,
+) -> Option<Pieces> {
+    if both {
+        let other = beside_of(0, c, delta_mm, join, true)?;
+        return Some(beside_of(0, c, delta_mm, join, false)?.and(other));
+    }
+    let (area, l) = (c.signed_area(), c.length(0.1).ok()?);
+    let once = matches!(region, [one] if (area.abs() - crate::clip::area(one) / (S * S)).abs() <= 0.02 * l);
+    once.then(|| beside_of(0, c, delta_mm, join, area < 0.0))?
 }
 
 /// The offset by `delta_mm` (positive outward) of a closed contour whose segments are all arcs of one circle (native
@@ -104,15 +230,6 @@ fn concentric(c: &crate::curve::Contour, delta_mm: f64) -> Option<Option<crate::
         f: first.center[1] * (1.0 - k),
     };
     Some(c.transformed(&m, 1e-9).ok().map(|(t, _)| t.contour))
-}
-
-/// Turns below this (radians) are joined with a bevel even when a sharp corner is asked for, as the kernel does for a
-/// polyline's corners (5°).
-const MIN_MITER_TURN: f64 = 5.0 * std::f64::consts::PI / 180.0;
-/// The sharpest corner (interior angle, radians) a sharp join reaches in full; a sharper one is cut at four times the
-/// distance, as `clip::offset_with_join`'s mitre limit does.
-fn min_miter_angle() -> f64 {
-    2.0 * 0.25_f64.asin()
 }
 
 /// The offset by `delta` (integer units) of a curved shape's `region` with sharp or bevelled corners where its `contour` has

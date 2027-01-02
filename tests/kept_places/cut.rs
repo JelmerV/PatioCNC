@@ -167,7 +167,9 @@ fn gone(line: &Line, others: &[&Line], at: P, red: &Line) -> Result<(f64, f64), 
                 } else if let Some(s) = cuts.sure.iter().find(|s| inside(**s)) {
                     wrong = format!("it goes past a cut, {s:.3} of {a:.3} to {b:.3}");
                 } else {
-                    let off = (long - red.len()).abs();
+                    // (both halves can be as long: it is the one that is red halfway)
+                    let half = far(line.at(a + long / 2.0), red.at(red.len() / 2.0));
+                    let off = (long - red.len()).abs() + half;
                     if best.is_none_or(|b| off < b.0) {
                         best = Some((off, (a, a + long)));
                     }
@@ -178,8 +180,13 @@ fn gone(line: &Line, others: &[&Line], at: P, red: &Line) -> Result<(f64, f64), 
     best.map(|b| b.1).ok_or(wrong)
 }
 
-fn part(line: &Line, (from, to): (f64, f64), p: P) -> Part {
-    let (len, near, flat) = (line.len(), edge(line), flat(line));
+fn part(line: &Line, away: (f64, f64), p: P) -> Part {
+    part_at(line, away, &line.passes(p, flat(line)))
+}
+
+/// The same of a place that is at any of `at`, each how far along.
+fn part_at(line: &Line, (from, to): (f64, f64), at: &[f64]) -> Part {
+    let (len, near) = (line.len(), edge(line));
     // (an outline can pass a place twice: then it is there as long as one of the two is)
     let of = |s: f64| {
         let s = if line.closed {
@@ -201,7 +208,7 @@ fn part(line: &Line, (from, to): (f64, f64), p: P) -> Part {
             Part::Kept
         }
     };
-    let all: Vec<Part> = line.passes(p, flat).into_iter().map(of).collect();
+    let all: Vec<Part> = at.iter().copied().map(of).collect();
     match all.first() {
         Some(x) if all.iter().all(|y| x == y) => *x,
         _ => Part::Edge,
@@ -256,8 +263,8 @@ fn only_at_cuts(
     }
     for a in now {
         let beside = |s: &(f64, f64)| line.at(s.0 + (s.1 / 2.0).clamp(-5.0, 5.0));
-        // (the short pieces of a large curve, cut elsewhere, are this far apart)
-        let near = CHANGED.max(len / 20_000.0);
+        // (the short pieces of a curve, cut elsewhere, are this far apart)
+        let near = flat(line);
         if !sides.iter().any(|s| a.line.on(beside(s)).1 < near) {
             bad.push(format!("{} has no piece in it", name(a)));
         }
@@ -359,7 +366,8 @@ pub fn judge(
         let is = [on_now(p), red.on(p).1 < flat];
         // (at a narrow tip a place on the other side can be this near to where it is cut)
         let at_cut = [0.0, red.len()].iter().any(|s| far(red.at(*s), p) < flat);
-        let part = match part(&b.line, away, p) {
+        // (and where it crosses itself, one on the other pass)
+        let part = match part_at(&b.line, away, &b.line.beside(p, 2.0 * flat)) {
             _ if at_cut => Part::Edge,
             part => part,
         };

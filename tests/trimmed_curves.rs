@@ -14,9 +14,9 @@ use patiocnc_core::{expand, parts, persistence, shapes};
 /// The most (mm) the end of a piece may be off either shape.
 const ENDS: f64 = 1e-6;
 /// How far (mm) a tab is at most from the curve: it is shown on the points of it.
-const DERIVED: f64 = 0.01;
+pub(crate) const DERIVED: f64 = 0.01;
 
-fn far(a: Pt, b: Pt) -> f64 {
+pub(crate) fn far(a: Pt, b: Pt) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
@@ -55,7 +55,7 @@ fn leaf() -> Contour {
 }
 
 /// `all` as curves, each cut by both of two operations with manual tabs.
-fn document(all: &[Contour]) -> (Document, Vec<ObjectId>) {
+pub(crate) fn document(all: &[Contour]) -> (Document, Vec<ObjectId>) {
     let mut file = shapes::blank_project();
     (file.data.stock.w, file.data.stock.h) = (400.0, 300.0);
     file.data.loops.clear();
@@ -92,7 +92,7 @@ fn mark(doc: &mut Document, id: ObjectId, at: &[Pt]) {
 }
 
 /// What a click of Trim at `at` on shape `id` does, as on the canvas: whether it did anything.
-fn click(doc: &mut Document, id: ObjectId, at: Pt) -> Result<(), String> {
+pub(crate) fn click(doc: &mut Document, id: ObjectId, at: Pt) -> Result<(), String> {
     let view = trim::in_view(doc).to_vec();
     let t = view.iter().position(|l| l.id == id).unwrap();
     let l = match trim::from_group(doc, id) {
@@ -105,7 +105,7 @@ fn click(doc: &mut Document, id: ObjectId, at: Pt) -> Result<(), String> {
 }
 
 /// Every shape where it lies on the stock, with its tabs: where, and of which operation. Those on an open one wait.
-fn seen(d: &ProjectData) -> Vec<(LoopData, Vec<(OperationId, Pt)>)> {
+pub(crate) fn seen(d: &ProjectData) -> Vec<(LoopData, Vec<(OperationId, Pt)>)> {
     let x = expand::cutting(d);
     let tabs = |l: &LoopData| {
         let all = x.ops.iter().flat_map(|o| {
@@ -129,7 +129,7 @@ fn reopened(doc: &Document) -> Document {
 }
 
 /// One click is one step, and what it makes is the same after undo and redo and after the file is opened again.
-fn in_one_step(doc: &mut Document, f: impl FnOnce(&mut Document)) {
+pub(crate) fn in_one_step(doc: &mut Document, f: impl FnOnce(&mut Document)) {
     let (was, steps) = (doc.data().clone(), doc.history().undo_len());
     f(doc);
     let now = doc.data().clone();
@@ -151,7 +151,7 @@ fn in_one_step(doc: &mut Document, f: impl FnOnce(&mut Document)) {
 
 /// Where the shape that is trimmed is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Home {
+pub(crate) enum Home {
     Loose,
     Group,
     /// In a group that was turned and mirrored.
@@ -162,7 +162,7 @@ enum Home {
 }
 
 /// Puts shape `id` there, and the shapes `across` are where they cross it as before.
-fn put(doc: &mut Document, id: ObjectId, home: Home) {
+pub(crate) fn put(doc: &mut Document, id: ObjectId, home: Home) {
     let mut sel = Selection::from([id]);
     match home {
         Home::Loose => return,
@@ -198,7 +198,7 @@ fn put(doc: &mut Document, id: ObjectId, home: Home) {
     }
 }
 
-const HOMES: [Home; 5] = [
+pub(crate) const HOMES: [Home; 5] = [
     Home::Loose,
     Home::Group,
     Home::Turned,

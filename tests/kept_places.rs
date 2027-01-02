@@ -19,6 +19,7 @@ mod cut;
 mod drawing;
 mod follow;
 mod judge;
+mod loops;
 mod made;
 mod outlines;
 mod overlaps;

@@ -303,7 +303,7 @@ fn as_without(pts: &[Pt], again: &Again, out: &mut Vec<String>) {
 }
 
 const RECTANGLE: [Pt; 4] = [[0.0, 0.0], [100.0, 0.0], [100.0, 80.0], [0.0, 80.0]];
-/// With a tongue so narrow that its two reliefs meet, which only the area can make.
+/// With a tongue so narrow that its two reliefs meet.
 const TONGUE: [Pt; 8] = [
     [0.0, 80.0],
     [0.0, 0.0],

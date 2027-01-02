@@ -255,6 +255,30 @@ fn a_tab_in_a_corner_goes_onto_its_relief() {
 }
 
 /// A linked fillet is the curve its source gives, also when both are turned (in groups: `features_in_groups`).
+/// Two plates over each other become polylines with reliefs, and what is selected with them and has no corner has no part in it.
+#[test]
+fn a_hole_without_corners_stays_the_circle_it_is_when_plates_are_joined() {
+    let (mut d, id) = doc_of(plate());
+    let hole = Contour::new([55.0, 35.0]).arc([45.0, 35.0], 1.0);
+    let hole = hole.arc([55.0, 35.0], 1.0).close().expect("closed");
+    let over = path(&[[80., 30.], [130., 30.], [130., 100.], [80., 100.]]);
+    let all = [hole, over].map(|c| {
+        let mut l = LoopData::default();
+        l.set_native(c, None).expect("valid");
+        l
+    });
+    let made = commands::add_shapes(&mut d, None, all.into()).expect("added");
+    let [hole, over] = [0, 1].map(|k| made.value[k]);
+    let was = shape(&d, hole).clone();
+    d.set_selection([id, hole, over].into());
+    let p = plan(&d, corners::DOGBONE, 6.0);
+    commit(&mut d, &p).expect("applies");
+    let all = &d.data().loops;
+    assert!(all.iter().all(|l| l.id != id && l.id != over));
+    assert!(all.iter().any(|l| !l.is_native()));
+    assert_eq!(*shape(&d, hole), was);
+}
+
 #[test]
 fn a_linked_fillet_is_a_curve_wherever_it_is() {
     let (mut d, id) = doc_of(bowed());

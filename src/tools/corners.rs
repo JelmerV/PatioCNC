@@ -687,6 +687,21 @@ fn replaced(of: &[&LoopData], made: Vec<Option<LoopData>>) -> Vec<PlanEdit> {
     .collect()
 }
 
+/// Whether the area has the shape `l` as it was, `made`: without a relief it stays what it is, a curve too.
+fn untouched(l: &LoopData, made: &LoopData) -> bool {
+    let (was, now) = (l.pts.as_chunks::<2>().0, made.pts.as_chunks::<2>().0);
+    let all: std::collections::HashSet<&[i64; 2]> = was.iter().collect();
+    // twice the area
+    let area = |p: &[[i64; 2]]| -> i128 {
+        let sides = p.iter().zip(p.iter().cycle().skip(1));
+        let all = sides.map(|(a, b)| {
+            i128::from(a[0]) * i128::from(b[1]) - i128::from(b[0]) * i128::from(a[1])
+        });
+        all.sum::<i128>().abs()
+    };
+    now.iter().all(|p| all.contains(p)) && area(was) == area(now)
+}
+
 /// The polylines an area with reliefs came to: one that is all that comes of one shape takes its place, and the others are new
 /// ones that have what was on those they came of.
 fn joined(of: &[&LoopData], made: Vec<LoopData>, dia: f64) -> Vec<PlanEdit> {
@@ -696,6 +711,10 @@ fn joined(of: &[&LoopData], made: Vec<LoopData>, dia: f64) -> Vec<PlanEdit> {
         let mut with = (0..made.len()).filter(|&k| from[k].contains(&l.id));
         match (with.next(), with.next()) {
             (Some(k), None) if from[k].len() == 1 => {
+                if untouched(l, &made[k]) {
+                    kept.push(k);
+                    continue;
+                }
                 let mut shape = (*l).clone();
                 shape.drop_native();
                 (shape.rc, shape.cr, shape.el, shape.fj) = (None, None, None, None);

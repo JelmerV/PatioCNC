@@ -365,9 +365,9 @@ const MORE: &[(&str, Edit)] = &[
 const KNOWN: &[(&str, &str)] = &[
     // (also loose, turned to another sheet in one step: its start can be 80 mm from where two steps leave it; on a fillet of picked
     // corners of a plate 6 mm)
-    ("Offset made again", "AC3e"),
-    ("Tile made again", "AC3e"),
-    ("Plug made again", "AC3e"),
+    ("Offset made again", "AC3c"),
+    ("Tile made again", "AC3c"),
+    ("Plug made again", "AC3c"),
     ("combine", "AC3d"),
 ];
 

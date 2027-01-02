@@ -369,7 +369,6 @@ const KNOWN: &[(&str, &str)] = &[
     ("Tile made again", "AC3e"),
     ("Plug made again", "AC3e"),
     ("combine", "AC3d"),
-    ("offset (without the originals)", "AC3c"),
 ];
 
 /// An edit on that list that ran this often without a fault does not belong there. Only the series that CI runs count: they are the

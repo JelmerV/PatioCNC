@@ -2,12 +2,13 @@
 //! Dragging it slides it along the outline (it cannot leave it) and sets the shape's start point; the toolpath is worked out again while
 //! dragging, and the travel into the start and the first stretch of the cut are drawn emphasised so the new entry can be judged at once.
 //! A double click puts the start back to automatic. Where the start is and how the toolpath uses it are decided in the core
-//! (`LoopData::start`, `shapes::point_at_fraction`, `toolpath::apply_starts`).
+//! (`LoopData::start`, `shapes::places`, `toolpath::apply_starts`).
 use crate::app::{App, Mode, View};
 use eframe::egui::{self, Color32, Pos2, Stroke};
 use patiocnc_core::i18n::{n_, tr};
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::model::LoopData;
+use patiocnc_core::shapes::places;
 use patiocnc_core::{parts, shapes};
 
 const PROFILES: [&str; 3] = ["outside", "inside", "online"];
@@ -72,7 +73,7 @@ pub(crate) fn target_with_reason(app: &App) -> Result<ObjectId, &'static str> {
 /// Where the cut of shape `i` begins now: its start point, else the plunge of the toolpath nearest to its outline, put on the outline.
 pub fn position(app: &App, id: ObjectId) -> Option<[f64; 2]> {
     let l = placed(app, id)?;
-    if let Some(p) = l.start.and_then(|f| shapes::point_at_fraction(&l, f)) {
+    if let Some(p) = places::start_point(&l) {
         return Some(p);
     }
     // the toolpath on hand can be of the project before the last change
@@ -100,8 +101,8 @@ pub fn position(app: &App, id: ObjectId) -> Option<[f64; 2]> {
             .map(|(p, _)| p)
     });
     match plunge {
-        Some(p) => shapes::fraction_at(&l, p).map(|(_, q)| q),
-        None => shapes::point_at_fraction(&l, 0.0),
+        Some(p) => shapes::nearest_on_loop(&l, p).map(|(q, _, _)| q),
+        None => places::point_round(&l, 0.0),
     }
 }
 
@@ -124,17 +125,12 @@ pub fn drag_to(
         return patiocnc_core::commands::generate::drag_feature_start(doc, id, inst, w)
             .is_ok_and(|o| o.changed.any());
     };
-    let Some((f, _)) = shapes::fraction_at(&doc.data().loops[i], w) else {
-        return false;
-    };
-    if doc.data().loops[i]
-        .start
-        .is_some_and(|s| (s - f).abs() < 1e-6)
-    {
+    let l = &doc.data().loops[i];
+    let at = places::nearest(l, w).filter(|_| l.closed());
+    if at.is_none() || l.start == at {
         return false;
     }
-    patiocnc_core::commands::generate::drag_start(doc, id, Some(f), true)
-        .is_ok_and(|o| o.changed.any())
+    patiocnc_core::commands::generate::drag_start(doc, id, at, true).is_ok_and(|o| o.changed.any())
 }
 
 /// Puts the start of shape `id` (top-level or a Part's) back to automatic. Returns `true` when changed.

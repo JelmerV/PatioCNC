@@ -146,7 +146,7 @@ fn the_frame_is_found_for_a_move_a_turn_and_a_mirror_and_not_for_a_stretch() {
             })
             .collect();
         let refs: Vec<&LoopData> = now.iter().collect();
-        let frame = locate(&last, &refs);
+        let frame = locate(&last, &refs).map(|f| f.0);
         assert_eq!(frame.is_some(), found);
         if let Some(fr) = frame {
             for (a, b) in last.iter().zip(&now) {
@@ -178,7 +178,7 @@ fn the_frame_is_found_for_a_move_a_turn_and_a_mirror_and_not_for_a_stretch() {
     );
     // the identity is exact
     let refs: Vec<&LoopData> = last.iter().collect();
-    let f = locate(&last, &refs).unwrap();
+    let f = locate(&last, &refs).unwrap().0;
     assert_eq!((f.c, f.s, f.mirror, f.reversed), (1.0, 0.0, false, false));
 }
 
@@ -277,9 +277,12 @@ fn a_set_is_found_by_its_kept_last_shapes_whatever_the_fit_makes_of_the_design_n
     let mut rec = record(&d, key).unwrap().clone();
     let mut loops = d.loops.clone();
     let i = loops.iter().position(|l| l.id == rec.last[0].id).unwrap();
-    loops[i].pts[0] += 40;
+    loops[i].pts.moving()[0] += 40;
     rec.last[0].pts[0] += 40;
-    assert_eq!(reversed(&loops, &g, &rec), Ok(false));
+    let on = points_of_drawn(&loops, &g, &rec).unwrap();
+    assert!(on
+        .values()
+        .all(|on| (0..).zip(on).all(|(k, j)| *j == Some(k))));
     let plan = refit(&loops, &g, &rec, 9.0, None).unwrap();
     assert_eq!(plan.members.len(), rec.design.len(), "fitted again");
     // from the design, as a set made by this build: the other version's shapes leave no trace
@@ -289,9 +292,9 @@ fn a_set_is_found_by_its_kept_last_shapes_whatever_the_fit_makes_of_the_design_n
     for l in &mut loops {
         crate::shapes::translate(l, 12.5, -3.0);
     }
-    assert!(reversed(&loops, &g, &rec).is_ok());
+    assert!(points_of_drawn(&loops, &g, &rec).is_ok());
     crate::shapes::translate(&mut loops[i], 1.0, 0.0);
-    assert_eq!(reversed(&loops, &g, &rec), Err(Lost::Changed));
+    assert_eq!(points_of_drawn(&loops, &g, &rec), Err(Lost::Changed));
     let plan = refit(&loops, &g, &rec, 9.0, None).unwrap();
     assert!(plan.members.is_empty());
     assert_eq!(plan.group.map(|g| g.generated), Some(None), "detached");
@@ -349,7 +352,7 @@ fn a_thickness_drag_fits_once_a_frame_and_gives_what_fits_without_the_memo_give(
     // a change to a member between two frames is still noticed
     let one = doc.data().loops[1].id;
     crate::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
-        l.pts[1] += 700
+        l.pts.moving()[1] += 700
     })
     .unwrap();
     let note = thickness(&mut doc, 8.0);
@@ -385,7 +388,11 @@ fn a_record_with_a_design_that_cannot_be_read_is_never_fitted_and_nothing_panics
         assert!(!sound(&r), "{name}");
         let e = refit(&d.loops, &g, &r, 9.0, None);
         assert!(matches!(e, Err(RegenError::Unfit(_))), "{name}: {e:?}");
-        assert_eq!(reversed(&d.loops, &g, &r), Err(Lost::Unreadable), "{name}");
+        assert_eq!(
+            points_of_drawn(&d.loops, &g, &r),
+            Err(Lost::Unreadable),
+            "{name}"
+        );
         // what the window and the overlay ask, and a new set made of these shapes
         let mut w = d.clone();
         let i = w.groups.iter().position(|x| x.id == key).unwrap();
@@ -421,7 +428,7 @@ fn a_record_with_a_design_that_cannot_be_read_is_never_fitted_and_nothing_panics
             ),
             Err(e) => assert!(matches!(e, RegenError::Unfit(_)), "{name}: {e:?}"),
         }
-        let _ = reversed(&d.loops, &g, &r);
+        let _ = points_of_drawn(&d.loops, &g, &r);
     }
 }
 
@@ -479,7 +486,7 @@ fn a_set_of_curves_is_fitted_as_the_same_polylines_are() {
     same(&docs, "thicker");
     for doc in &mut docs {
         crate::commands::scripted::run(doc, None, |d| {
-            crate::shapes::mirror_selection(&mut d.loops, &mut d.ops, &all, true, &[]);
+            crate::shapes::mirror_selection(&mut d.loops, &mut d.ops, &all, true);
         })
         .unwrap();
         assert_eq!(thickness(doc, 6.0), None);

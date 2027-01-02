@@ -1,5 +1,5 @@
 //! Fillet, chamfer and dogbone: rounds or bevels every sharp corner of the selected shapes, or cuts a relief into each inside
-//! corner for a round cutter (`joints::reliefs_with_undercut`). While the points of a shape are being edited
+//! corner for a round cutter (`joints::exact`; `joints::reliefs_with_undercut` where shapes or reliefs meet). While the points of a shape are being edited
 //! ([`ToolContext::points`]) a fillet or chamfer touches only the picked points. A rectangle keeps being a rectangle under a
 //! fillet: only its corner radius changes. A placed text whose letters change becomes plain outlines.
 use super::{
@@ -7,7 +7,7 @@ use super::{
     ToolDescriptor, ToolId, ToolNote, Typed, TypedTool, Unavailable,
 };
 use crate::i18n::{n_, tr, tr_f, tr_n};
-use crate::ids;
+use crate::ids::{self, ObjectId};
 use crate::joints::{self, Cut, Relief};
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift::made_from;
@@ -21,6 +21,8 @@ pub const ID: ToolId = ToolId("corners");
 /// Note ids.
 pub const NO_CORNERS: &str = "corners.no_corners";
 pub const LIMITED: &str = "corners.limited";
+/// The code of the note that corners could not be cut at all.
+pub const STAY_SHARP: &str = "corners.stay_sharp";
 pub const TEXT_OUTLINES: &str = "corners.text_outlines";
 pub const NO_CLOSED: &str = "corners.no_closed";
 pub const NO_RELIEF_CORNERS: &str = "corners.no_relief_corners";
@@ -243,7 +245,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Fillet and chamfer…"),
     title: n_("Fillet and chamfer"),
-    help: n_("Smooth curves, circles and ellipses are left alone; a curved shape becomes a polyline when its corners change. While you are editing the points of a shape, it rounds or bevels only the corners you selected. A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit. Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."),
+    help: n_("Smooth curves, circles and ellipses are left alone; a curved shape stays one, with arcs in its corners, but it becomes a polyline where dogbones run into each other. While you are editing the points of a shape, it rounds or bevels only the corners you selected. A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit. Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."),
     needs: n_("Select an outline with sharp corners (a circle or an ellipse has none)"),
     palette: "round bevel corners dogbone",
     order: 30,
@@ -486,7 +488,7 @@ fn texts<'a>(d: &ProjectData, shapes: impl Iterator<Item = &'a LoopData>) -> Vec
 pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
     let d = ctx.data;
     let mut changed: Vec<(usize, LoopData)> = vec![];
-    let mut limited = 0;
+    let (mut limited, mut sharp) = (0, 0);
     for idx in ids::positions(d, ctx.selection) {
         let l = &d.loops[idx];
         // a plain rectangle keeps being a rectangle: only its corner radius changes
@@ -497,12 +499,19 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
                 limited += 4;
             }
             changed.push((idx, r));
-        } else if let Some((r, _, lim)) = shapes::round_corners(l, kind, size) {
-            limited += lim;
-            changed.push((idx, r));
+        } else {
+            sharp += shapes::corners_to_cut(l, kind, None);
+            if let Some((r, done, lim)) = shapes::round_corners(l, kind, size) {
+                limited += lim;
+                sharp = sharp.saturating_sub(done);
+                changed.push((idx, r));
+            }
         }
     }
     if changed.is_empty() {
+        if sharp > 0 {
+            return Planned::nothing(stay_sharp(sharp));
+        }
         return Planned::nothing(ToolNote::warning(
             NO_CORNERS,
             tr("There are no sharp corners in the selection."),
@@ -520,6 +529,9 @@ pub fn corners(ctx: &ToolContext, kind: CornerKind, size: f64) -> Planned {
                 "{n} corners were too tight for that size and got the largest that fits.",
             ),
         ));
+    }
+    if sharp > 0 {
+        notes.push(stay_sharp(sharp));
     }
     if !plain.is_empty() {
         notes.push(text_outlines());
@@ -540,23 +552,24 @@ pub fn points(d: &ProjectData, p: Points, kind: CornerKind, size: f64) -> Planne
     let Some(l) = d.loops.iter().find(|l| l.id == p.shape) else {
         return Planned::nothing(points_not_corners());
     };
-    let repeat = kind == CornerKind::Fillet
-        && p.picked.is_empty()
-        && l.fillet.is_some()
-        && shapes::fillet_radius(l).is_some();
-    let picked = l.points_at_nodes(p.picked);
-    let Some((r, count, limited)) =
-        shapes::round_corners_at(l, kind, size, (!repeat).then_some(&picked))
-    else {
-        return Planned::nothing(points_not_corners());
+    let repeat = kind == CornerKind::Fillet && p.picked.is_empty() && l.fillet().is_some();
+    let picked = l.numbers_of_nodes(p.picked);
+    let only = (!repeat).then_some(&picked);
+    let all = shapes::corners_to_cut(l, kind, only);
+    let Some((r, count, limited)) = shapes::round_corners_at(l, kind, size, only) else {
+        return Planned::nothing(match all {
+            0 => points_not_corners(),
+            _ => stay_sharp(all),
+        });
     };
-    Planned::keep(
-        vec![PlanEdit::Replace { id: l.id, shape: r }],
-        vec![ToolNote::info(
-            POINTS_DONE,
-            points_done(count, kind, limited),
-        )],
-    )
+    let mut notes = vec![ToolNote::info(
+        POINTS_DONE,
+        points_done(count, kind, limited),
+    )];
+    if all > count {
+        notes.push(stay_sharp(all - count));
+    }
+    Planned::keep(vec![PlanEdit::Replace { id: l.id, shape: r }], notes)
 }
 
 /// A relief in each inside corner of the selected closed shapes, for a cutter of diameter `dia` mm. The shapes are replaced by
@@ -573,17 +586,30 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
             tr("Select one or more closed shapes."),
         ));
     }
-    let op = d.loops[idx[0]].first_operation();
     let refs: Vec<&LoopData> = idx.iter().map(|&i| &d.loops[i]).collect();
-    let Some((result, count)) =
-        joints::reliefs_with_undercut(&refs, dia, cut, op, relief, undercut)
-    else {
+    let (edits, count) = relieved(&refs, dia, |l| {
+        let op = l[0].first_operation();
+        joints::exact::reliefs(l, dia, cut, relief, undercut).map_or_else(
+            || {
+                joints::reliefs_with_undercut(l, dia, cut, op, relief, undercut)
+                    .map(|(made, n)| (joined(l, made, dia), n))
+            },
+            |(made, n)| Some((replaced(l, made), n)),
+        )
+    });
+    if edits.is_empty() {
         return Planned::nothing(ToolNote::warning(
             NO_RELIEF_CORNERS,
             tr("There are no sharp inside corners that need a relief for this cutter."),
         ));
+    }
+    let changed = |l: &&&LoopData| {
+        edits.iter().any(|e| match e {
+            PlanEdit::Replace { id, .. } | PlanEdit::Remove { id, .. } => *id == l.id,
+            _ => false,
+        })
     };
-    let plain = texts(d, refs.iter().copied());
+    let plain = texts(d, refs.iter().filter(changed).copied());
     let tbone = relief == Relief::TBone;
     let made = if tbone {
         tr_n(count as u64, "{n} T-bone added.", "{n} T-bones added.")
@@ -609,24 +635,105 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
     if !plain.is_empty() {
         notes.push(text_outlines());
     }
-    let edits = idx
-        .iter()
-        .map(|&i| PlanEdit::Remove {
-            id: d.loops[i].id,
-            to: Removed::Remade,
-        })
-        .chain(plain)
-        .chain(result.into_iter().map(|shape| PlanEdit::Add {
-            from: made_from(&shape, &refs),
-            shape,
-        }))
-        .collect();
     Planned {
-        edits,
-        notes,
         label: Some(n_("Dog-bone corners")),
-        ..Planned::results(vec![], vec![])
+        ..Planned::results(edits.into_iter().chain(plain).collect(), notes)
     }
+}
+
+/// What `relieve` makes of the shapes, those that lie in each other's reach together: the edits, and how many reliefs there are.
+fn relieved(
+    shapes: &[&LoopData],
+    dia: f64,
+    relieve: impl Fn(&[&LoopData]) -> Option<(Vec<PlanEdit>, usize)>,
+) -> (Vec<PlanEdit>, usize) {
+    // (a relief goes less than twice the radius out of its corner)
+    let reach =
+        |l: &&LoopData| shapes::bbox(l).map(|b| [b[0] - dia, b[1] - dia, b[2] + dia, b[3] + dia]);
+    let boxes: Vec<_> = shapes.iter().map(reach).collect();
+    let near = |i: usize, j: usize| match (boxes[i], boxes[j]) {
+        (Some(a), Some(b)) => a[0] <= b[2] && b[0] <= a[2] && a[1] <= b[3] && b[1] <= a[3],
+        _ => false,
+    };
+    let mut left: Vec<usize> = (0..shapes.len()).collect();
+    let (mut edits, mut count) = (vec![], 0);
+    while !left.is_empty() {
+        let mut set = vec![left.remove(0)];
+        let mut k = 0;
+        while let Some(&i) = set.get(k) {
+            let (with, apart) = left.iter().partition(|&&j| near(i, j));
+            (k, left) = (k + 1, apart);
+            set.extend::<Vec<usize>>(with);
+        }
+        set.sort_unstable();
+        let set: Vec<&LoopData> = set.iter().map(|&i| shapes[i]).collect();
+        if let Some((e, n)) = relieve(&set) {
+            edits.extend(e);
+            count += n;
+        }
+    }
+    (edits, count)
+}
+
+/// Each of the shapes as its own new one.
+fn replaced(of: &[&LoopData], made: Vec<Option<LoopData>>) -> Vec<PlanEdit> {
+    let of = of.iter().zip(made);
+    of.filter_map(|(l, shape)| {
+        Some(PlanEdit::Replace {
+            id: l.id,
+            shape: shape?,
+        })
+    })
+    .collect()
+}
+
+/// Whether the area has the shape `l` as it was, `made`: without a relief it stays what it is, a curve too.
+fn untouched(l: &LoopData, made: &LoopData) -> bool {
+    let (was, now) = (l.pts.as_chunks::<2>().0, made.pts.as_chunks::<2>().0);
+    let all: std::collections::HashSet<&[i64; 2]> = was.iter().collect();
+    // twice the area
+    let area = |p: &[[i64; 2]]| -> i128 {
+        let sides = p.iter().zip(p.iter().cycle().skip(1));
+        let all = sides.map(|(a, b)| {
+            i128::from(a[0]) * i128::from(b[1]) - i128::from(b[0]) * i128::from(a[1])
+        });
+        all.sum::<i128>().abs()
+    };
+    now.iter().all(|p| all.contains(p)) && area(was) == area(now)
+}
+
+/// The polylines an area with reliefs came to: one that is all that comes of one shape takes its place, and the others are new
+/// ones that have what was on those they came of.
+fn joined(of: &[&LoopData], made: Vec<LoopData>, dia: f64) -> Vec<PlanEdit> {
+    let from: Vec<Vec<ObjectId>> = made.iter().map(|m| made_from(m, of)).collect();
+    let (mut edits, mut kept) = (vec![], vec![]);
+    for l in of {
+        let mut with = (0..made.len()).filter(|&k| from[k].contains(&l.id));
+        match (with.next(), with.next()) {
+            (Some(k), None) if from[k].len() == 1 => {
+                if untouched(l, &made[k]) {
+                    kept.push(k);
+                    continue;
+                }
+                let mut shape = (*l).clone();
+                shape.drop_native();
+                (shape.rc, shape.cr, shape.el, shape.fj) = (None, None, None, None);
+                shape.pts = made[k].pts.clone();
+                shape.number_as(l);
+                shape.renumber(shape.numbers().clone().of_area(dia));
+                edits.push(PlanEdit::Replace { id: l.id, shape });
+                kept.push(k);
+            }
+            _ => edits.push(PlanEdit::Remove {
+                id: l.id,
+                to: Removed::Joined,
+            }),
+        }
+    }
+    let new = made.into_iter().zip(from).enumerate();
+    let new = new.filter(|(k, _)| !kept.contains(k));
+    edits.extend(new.map(|(_, (shape, from))| PlanEdit::Add { shape, from }));
+    edits
 }
 
 /// A changed text became plain outlines.
@@ -634,6 +741,18 @@ fn text_outlines() -> ToolNote {
     ToolNote::warning(
         TEXT_OUTLINES,
         tr("The text is now plain outlines, so it can no longer be edited as text."),
+    )
+}
+
+/// Corners next to a side so short or so bent that not even the smallest cut fits.
+fn stay_sharp(corners: usize) -> ToolNote {
+    ToolNote::warning(
+        STAY_SHARP,
+        tr_n(
+            corners as u64,
+            "{n} corner stays sharp: there is no room for a cut beside it.",
+            "{n} corners stay sharp: there is no room for a cut beside them.",
+        ),
     )
 }
 

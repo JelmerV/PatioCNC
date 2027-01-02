@@ -40,8 +40,7 @@ fn file() -> ProjectFile {
     let mut p = shapes::default_op_params(&tool);
     p.tab_pts = Some(vec![patiocnc_core::model::TabPt {
         s: ObjectId::from_wire(1),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     }]);
     d.ops.push(patiocnc_core::model::Operation {
         id: OperationId::from_wire(1).expect("non-zero"),
@@ -205,28 +204,6 @@ mod reference {
             unmake_texts(d, &texts);
         })
         .unwrap();
-    }
-
-    pub fn dogbones(doc: &mut Document, idx: &[usize], result: Vec<LoopData>) {
-        let o = run(doc, Some(tr("Dog-bone corners")), |d| {
-            let texts = text_groups(d, idx.iter().filter_map(|&i| d.loops.get(i)).map(|l| l.grp));
-            let gone: Vec<ObjectId> = idx
-                .iter()
-                .filter_map(|&i| d.loops.get(i))
-                .map(|l| l.id)
-                .collect();
-            for &i in idx.iter().rev() {
-                d.loops.remove(i);
-            }
-            shapes::tabs_drop(&mut d.ops, &gone);
-            unmake_texts(d, &texts);
-            let start = d.loops.len();
-            d.loops.extend(result);
-            ids::normalize(d);
-            d.loops[start..].iter().map(|l| l.id).collect::<Selection>()
-        })
-        .unwrap();
-        doc.set_selection(o.value);
     }
 
     pub fn clean_up(doc: &mut Document, gone: &[ObjectId], res: Vec<LoopData>) {
@@ -405,24 +382,41 @@ fn a_circle_alone_has_no_corners() {
     );
 }
 
-/// Dogbones as the GUI ran them before the registry (`App::dogbone_selection_with`).
-fn old_dogbones(d: &mut Document, dia: f64, cut: Cut, relief: Relief, undercut: f64) {
-    let idx: Vec<usize> = patiocnc_core::ids::positions(d.data(), d.selection())
-        .into_iter()
-        .filter(|&i| d.data().loops[i].closed())
+/// The selected shapes of `old` with dogbones, as the area gives them, which they were before they became curves: `new` has those
+/// outlines on the same shapes, which keep what belongs to them.
+fn same_reliefs(new: &Document, old: &Document, dia: f64, cut: Cut, relief: Relief, undercut: f64) {
+    let (was, now) = (old.data(), new.data());
+    let refs: Vec<&LoopData> = (was.loops.iter())
+        .filter(|l| old.selection().contains(&l.id) && l.closed())
         .collect();
-    let op = d.data().loops[idx[0]].first_operation();
-    let refs: Vec<&LoopData> = idx.iter().map(|&i| &d.data().loops[i]).collect();
-    let Some((result, _)) =
-        patiocnc_core::joints::reliefs_with_undercut(&refs, dia, cut, op, relief, undercut)
-    else {
-        return;
+    let (made, _) =
+        patiocnc_core::joints::reliefs_with_undercut(&refs, dia, cut, None, relief, undercut)
+            .expect("reliefs");
+    let near = |a: &LoopData, b: &LoopData| {
+        let off = |p| shapes::dist_to_loop(b, p);
+        shapes::iter_points(a).map(off).fold(0.0, f64::max) < 0.03
     };
-    reference::dogbones(d, &idx, result);
+    assert_eq!((was.loops.len(), made.len()), (now.loops.len(), refs.len()));
+    for (a, b) in was.loops.iter().zip(&now.loops) {
+        assert_eq!(
+            (a.id, &a.ops, &a.name, a.lay),
+            (b.id, &b.ops, &b.name, b.lay)
+        );
+        if refs.iter().any(|l| l.id == a.id) {
+            assert!(made.iter().any(|m| near(m, b) && near(b, m)), "{:?}", a.id);
+        } else {
+            assert_eq!(a, b);
+        }
+    }
+    let tabs = |d: &Document| -> Vec<Option<usize>> {
+        let of = d.data().ops.iter().map(|o| o.p.tab_pts.as_ref());
+        of.map(|t| t.map(Vec::len)).collect()
+    };
+    assert_eq!(tabs(new), tabs(old));
 }
 
 #[test]
-fn dogbones_equal_the_command_before_the_registry() {
+fn dogbones_are_those_of_the_area_on_the_shapes_that_had_the_corners() {
     for (cut, ck) in [
         (Cut::Inside, corners::INSIDE),
         (Cut::Outside, corners::AROUND),
@@ -445,9 +439,7 @@ fn dogbones_equal_the_command_before_the_registry() {
                 );
                 let mut new = doc(&[1, 4, 8]);
                 let p = run(&mut new, &corners::CORNERS_TOOL, &v);
-                let mut old = doc(&[1, 4, 8]);
-                old_dogbones(&mut old, 6.0, cut, relief, undercut);
-                same(&new, &old);
+                same_reliefs(&new, &doc(&[1, 4, 8]), 6.0, cut, relief, undercut);
                 assert_eq!(p.notes[0].id, corners::MADE);
                 let word = if relief == Relief::TBone {
                     "T-bone"
@@ -492,11 +484,16 @@ fn the_dogbone_cutter_follows_the_operation_or_a_tool() {
         .plan(&ToolContext::of(&d), &v)
         .unwrap();
     assert_eq!(by_op.edits, by_tool.edits);
-    let mut ref_doc = doc(&[1]);
-    old_dogbones(&mut ref_doc, tool.dia, Cut::Inside, Relief::Dogbone, 0.0);
     let mut new = doc(&[1]);
     commit(&mut new, &by_op).unwrap();
-    same(&new, &ref_doc);
+    same_reliefs(
+        &new,
+        &doc(&[1]),
+        tool.dia,
+        Cut::Inside,
+        Relief::Dogbone,
+        0.0,
+    );
     // the L outline is in no operation: the typed size stands in, and the window says so
     let d = doc(&[8]);
     let p = corners::CORNERS_TOOL
@@ -601,6 +598,7 @@ fn picked_points_round_only_those_corners() {
         .iter()
         .find(|l| l.id == ObjectId::from_wire(8))
         .unwrap();
+    let picked = l.numbers_of_nodes(&picked);
     let (r, _, _) = shapes::round_corners_at(l, CornerKind::Fillet, 3.0, Some(&picked)).unwrap();
     patiocnc_core::commands::drawing::replace_shape(&mut old, r).unwrap();
     assert_eq!(new.data(), old.data());

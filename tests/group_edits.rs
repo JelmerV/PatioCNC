@@ -39,7 +39,10 @@ fn with_tabs(mut d: ProjectData) -> ProjectData {
     let ids: Vec<ObjectId> = d.loops.iter().map(|l| l.id).collect();
     let pts = d.ops[0].p.tab_pts.as_mut().unwrap();
     for s in ids {
-        pts.extend([0.0, 1.0].map(|v| TabPt { s, u: 0.5, v }));
+        pts.extend([1, 3].map(|node| TabPt {
+            s,
+            place: patiocnc_core::model::Place::new(node, 0.5),
+        }));
     }
     d
 }
@@ -66,7 +69,7 @@ fn one(id: ObjectId) -> Selection {
 /// What is cut: each outline with its operations, in any order.
 fn cuts(d: &ProjectData) -> Vec<(Vec<i64>, Vec<OperationId>)> {
     let mut all: Vec<_> = (shapes_cut(d).into_iter())
-        .map(|l| (l.pts, l.ops))
+        .map(|l| (l.pts.to_vec(), l.ops))
         .collect();
     all.sort();
     all
@@ -114,8 +117,7 @@ fn taking_a_group_apart_places_no_tabs_by_hand() {
         d.parts[0].tabs.push(PartTabPt {
             op: op(),
             s,
-            x: 0.0,
-            y: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.0),
         });
         d.ops[0].p.tabs = false;
     });

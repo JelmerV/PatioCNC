@@ -280,10 +280,9 @@ pub fn to_path(ctx: &crate::tools::ToolContext) -> Reason {
         editable(d, sel).or_else(|| in_part(d, sel)).or_else(|| {
             let keeps = |l: &crate::model::LoopData| {
                 let had = l.primitive().is_some()
+                    || l.fillet().is_some()
                     || !l.is_native()
-                        && (crate::shapes::drawn_as(l).is_some()
-                            || l.fillet.is_some()
-                            || l.fj.is_some());
+                        && (crate::shapes::drawn_as(l).is_some() || l.fj.is_some());
                 had && made_from_settings(d, l).is_none()
             };
             if picked(d, sel).any(keeps) {
@@ -660,15 +659,20 @@ mod tests {
         // a polyline becomes a curve with the first edit, unless it would lose something
         assert_eq!(curve_segments(&d, Some(d.loops[poly].id), 1), None);
         assert_eq!(curve_close(&d, &at(&[poly])), None);
-        let mut round = d.clone();
-        let l = &mut round.loops[poly];
-        let square = shapes::new_rect([0.0, 0.0], [30.0, 20.0], 0.0, None);
+        let mut plate = d.clone();
+        let l = &mut plate.loops[poly];
         let id = l.id;
-        *l = shapes::round_corners(&square, shapes::CornerKind::Fillet, 3.0)
-            .unwrap()
-            .0;
-        l.id = id;
-        assert!(curve_segments(&round, Some(id), 1).is_some_and(|w| w.starts_with("Its fillet")));
+        l.fj = Some(crate::model::FingerSpec {
+            id: 1,
+            edges: [1; 4],
+            width: 9.0,
+            clearance: 0.1,
+            depth: 6.0,
+            dog: None,
+            undercut: None,
+        });
+        let why = curve_segments(&plate, Some(id), 1);
+        assert!(why.is_some_and(|w| w.starts_with("Its finger joint")));
         assert!(curve_segments(&d, Some(d.loops[curve].id), 0)
             .is_some_and(|w| w.starts_with("Select a node")));
         assert_eq!(curve_segments(&d, Some(d.loops[curve].id), 1), None);

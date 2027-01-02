@@ -4,9 +4,10 @@
 use std::collections::HashSet;
 
 use super::modify::copy_things;
-use super::{run, run_selecting, translate_changes, Outcome};
+use super::{on_working_copy, run, run_selecting, translate_changes, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
+use crate::document::Remade;
 use crate::i18n::tr;
 use crate::ids::ObjectId;
 use crate::model::{Clamp, ProjectData, Sheet, Stock};
@@ -52,7 +53,10 @@ fn stepped<T>(
     label: &str,
     f: impl FnOnce(&mut ProjectData) -> Result<T, SheetError>,
 ) -> Result<Outcome<T>, EditError> {
-    let o = run(doc, Some(label), f)?;
+    done(run(doc, Some(label), f)?)
+}
+
+fn done<T>(o: Outcome<Result<T, SheetError>>) -> Result<Outcome<T>, EditError> {
     Ok(Outcome {
         value: o.value.map_err(EditError::Sheets)?,
         changed: o.changed,
@@ -360,18 +364,27 @@ pub fn set_stock(
     id: ObjectId,
     stock: Stock,
 ) -> Result<Outcome<Reboard>, EditError> {
-    stepped(doc, tr("Change sheet"), |d| restock(d, id, stock))
+    let f = |d: &mut ProjectData| match restock(d, id, stock) {
+        Ok((done, remade)) => (Ok(done), remade),
+        Err(e) => (Err(e), Remade::default()),
+    };
+    done(on_working_copy(doc, Some(tr("Change sheet")), false, f)?)
 }
 
-/// [`set_stock`] on a project. It leaves the project alone when it refuses.
+/// [`set_stock`] on a project, with what was made again, for `Document::remaking`. It leaves the project alone when it
+/// refuses.
 pub(super) fn restock(
     d: &mut ProjectData,
     id: ObjectId,
     stock: Stock,
-) -> Result<Reboard, SheetError> {
+) -> Result<(Reboard, Remade), SheetError> {
     let k = index(d, id)?;
-    let (effects, note) = layout::restock(d, k, stock)?;
-    Ok(Reboard { effects, note })
+    let layout::Restocked {
+        effects,
+        note,
+        remade,
+    } = layout::restock(d, k, stock)?;
+    Ok((Reboard { effects, note }, remade))
 }
 
 /// The batch that makes `clamps` the clamps sheet `id` is cut with: its own, or those it shares with the other sheets. Empty when they are

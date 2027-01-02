@@ -9,8 +9,9 @@ use crate::model::*;
 
 use super::construct::{new_point, rounded_rect};
 use super::drawn::{line_nodes, set_line_nodes};
-use super::ops::{as_copy, tab_anchor};
-use super::query::{bbox, bbox_many, fraction_at, point_at_fraction, points};
+use super::ops::{as_copy, tabs_to_copy};
+use super::places::moved;
+use super::query::{bbox, bbox_many, points};
 use super::{to_i, S};
 
 /// Move a shape by `dx`, `dy` (mm); a native one (CV2a) by its contour.
@@ -20,7 +21,7 @@ pub fn translate(l: &mut LoopData, dx: f64, dy: f64) {
     }
     l.drop_native();
     let (ix, iy) = (to_i(dx), to_i(dy));
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[0] += ix;
         c[1] += iy;
     }
@@ -48,7 +49,7 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         let (x, y) = (c[0] as f64 / S - cx, c[1] as f64 / S - cy);
         c[0] = to_i(cx + x * cs - y * sn);
         c[1] = to_i(cy + x * sn + y * cs);
@@ -57,60 +58,44 @@ pub fn rotate_about(l: &mut LoopData, cx: f64, cy: f64, deg: f64) {
     l.el = None;
 }
 
-/// Put a mirrored shape's start back where `start_mirrored` says it went.
-fn restart(l: &mut LoopData, start: Option<[f64; 2]>) {
-    if let Some(p) = start {
-        if let Some((f, _)) = fraction_at(l, p) {
-            l.start = Some(f);
-        }
-    }
-}
-
-/// The start point of `l` mirrored with the shape, taken before its points change. The start is a fraction of the way
-/// round the outline, so it is mirrored as a point and measured again afterwards (`fraction_at`).
-fn start_mirrored(l: &LoopData, mirrored: impl Fn([f64; 2]) -> [f64; 2]) -> Option<[f64; 2]> {
-    point_at_fraction(l, l.start?).map(mirrored)
+/// The start of the mirrored shape `l`, which was `was`: none when it has no start.
+fn restart(l: &mut LoopData, was: Option<LoopData>) {
+    l.start = was.and_then(|was| Some(moved(&was, l, was.start?)));
 }
 
 /// Mirror a shape left to right about the vertical line x = `cx` (mm). Keeps the shape's kind.
 pub fn mirror_x(l: &mut LoopData, cx: f64) {
-    let start = start_mirrored(l, |p| [2.0 * cx - p[0], p[1]]);
+    let was = l.start.map(|_| l.clone());
     if l.transform_native(&affine(-1.0, 0.0, 0.0, 1.0, 2.0 * cx, 0.0), true) {
-        restart(l, start);
+        restart(l, was);
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[0] = to_i(2.0 * cx - c[0] as f64 / S);
     }
     // a mirrored loop runs the other way round; keep the original order of the points
-    let n = l.pts.len() / 2;
-    let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-    if n > 2 && l.closed() {
-        v.reverse();
+    if l.pts.count() > 2 && l.closed() {
+        l.pts.reverse();
     }
-    l.pts = v.into_iter().flatten().collect();
-    restart(l, start);
+    restart(l, was);
 }
 
 /// Mirror a shape top to bottom about the horizontal line y = `cy` (mm).
 pub fn mirror_y(l: &mut LoopData, cy: f64) {
-    let start = start_mirrored(l, |p| [p[0], 2.0 * cy - p[1]]);
+    let was = l.start.map(|_| l.clone());
     if l.transform_native(&affine(1.0, 0.0, 0.0, -1.0, 0.0, 2.0 * cy), true) {
-        restart(l, start);
+        restart(l, was);
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[1] = to_i(2.0 * cy - c[1] as f64 / S);
     }
-    let n = l.pts.len() / 2;
-    let mut v: Vec<[i64; 2]> = l.pts.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
-    if n > 2 && l.closed() {
-        v.reverse();
+    if l.pts.count() > 2 && l.closed() {
+        l.pts.reverse();
     }
-    l.pts = v.into_iter().flatten().collect();
-    restart(l, start);
+    restart(l, was);
 }
 
 /// Scale about an anchor point (mm). Rectangles are rebuilt from their new bounding box so the
@@ -121,14 +106,14 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
         return;
     }
     l.drop_native();
-    for c in l.pts.chunks_exact_mut(2) {
+    for c in l.pts.moving().chunks_exact_mut(2) {
         c[0] = to_i(ax + (c[0] as f64 / S - ax) * sx);
         c[1] = to_i(ay + (c[1] as f64 / S - ay) * sy);
     }
     if let Some(rc) = l.rc {
         if let Some(b) = bbox(l) {
             let (p, used) = rounded_rect([b[0], b[1]], [b[2], b[3]], rc * sx.abs().min(sy.abs()));
-            l.pts = p.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+            redraw_rect(l, &p, true);
             l.rc = Some(used);
         }
     }
@@ -140,15 +125,52 @@ pub fn scale_about(l: &mut LoopData, ax: f64, ay: f64, sx: f64, sy: f64) {
         if let Some(b) = bbox(&l.clone()) {
             let (cx, cy) = ((b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0);
             let point = new_point([cx, cy], None);
-            l.pts = point.pts;
+            l.pts.redrawn(point.pts.to_vec());
         }
+    }
+}
+
+/// The corners `p` of a rectangle for the points of `l`. A rectangle that was turned or mirrored begins at another corner or runs the
+/// other way than one that is drawn: each point stays the one it is nearest to. Round corners of another radius can have more points or
+/// fewer. Each still begins and ends where it did when the rectangle was `resized`; otherwise its sides are where they were, and only
+/// the corners are others.
+fn redraw_rect(l: &mut LoopData, p: &[[f64; 2]], resized: bool) {
+    let xy: Vec<[i64; 2]> = p.iter().map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+    let old = l.pts.as_chunks::<2>().0;
+    let (n, m) = (xy.len(), old.len());
+    let same = n == m;
+    if n < 4 || !same && (!resized || n.min(m) < 8 || m % 4 > 0) {
+        l.pts.redrawn(xy.concat());
+        return;
+    }
+    // the points to go by: where each corner begins and ends, unless there are as many
+    let ends = |n: usize| (0..4).flat_map(move |c| [c * (n / 4), (c + 1) * (n / 4) - 1]);
+    let nodes: Vec<(usize, usize)> = match same {
+        true => (0..n).map(|k| (k, k)).collect(),
+        false => ends(m).zip(ends(n)).collect(),
+    };
+    let at = |k: usize, first: usize, back: bool| (first + if back { n - k } else { k }) % n;
+    let off = |first: usize, back: bool| -> f64 {
+        let gap = |&(j, k): &(usize, usize)| {
+            let (a, b) = (old[j], xy[at(k, first, back)]);
+            (a[0] - b[0]).abs() as f64 + (a[1] - b[1]).abs() as f64
+        };
+        nodes.iter().map(gap).sum()
+    };
+    let all = (0..4).flat_map(|c| [(c * (n / 4), false), ((c * (n / 4) + n - 1) % n, true)]);
+    let best = all.min_by(|a, b| off(a.0, a.1).total_cmp(&off(b.0, b.1)));
+    let (first, back) = best.unwrap_or((0, false));
+    let xy: Vec<i64> = (0..n).flat_map(|k| xy[at(k, first, back)]).collect();
+    match same {
+        true => l.pts.redrawn(xy),
+        false => l.pts = l.pts.made_again(xy, nodes, false),
     }
 }
 
 /// Change a rectangle's corner radius, keeping its size and place.
 pub fn set_corner_radius(l: &mut LoopData, r: f64) {
     let p = l
-        .primitive()
+        .drawn_primitive()
         .and_then(|p| p.with(PrimitiveValue::Radius(r.max(0.0))));
     if p.is_some_and(|p| l.set_primitive(p).is_ok()) {
         return;
@@ -158,7 +180,7 @@ pub fn set_corner_radius(l: &mut LoopData, r: f64) {
     }
     if let Some(b) = bbox(l) {
         let (p, used) = rounded_rect([b[0], b[1]], [b[2], b[3]], r);
-        l.pts = p.iter().flat_map(|q| [to_i(q[0]), to_i(q[1])]).collect();
+        redraw_rect(l, &p, false);
         l.rc = Some(used);
     }
 }
@@ -193,7 +215,6 @@ pub fn fit_to_bbox(ls: &mut [&mut LoopData], old: [f64; 4], new: [f64; 4]) {
 pub fn make_polygon(l: &mut LoopData) {
     // a point edit makes a polyline of a native shape too (CV2a): its current points stay, its contour goes
     l.drop_native();
-    l.fillet = None;
     l.rc = None;
     l.cr = None;
     l.el = None;
@@ -211,8 +232,11 @@ pub fn min_points(l: &LoopData) -> usize {
 /// Moves the points with these indices by (dx, dy) mm.
 pub fn move_points(l: &mut LoopData, idx: &std::collections::BTreeSet<usize>, dx: f64, dy: f64) {
     let (ix, iy) = (to_i(dx), to_i(dy));
+    // the points of a curve shape are nodes of its polyline from here on
+    l.drop_native();
+    let pts = l.pts.moving();
     for &i in idx {
-        if let Some(c) = l.pts.chunks_exact_mut(2).nth(i) {
+        if let Some(c) = pts.get_mut(2 * i..2 * i + 2) {
             c[0] += ix;
             c[1] += iy;
         }
@@ -247,9 +271,8 @@ pub fn insert_point(l: &mut LoopData, p: [f64; 2], tol: f64) -> Option<usize> {
     if d > tol {
         return None;
     }
-    let at = (i + 1) * 2;
-    l.pts.splice(at..at, [to_i(q[0]), to_i(q[1])]);
     make_polygon(l);
+    l.pts.insert(i + 1, [to_i(q[0]), to_i(q[1])]);
     Some(i + 1)
 }
 
@@ -260,16 +283,9 @@ pub fn delete_points(l: &mut LoopData, idx: &std::collections::BTreeSet<usize>) 
     if del == 0 || n - del < min_points(l) {
         return false;
     }
-    let mut k = 0;
-    let mut keep = Vec::with_capacity(l.pts.len());
-    for c in l.pts.chunks_exact(2) {
-        if !idx.contains(&k) {
-            keep.extend_from_slice(c);
-        }
-        k += 1;
-    }
-    l.pts = keep;
     make_polygon(l);
+    let kept: Vec<usize> = (0..n).filter(|k| !idx.contains(k)).collect();
+    l.pts.keep(&kept);
     true
 }
 
@@ -312,7 +328,8 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
     if pts.len() != n || n <= min_points(l) {
         return (n, n);
     }
-    let kept = simplified(&pts, l.closed(), tol);
+    let stay = simplified(&pts, l.closed(), tol);
+    let kept: Vec<[f64; 2]> = stay.iter().map(|&k| pts[k]).collect();
     if kept.len() < min_points(l) || kept.len() == n {
         return (n, n);
     }
@@ -320,13 +337,13 @@ pub fn simplify(l: &mut LoopData, tol: f64) -> (usize, usize) {
         let done = set_line_nodes(l, &kept);
         return (n, if done { kept.len() } else { n });
     }
-    l.pts = kept.iter().flat_map(|p| [to_i(p[0]), to_i(p[1])]).collect();
     make_polygon(l);
+    l.pts.keep(&stay);
     (n, kept.len())
 }
 
-/// The points of a path that [`simplify`] keeps.
-fn simplified(pts: &[[f64; 2]], closed: bool, tol: f64) -> Vec<[f64; 2]> {
+/// Which points of a path [`simplify`] keeps.
+fn simplified(pts: &[[f64; 2]], closed: bool, tol: f64) -> Vec<usize> {
     let n = pts.len();
     let mut keep = vec![false; n];
     if closed {
@@ -357,11 +374,7 @@ fn simplified(pts: &[[f64; 2]], closed: bool, tol: f64) -> Vec<[f64; 2]> {
         keep[n - 1] = true;
         dp_keep(pts, tol, &mut keep);
     }
-    pts.iter()
-        .zip(&keep)
-        .filter(|(_, &k)| k)
-        .map(|(p, _)| *p)
-        .collect()
+    (0..n).filter(|&k| keep[k]).collect()
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -421,56 +434,33 @@ pub fn combine(shapes: &[&LoopData], op: BoolOp, swap: bool) -> Vec<LoopData> {
             grp: None,
             lay: list[0].lay,
             fj: None,
-            pts: p.iter().flat_map(|q| [q[0], q[1]]).collect(),
+            pts: Points::new(p.iter().flat_map(|q| [q[0], q[1]]).collect()),
             ..Default::default()
         })
         .collect()
 }
 
-/// Rotate the shapes whose ids are in `sel` about `pivot` (mm, counter-clockwise degrees) and move their manual tabs along
-/// (`tabs0` comes from `tab_positions`, taken before the first rotation).
-pub fn rotate_selection(
-    loops: &mut [LoopData],
-    ops: &mut [Operation],
-    sel: &Selection,
-    pivot: [f64; 2],
-    deg: f64,
-    tabs0: &[(usize, usize, [f64; 2])],
-) {
+/// Rotate the shapes whose ids are in `sel` about `pivot` (mm, counter-clockwise degrees).
+pub fn rotate_selection(loops: &mut [LoopData], sel: &Selection, pivot: [f64; 2], deg: f64) {
     for l in loops.iter_mut().filter(|l| sel.contains(&l.id)) {
         rotate_about(l, pivot[0], pivot[1], deg);
-    }
-    let (sn, cs) = deg.to_radians().sin_cos();
-    for &(oi, ti, p) in tabs0 {
-        let (x, y) = (p[0] - pivot[0], p[1] - pivot[1]);
-        let q = [pivot[0] + x * cs - y * sn, pivot[1] + x * sn + y * cs];
-        if let Some(t) = ops
-            .get_mut(oi)
-            .and_then(|o| o.p.tab_pts.as_mut())
-            .and_then(|v| v.get_mut(ti))
-        {
-            if let Some(a) = tab_anchor(loops, t.s, q) {
-                *t = a;
-            }
-        }
     }
 }
 
 /// Mirror the shapes whose ids are in `sel` about the centre of their joint bounding box: `left_right` flips them left to right (about a
-/// vertical line), otherwise top to bottom. Manual tabs go with their shapes (`tabs0` comes from `tab_positions`, taken before the mirror).
+/// vertical line), otherwise top to bottom. Manual tabs go with their shapes.
 /// Returns false when the selection has nothing to mirror.
 pub fn mirror_selection(
     loops: &mut [LoopData],
     ops: &mut [Operation],
     sel: &Selection,
     left_right: bool,
-    tabs0: &[(usize, usize, [f64; 2])],
 ) -> bool {
     let Some(b) = bbox_many(loops.iter().filter(|l| sel.contains(&l.id))) else {
         return false;
     };
     let c = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
-    mirror_selection_about(loops, ops, sel, left_right, c, tabs0)
+    mirror_selection_about(loops, ops, sel, left_right, c)
 }
 
 /// [`mirror_selection`] about `c`, for shapes that are mirrored together with something else.
@@ -480,42 +470,33 @@ pub fn mirror_selection_about(
     sel: &Selection,
     left_right: bool,
     c: [f64; 2],
-    tabs0: &[(usize, usize, [f64; 2])],
 ) -> bool {
-    if !loops.iter().any(|l| sel.contains(&l.id)) {
-        return false;
-    }
+    let mut any = false;
     for l in loops.iter_mut().filter(|l| sel.contains(&l.id)) {
-        if left_right {
-            mirror_x(l, c[0])
-        } else {
-            mirror_y(l, c[1])
+        any = true;
+        let old = l.clone();
+        mirror_about(l, left_right, if left_right { c[0] } else { c[1] });
+        let tabs = ops.iter_mut().filter_map(|o| o.p.tab_pts.as_mut());
+        for t in tabs.flatten().filter(|t| t.s == old.id) {
+            t.place = moved(&old, l, t.place);
         }
     }
-    for &(oi, ti, p) in tabs0 {
-        let q = if left_right {
-            [2.0 * c[0] - p[0], p[1]]
-        } else {
-            [p[0], 2.0 * c[1] - p[1]]
-        };
-        if let Some(t) = ops
-            .get_mut(oi)
-            .and_then(|o| o.p.tab_pts.as_mut())
-            .and_then(|v| v.get_mut(ti))
-        {
-            if let Some(a) = tab_anchor(loops, t.s, q) {
-                *t = a;
-            }
-        }
+    any
+}
+
+/// Mirrors `l` about the vertical line at `at`, or the horizontal one.
+fn mirror_about(l: &mut LoopData, left_right: bool, at: f64) {
+    if left_right {
+        mirror_x(l, at)
+    } else {
+        mirror_y(l, at)
     }
-    true
 }
 
 /// Mirror-copy: copies of the shapes whose ids are in `sel`, mirrored beside them, and their new ids (which become the selection).
 /// `left_right` mirrors about a vertical line `gap / 2` beyond the selection's right edge, otherwise about a horizontal line `gap / 2`
 /// above its top edge, so the copy sits `gap` mm from the original and never overlaps it. The copies keep their operations, layer and
-/// start points (which follow through `mirror_x` / `mirror_y`). Manual tabs
-/// are copied with `u → 1 − u` (left to right) or `v → 1 − v` (top to bottom). A mirrored copy of a placed text is loose shapes: its
+/// start points, and their manual tabs. A mirrored copy of a placed text is loose shapes: its
 /// letters read backwards, which the text settings cannot say. Nothing happens (and no ids come back) when the selection is empty or
 /// locked (`why::editable`).
 pub fn mirror_copy_selection(
@@ -554,35 +535,18 @@ pub fn mirror_copy_selection_at(
             let mut l = d.loops[i].clone();
             as_copy(&mut l);
             l.grp = None;
-            if left_right {
-                mirror_x(&mut l, axis)
-            } else {
-                mirror_y(&mut l, axis)
-            }
+            mirror_about(&mut l, left_right, axis);
             (orig, l)
         })
         .collect();
     let mut fresh = Vec::with_capacity(copies.len());
     for (orig, mut l) in copies {
-        let to = crate::ids::fresh(d);
-        l.id = to;
-        d.loops.push(l);
-        for o in d.ops.iter_mut() {
-            let Some(v) = o.p.tab_pts.as_mut() else {
-                continue;
-            };
-            let extra: Vec<TabPt> = v
-                .iter()
-                .filter(|t| t.s == orig)
-                .map(|t| TabPt {
-                    s: to,
-                    u: if left_right { 1.0 - t.u } else { t.u },
-                    v: if left_right { t.v } else { 1.0 - t.v },
-                })
-                .collect();
-            v.extend(extra);
+        l.id = crate::ids::fresh(d);
+        if let Some(from) = d.loops.iter().find(|o| o.id == orig) {
+            tabs_to_copy(&mut d.ops, from, &l);
         }
-        fresh.push(to);
+        fresh.push(l.id);
+        d.loops.push(l);
     }
     fresh
 }
@@ -590,6 +554,7 @@ pub fn mirror_copy_selection_at(
 #[cfg(test)]
 mod mirror_copy_tests {
     use super::*;
+    use crate::shapes::places::{point_at, start_point};
     use crate::shapes::*;
     use std::collections::BTreeSet;
 
@@ -617,7 +582,7 @@ mod mirror_copy_tests {
         d.loops
             .push(new_rect([100.0, 100.0], [110.0, 110.0], 0.0, None));
         crate::ids::normalize(&mut d);
-        d.loops[0].start = Some(0.3);
+        d.loops[0].start = crate::shapes::places::round(&d.loops[0], 0.3);
         let sel: Selection = [d.loops[0].id, d.loops[1].id].into_iter().collect();
         add_operation(&mut d, &sel, crate::opkind::OpKind::Outside).unwrap();
         let op = crate::ids::OperationId::from_wire(d.oid).unwrap();
@@ -625,14 +590,16 @@ mod mirror_copy_tests {
         let o = d.ops.iter_mut().find(|o| o.id == op).unwrap();
         o.p.tabs = true;
         o.p.tab_pts = Some(vec![
-            TabPt { s, u: 0.1, v: 0.0 },
-            TabPt { s, u: 1.0, v: 0.6 },
+            TabPt {
+                s,
+                place: crate::model::Place::new(1, 0.1),
+            },
+            TabPt {
+                s,
+                place: crate::model::Place::new(2, 0.6),
+            },
         ]);
         (d, sel, op)
-    }
-
-    fn point(l: &LoopData, f: f64) -> [f64; 2] {
-        point_at_fraction(l, f).unwrap()
     }
 
     #[test]
@@ -681,7 +648,10 @@ mod mirror_copy_tests {
                 );
             }
             // the start point is the mirror image of the original's
-            assert!(near(point(l, l.start.unwrap()), m(point(&d.loops[0], 0.3))));
+            assert!(near(
+                start_point(l).unwrap(),
+                m(start_point(&d.loops[0]).unwrap())
+            ));
             // operations and layer
             assert!(l.uses_operation(op) && c.uses_operation(op));
             assert_eq!(l.lay, d.loops[0].lay);
@@ -698,14 +668,9 @@ mod mirror_copy_tests {
                 .unwrap();
             let copied: Vec<&TabPt> = tabs.iter().filter(|t| t.s == l.id).collect();
             assert_eq!(copied.len(), 2);
-            if left_right {
-                assert_eq!(
-                    (copied[0].u, copied[0].v, copied[1].u, copied[1].v),
-                    (0.9, 0.0, 0.0, 0.6)
-                );
-            } else {
-                assert_eq!((copied[0].u, copied[0].v, copied[1].u), (0.1, 1.0, 1.0));
-                assert!((copied[1].v - 0.4).abs() < 1e-12);
+            for (t, was) in copied.iter().zip(&tabs) {
+                let at = |l, t: &TabPt| point_at(l, &t.place).unwrap().0;
+                assert!(near(at(l, t), m(at(&d.loops[0], was))));
             }
             assert_eq!(
                 tabs.iter().filter(|t| t.s == d.loops[0].id).count(),
@@ -901,19 +866,21 @@ mod offset_tests {
             p,
         });
         let sel: Selection = [id].into_iter().collect();
-        let t0 = tab_positions(&d.loops, &d.ops, &sel);
-        assert_eq!(t0.len(), 1);
-        assert!((t0[0].2[0] - 40.0).abs() < 1e-6 && (t0[0].2[1] - 10.0).abs() < 1e-6);
+        let at = |d: &crate::model::ProjectData| {
+            let tabs = d.ops[0].p.tab_pts.as_ref().unwrap();
+            assert_eq!(tabs.len(), 1);
+            places::point_at(&d.loops[0], &tabs[0].place).unwrap().0
+        };
+        let t0 = at(&d);
+        assert!((t0[0] - 40.0).abs() < 1e-6 && (t0[1] - 10.0).abs() < 1e-6);
         // 90 degrees about the centre (20, 10): the right edge becomes the top edge, the tab at (20, 30)
-        rotate_selection(&mut d.loops, &mut d.ops, &sel, [20.0, 10.0], 90.0, &t0);
+        rotate_selection(&mut d.loops, &sel, [20.0, 10.0], 90.0);
         let b = bbox(&d.loops[0]).unwrap();
         assert!((b[2] - b[0] - 20.0).abs() < 1e-3 && (b[3] - b[1] - 40.0).abs() < 1e-3);
-        let t1 = tab_positions(&d.loops, &d.ops, &sel);
-        assert_eq!(t1.len(), 1);
+        let t1 = at(&d);
         assert!(
-            (t1[0].2[0] - 20.0).abs() < 1e-3 && (t1[0].2[1] - 30.0).abs() < 1e-3,
-            "{:?}",
-            t1[0].2
+            (t1[0] - 20.0).abs() < 1e-3 && (t1[1] - 30.0).abs() < 1e-3,
+            "{t1:?}"
         );
     }
 
@@ -940,58 +907,45 @@ mod start_tests {
     use super::*;
     use crate::shapes::*;
     #[test]
-    fn a_start_point_is_a_fraction_of_the_way_round_and_survives_moving() {
+    fn a_start_point_is_a_place_on_the_outline_and_survives_moving() {
         let mut l = new_rect([0.0, 0.0], [40.0, 10.0], 0.0, None);
         let first = points(&l)[0];
         assert_eq!(
-            point_at_fraction(&l, 0.0).map(|p| [p[0].round(), p[1].round()]),
+            places::point_round(&l, 0.0).map(|p| [p[0].round(), p[1].round()]),
             Some([first[0].round(), first[1].round()])
         );
         // half-way round a 40 x 10 rectangle is the opposite corner from the first point
-        let half = point_at_fraction(&l, 0.5).unwrap();
+        let half = places::point_round(&l, 0.5).unwrap();
         assert!(
             ((half[0] - first[0]).abs() - 40.0).abs() < 1e-6
                 && ((half[1] - first[1]).abs() - 10.0).abs() < 1e-6,
             "{half:?} {first:?}"
         );
-        let (f, q) = fraction_at(&l, [20.0, -3.0]).unwrap();
+        l.start = places::nearest(&l, [20.0, -3.0]);
+        let q = start_pt(&l);
         assert!(
             (q[1] - 0.0).abs() < 1e-9 && (q[0] - 20.0).abs() < 1e-9,
             "the nearest point of the bottom edge: {q:?}"
         );
-        let back = point_at_fraction(&l, f).unwrap();
-        assert!((back[0] - 20.0).abs() < 1e-6 && back[1].abs() < 1e-6);
         translate(&mut l, 100.0, 50.0);
-        let moved = point_at_fraction(&l, f).unwrap();
+        let moved = start_pt(&l);
         assert!(
             (moved[0] - 120.0).abs() < 1e-6 && (moved[1] - 50.0).abs() < 1e-6,
             "it moved with the shape: {moved:?}"
         );
-        assert!(point_at_fraction(&new_point([0.0, 0.0], None), 0.3).is_none());
-        assert!(point_at_fraction(
-            &new_poly(&[[0.0, 0.0], [10.0, 0.0]], false, None).unwrap(),
-            0.3
-        )
-        .is_none());
+        assert!(places::point_round(&new_point([0.0, 0.0], None), 0.3).is_none());
     }
 
     fn start_pt(l: &LoopData) -> [f64; 2] {
-        point_at_fraction(l, l.start.expect("a start point is set"))
-            .expect("a closed shape has a start point")
+        places::start_point(l).expect("a closed shape has a start point")
     }
 
-    /// The start lands on the exact mirrored point and keeps its relative position on the outline.
+    /// The start lands on the exact mirrored point.
     fn check_mirrored_start(l: &LoopData, want: [f64; 2]) {
         let got = start_pt(l);
         assert!(
             (got[0] - want[0]).abs() < 1e-6 && (got[1] - want[1]).abs() < 1e-6,
             "start moved to {got:?}, the mirror of the original is {want:?}"
-        );
-        let f = l.start.expect("the start point is kept");
-        let (again, _) = fraction_at(l, got).expect("the start still lies on the outline");
-        assert!(
-            (again - f).abs() < 1e-9,
-            "the start keeps its relative position: {again} vs {f}"
         );
     }
 
@@ -999,7 +953,7 @@ mod start_tests {
     fn a_square_start_mirrors_in_both_directions() {
         let mk = || {
             let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None);
-            l.start = Some(0.17);
+            l.start = places::round(&l, 0.17);
             l
         };
         let before = start_pt(&mk());
@@ -1015,7 +969,7 @@ mod start_tests {
     fn a_rounded_rectangle_start_mirrors_in_both_directions() {
         let mk = || {
             let mut l = new_rect([0.0, 0.0], [60.0, 40.0], 8.0, None);
-            l.start = Some(0.31);
+            l.start = places::round(&l, 0.31);
             l
         };
         let before = start_pt(&mk());
@@ -1043,7 +997,7 @@ mod start_tests {
                 None,
             )
             .unwrap();
-            l.start = Some(0.42);
+            l.start = places::round(&l, 0.42);
             l
         };
         let before = start_pt(&mk());
@@ -1053,5 +1007,26 @@ mod start_tests {
         let mut l = mk();
         mirror_y(&mut l, 5.0);
         check_mirrored_start(&l, [before[0], 2.0 * 5.0 - before[1]]);
+    }
+
+    /// A mirrored rectangle runs from another corner than a drawn one: its sides stay the ones they were when it is resized.
+    #[test]
+    fn a_resized_rectangle_keeps_a_place_on_its_own_side() {
+        for (radius, mirrored) in [(0.0, false), (0.0, true), (8.0, false), (8.0, true)] {
+            let mut l = new_rect([0.0, 0.0], [60.0, 40.0], radius, None);
+            if mirrored {
+                mirror_x(&mut l, 30.0);
+            }
+            let at = [[24.0, 0.0], [60.0, 22.0], [24.0, 40.0], [0.0, 22.0]];
+            let on = at.map(|p| places::nearest(&l, p).expect("a place"));
+            let was = l.clone();
+            scale_about(&mut l, 0.0, 0.0, 2.0, 2.0);
+            for (p, place) in at.iter().zip(on) {
+                let place = moved(&was, &l, place);
+                let q = places::point_at(&l, &place).expect("on it").0;
+                let off = (q[0] - 2.0 * p[0]).hypot(q[1] - 2.0 * p[1]);
+                assert!(off < 0.01, "{radius} {mirrored} {p:?}: {q:?}");
+            }
+        }
     }
 }

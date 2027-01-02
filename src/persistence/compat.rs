@@ -3,14 +3,16 @@
 //! writes it. Every rule is tagged `compat(L-xx)` with its row in `docs/legacy.md`. A PatioCNC file with one of these shapes is refused
 //! ([`foreign`]): this program never wrote it, and reading past it could cut something else.
 //!
-//! The rules that read the file's text, not its data (an air cut, a job dialect, tab anchors by shape index, group marks), read it
+//! The rules that read the file's text, not its data (an air cut, a job dialect, tabs, group marks), read it
 //! through one [`Probe`]: the text is read once more, skipping everything but the job, the operations and the marks of the shapes.
 //! What a rule cannot read refuses the file ([`Unreadable`]): read past, it would be a group, an air cut or a tab lost without a word.
 
 mod blanks;
 mod groups;
+mod places;
 pub(crate) use blanks::blanks_as_sheets;
 pub(crate) use groups::{groups, import_groups, marked};
+pub(crate) use places::places_of_tabs_and_starts;
 
 use crate::i18n::{n_, tr_f};
 use crate::model::{self, ProjectData};
@@ -60,9 +62,11 @@ struct Mark {
 }
 
 #[derive(Deserialize)]
-struct PartMarks {
+struct PartMarks<'a> {
     #[serde(default)]
     loops: Vec<Mark>,
+    #[serde(default, borrow)]
+    tabs: Option<&'a RawValue>,
 }
 
 /// The parts of a project file's text the text rules read. Read once per load, after the file has decoded.
@@ -72,6 +76,8 @@ pub struct Probe<'a> {
     /// The marks of the shapes on the drawing, and of those in each Part, in the order of the file.
     loops: Vec<Mark>,
     parts: Vec<Vec<Mark>>,
+    /// The manual tabs of each Part.
+    part_tabs: Vec<Option<&'a RawValue>>,
 }
 
 impl<'a> Probe<'a> {
@@ -89,22 +95,27 @@ impl<'a> Probe<'a> {
             ops: Option<&'a RawValue>,
             #[serde(default)]
             loops: Vec<Mark>,
-            #[serde(default)]
-            parts: Vec<PartMarks>,
+            #[serde(default, borrow)]
+            parts: Vec<PartMarks<'a>>,
         }
         let file: File = serde_json::from_str(json).map_err(|e| Unreadable(e.to_string()))?;
         Ok(match file.data {
-            Some(d) => Probe {
-                job: d.job,
-                ops: d.ops,
-                loops: d.loops,
-                parts: d.parts.into_iter().map(|p| p.loops).collect(),
-            },
+            Some(d) => {
+                let (parts, part_tabs) = d.parts.into_iter().map(|p| (p.loops, p.tabs)).unzip();
+                Probe {
+                    job: d.job,
+                    ops: d.ops,
+                    loops: d.loops,
+                    parts,
+                    part_tabs,
+                }
+            }
             None => Probe {
                 job: None,
                 ops: None,
                 loops: vec![],
                 parts: vec![],
+                part_tabs: vec![],
             },
         })
     }

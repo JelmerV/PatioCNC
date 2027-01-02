@@ -5,7 +5,7 @@ use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
 use crate::model::ProjectData;
 use crate::parts::regroup::{fit, inside, instances, path, placed, rebase};
-use crate::parts::{translate_selection, SEARCH_WORK};
+use crate::parts::translate_selection;
 use crate::selection::Selection;
 use crate::shapes::linked::{self, Memo};
 use crate::why::groups as reasons;
@@ -89,7 +89,6 @@ fn resized(
     let scope = reasons::scope(before, sel).map_err(why)?;
     let all = reasons::whole(before, scope, sel);
     let mut w = before.clone();
-    let mut work = SEARCH_WORK;
     let tops: Selection = (instances(before, scope).iter().map(|i| i.id))
         .filter(|id| all.contains(id))
         .collect();
@@ -97,7 +96,7 @@ fn resized(
     let within = inside(before, &tops);
     let mut way = path(before, scope).unwrap_or_default();
     way.extend(&within);
-    if let Some((name, _)) = rebase(&mut w, &way, &mut work).into_iter().next() {
+    if let Some((name, _)) = rebase(&mut w, &way).into_iter().next() {
         return Err(Refused::Why(tr_f("{name} is made again from its settings, and in a group that is turned or mirrored it would not come out the same after resizing. Turn or mirror the group back first.", &[("name", &name)])));
     }
     let mut shapes = all.clone();
@@ -110,7 +109,7 @@ fn resized(
         }
     }
     for scope in scopes {
-        fit(&mut w, scope, &shapes, old, new, &mut work);
+        fit(&mut w, scope, &shapes, old, new);
     }
     let mut now = afterwards(before, &w);
     linked::refresh_with(&mut now, &mut memo.clone());

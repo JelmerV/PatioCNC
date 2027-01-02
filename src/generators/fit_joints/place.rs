@@ -9,7 +9,7 @@
 //! 3. The turn of the longest side that lies along the design's axes, also of a shape drawn between whole µm.
 //! 4. The turn nearest to all points. It is the only one for a set of polylines.
 use super::outline;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use crate::shapes::S;
 
 /// How a set stands: the turn, mirror and shift that lay the shapes it made last time onto its members, and whether each
@@ -39,6 +39,14 @@ const EXACT: f64 = 1e-4;
 /// within half a µm of where they belong.
 const ROUNDED: f64 = 2.0;
 
+/// How far (µm, each coordinate) the polylines of a set may be from its curves, each kind in its own place. A move is rounded to whole µm
+/// for a polyline and not for a curve, so they come apart by up to half a µm with every move of the set.
+const APART: f64 = 100.0;
+
+/// How far (µm, each coordinate) a point may be from where the place of another member puts it: the two kinds apart, and the turn of
+/// a small shape seen from afar.
+const ROUGH: f64 = APART + 2.0 * FINE;
+
 type Pair = ([f64; 2], [f64; 2]);
 
 impl Frame {
@@ -56,19 +64,15 @@ impl Frame {
     }
 
     /// `l` (in the design's frame) put where the set stands, its points in the order the members have.
-    pub(super) fn put(&self, l: &LoopData) -> Vec<i64> {
-        let mut v: Vec<[i64; 2]> = l
-            .pts
-            .chunks_exact(2)
-            .map(|c| {
-                let p = self.place([c[0] as f64, c[1] as f64]);
-                [p[0].round() as i64, p[1].round() as i64]
-            })
-            .collect();
-        if self.reversed {
-            v.reverse();
+    pub(super) fn put(&self, l: &LoopData) -> Points {
+        let mut pts = l.pts.clone();
+        for c in pts.moving().as_chunks_mut::<2>().0 {
+            *c = (self.place(c.map(|v| v as f64))).map(|v| v.round() as i64);
         }
-        v.into_iter().flatten().collect()
+        if self.reversed {
+            pts.reverse();
+        }
+        pts
     }
 
     /// The frame with the turn `(c, s)` whose shift is the mean one of `ps`.
@@ -108,20 +112,105 @@ impl Frame {
     }
 }
 
-/// The pairs (last shape's point, member's point), µm; `None` when a member has another number of points.
-fn pairs(a: &LoopData, b: &LoopData, reversed: bool) -> Option<Vec<Pair>> {
-    if a.pts.len() != b.pts.len() || !a.pts.len().is_multiple_of(2) {
-        return None;
+/// How the points of a closed member list those of the shape the set made last time: from `first` on, one after the other or `back`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct Listing {
+    first: usize,
+    pub(super) back: bool,
+}
+
+impl Listing {
+    /// How the moves of a whole set leave them: a mirrored polyline lists its points from the last back to the first, a mirrored curve
+    /// keeps its first node.
+    fn usual(member: &LoopData, mirrored: bool, n: usize) -> Self {
+        let first = if mirrored && !member.is_native() {
+            n - 1
+        } else {
+            0
+        };
+        Listing {
+            first,
+            back: mirrored,
+        }
     }
-    let n = a.pts.len() / 2;
-    let pair = |k: usize| {
-        let j = outline::point_on(b, reversed, n, k);
-        (
-            [a.pts[2 * k] as f64, a.pts[2 * k + 1] as f64],
-            [b.pts[2 * j] as f64, b.pts[2 * j + 1] as f64],
-        )
-    };
-    Some((0..n).map(pair).collect())
+
+    /// Where the member lists point `k` of `n`.
+    pub(super) fn at(self, k: usize, n: usize) -> usize {
+        match self.back {
+            false => (self.first + k) % n,
+            true => (self.first + n - k) % n,
+        }
+    }
+
+    /// How `now` lists the points `last` that `f` puts nearest to it, all within `most` µm. A plate that is its own mirror image looks
+    /// the same when it is mirrored about its own middle, and then lists them from elsewhere.
+    fn found(last: &[[f64; 2]], now: &[[f64; 2]], f: &Frame, most: f64) -> Option<Self> {
+        let n = now.len();
+        let last: Vec<[f64; 2]> = last.iter().map(|p| f.place(*p)).collect();
+        let off = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).abs().max((a[1] - b[1]).abs());
+        let begins = (0..n).filter(|&k| last.first().is_some_and(|p| off(*p, now[k]) <= most));
+        let all = begins.flat_map(|first| [false, true].map(|back| Listing { first, back }));
+        let farthest = |l: Listing| {
+            let each = last
+                .iter()
+                .enumerate()
+                .map(|(k, p)| off(*p, now[l.at(k, n)]));
+            each.fold(0.0, f64::max)
+        };
+        let all = all.map(|l| (l, farthest(l))).filter(|x| x.1 <= most);
+        all.min_by(|a, b| a.1.total_cmp(&b.1)).map(|x| x.0)
+    }
+}
+
+/// A shape the set made last time and the member it is now, µm: their points, and of a curve shape its nodes with those of the curve
+/// that the last outline made, when that is a rectangle or of straight lines.
+struct Member<'a> {
+    now: &'a LoopData,
+    points: [Vec<[f64; 2]>; 2],
+    nodes: Option<[Vec<[f64; 2]>; 2]>,
+}
+
+impl<'a> Member<'a> {
+    /// `None` when the member has another number of points.
+    fn new(last: &LoopData, now: &'a LoopData) -> Option<Self> {
+        let same = last.pts.len() == now.pts.len() && !now.pts.is_empty();
+        let of = |l: &LoopData| -> Option<Vec<[f64; 2]>> {
+            let (points, rest) = l.pts.as_chunks::<2>();
+            let points = points.iter().map(|p| p.map(|v| v as f64)).collect();
+            rest.is_empty().then_some(points)
+        };
+        let ends = || {
+            let ends = [nodes(&outline::remade(now, last)?)?, nodes(now)?];
+            (ends[0].len() == ends[1].len()).then_some(ends)
+        };
+        Some(Self {
+            now,
+            points: same.then(|| Some([of(last)?, of(now)?])).flatten()?,
+            nodes: ends(),
+        })
+    }
+
+    fn usual(&self, mirrored: bool) -> Listing {
+        Listing::usual(self.now, mirrored, self.points[1].len())
+    }
+
+    fn pairs(&self, listing: Listing) -> impl Iterator<Item = Pair> + '_ {
+        let ([last, now], n) = (&self.points, self.points[1].len());
+        let pair = move |(k, p): (usize, &[f64; 2])| (*p, now[listing.at(k, n)]);
+        last.iter().enumerate().map(pair)
+    }
+
+    /// [`Member::pairs`] of the nodes. `about`: where the set stands about, when the points are not listed as they usually are.
+    fn node_pairs(&self, mirrored: bool, about: Option<&Frame>) -> Option<Vec<Pair>> {
+        let [last, now] = self.nodes.as_ref()?;
+        let n = now.len();
+        let listing = match about {
+            None => Listing::usual(self.now, mirrored, n),
+            Some(f) => Listing::found(last, now, f, ROUGH)?,
+        };
+        let pair = |(k, p): (usize, &[f64; 2])| (*p, now[listing.at(k, n)]);
+        Some(last.iter().enumerate().map(pair).collect())
+    }
 }
 
 /// The nodes (µm) of a closed curve shape.
@@ -131,14 +220,6 @@ fn nodes(l: &LoopData) -> Option<Vec<[f64; 2]>> {
     let all = std::iter::once(c.start).chain(ends);
     let um = |p: [f64; 2]| p.map(|v| v * S);
     Some(all.take(c.segs.len()).map(um).collect())
-}
-
-/// [`pairs`] of the nodes of a curve shape and of the curve its last outline `a` made, when that is a rectangle or of straight lines.
-fn node_pairs(a: &LoopData, b: &LoopData, reversed: bool) -> Option<Vec<Pair>> {
-    let (from, to) = (nodes(&outline::remade(b, a)?)?, nodes(b)?);
-    let n = from.len();
-    let j = |k: usize| outline::point_on(b, reversed, n, k);
-    (n == to.len()).then(|| (0..n).map(|k| (from[k], to[j(k)])).collect())
 }
 
 /// The turn (cosine and sine) that lays the pairs' first points nearest to the second ones, about their means.
@@ -238,48 +319,84 @@ fn rounded_quarter(kinds: [&[Pair]; 2], turn: [f64; 2], mirrored: bool) -> Optio
 }
 
 /// The frame that lays `last` (the shapes the set made last time, in the design's frame) onto `now` (its members, in the
-/// same order): a move and a turn with the points in order, or a mirror with them reversed (`shapes::mirror_x` keeps a
-/// closed shape running the same way round). Every point must then lie within [`FINE`]. `None`: the set was changed since.
-pub(super) fn locate(last: &[LoopData], now: &[&LoopData]) -> Option<Frame> {
+/// same order), and how each member lists its points: a move and a turn with the points in order, or a mirror with them reversed
+/// (`shapes::mirror_x` keeps a closed shape running the same way round). Every point must then lie within [`FINE`]. When that is not so,
+/// a member can lie where it did with its points listed otherwise ([`Listing::found`]): the place of one that lists them as usual tells.
+/// `None`: the set was changed since.
+pub(super) fn locate(last: &[LoopData], now: &[&LoopData]) -> Option<(Frame, Vec<Listing>)> {
     if last.len() != now.len() {
         return None;
     }
+    let members = last.iter().zip(now).map(|(a, b)| Member::new(a, b));
+    let members: Vec<Member> = members.collect::<Option<_>>()?;
     for mirrored in [false, true] {
-        let (mut curves, mut lines, mut exact) = (vec![], vec![], vec![]);
-        for (a, b) in last.iter().zip(now) {
-            let ps = pairs(a, b, mirrored)?;
-            if b.is_native() {
-                curves.extend(ps);
-                exact.extend(node_pairs(a, b, mirrored));
-            } else {
-                lines.extend(ps);
+        let usual: Vec<Listing> = members.iter().map(|m| m.usual(mirrored)).collect();
+        if let Some(f) = frame(&members, &usual, mirrored, None) {
+            return Some((f, usual));
+        }
+        for m in &members {
+            let own: Vec<Pair> = m.pairs(m.usual(mirrored)).collect();
+            let Some(turn) = turn_of(&own, mirrored) else {
+                continue;
+            };
+            let turn = rounded_quarter([&own, &[]], turn, mirrored).unwrap_or(turn);
+            let about = Frame::shifted(turn, mirrored, &own);
+            if !about.lays(&own, FINE) {
+                continue;
+            }
+            let listed = |m: &Member| Listing::found(&m.points[0], &m.points[1], &about, ROUGH);
+            let Some(listed) = members.iter().map(listed).collect::<Option<Vec<_>>>() else {
+                continue;
+            };
+            if let Some(f) = frame(&members, &listed, mirrored, Some(&about)) {
+                return Some((f, listed));
             }
         }
-        let all: Vec<Pair> = curves.iter().chain(&lines).copied().collect();
-        if all.len() < 2 {
-            return None;
+    }
+    None
+}
+
+/// The frame that lays the last shape of every member onto it, its points listed as `listed` says.
+fn frame(
+    members: &[Member],
+    listed: &[Listing],
+    mirrored: bool,
+    about: Option<&Frame>,
+) -> Option<Frame> {
+    let (mut curves, mut lines, mut exact) = (vec![], vec![], vec![]);
+    for (m, l) in members.iter().zip(listed) {
+        if m.now.is_native() {
+            curves.extend(m.pairs(*l));
+            exact.extend(m.node_pairs(mirrored, about));
+        } else {
+            lines.extend(m.pairs(*l));
         }
-        let Some(turn) = turn_of(&all, mirrored) else {
-            continue;
-        };
+    }
+    let all: Vec<Pair> = curves.iter().chain(&lines).copied().collect();
+    let whole = exact_frame(&exact, mirrored);
+    let of = |ps: &[Pair], fits: &dyn Fn(&Frame) -> bool| {
+        let turn = turn_of(ps, mirrored)?;
         let known = (!curves.is_empty())
             .then(|| {
                 rounded_quarter([&curves, &lines], turn, mirrored)
                     .or_else(|| turn_of_side(&exact, mirrored))
             })
             .flatten();
-        let whole = exact_frame(&exact, mirrored);
         let turns = whole.map(|f| [f.c, f.s]).into_iter().chain(known);
-        let shifted = |t| Frame::shifted(t, mirrored, &all);
-        let frames = whole
-            .into_iter()
-            .chain(turns.chain([turn]).map(shifted))
-            .find(|f| f.lays(&all, FINE));
-        if frames.is_some() {
-            return frames;
-        }
-    }
-    None
+        let shifted = |t| Frame::shifted(t, mirrored, ps);
+        let frames = whole.into_iter().chain(turns.chain([turn]).map(shifted));
+        frames.into_iter().find(fits)
+    };
+    // the curves went where they were moved to; the polylines, which stay on whole µm, are put back with them
+    let apart = |f: &Frame| {
+        let own = Frame::shifted([f.c, f.s], mirrored, &lines);
+        let off = |k: usize| (own.t[k] - f.t[k]).abs();
+        f.lays(&curves, FINE) && own.lays(&lines, FINE) && off(0).max(off(1)) <= APART
+    };
+    of(&all, &|f| f.lays(&all, FINE)).or_else(|| {
+        let both = !curves.is_empty() && !lines.is_empty();
+        both.then(|| of(&curves, &apart)).flatten()
+    })
 }
 
 /// `v` as 0, 1 or -1 when it is that within rounding.

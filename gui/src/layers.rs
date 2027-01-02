@@ -575,10 +575,11 @@ mod tests {
         for j in 0..20 {
             pts.push([0.0, 20.0 - j as f64]);
         }
-        noisy.pts = pts
-            .iter()
-            .flat_map(|p| [(p[0] * 1000.0) as i64, (p[1] * 1000.0) as i64])
-            .collect();
+        noisy.pts = patiocnc_core::model::Points::new(
+            pts.iter()
+                .flat_map(|p| [(p[0] * 1000.0) as i64, (p[1] * 1000.0) as i64])
+                .collect(),
+        );
         let rect = shapes::new_rect([100.0, 0.0], [120.0, 20.0], 0.0, None);
         let before = a.doc.data().loops.clone();
         a.edit(None, |d| {

@@ -316,7 +316,7 @@ fn cut(d: &ProjectData, provenance: bool) -> (Cow<'_, ProjectData>, Vec<ShapeRef
                 };
                 for t in level.part.tabs.iter().filter(|t| t.op == o.id) {
                     if let Some(&i) = by_source.get(&t.s) {
-                        v.extend(parts::tab_on(&level.place, t, &made[i].geometry));
+                        v.push(parts::tab_on(t, &level.part.loops[i], &made[i].geometry));
                     }
                 }
             }
@@ -463,18 +463,15 @@ mod tests {
         o.p.tab_pts = Some(vec![
             TabPt {
                 s: a,
-                u: 0.5,
-                v: 0.0,
+                place: crate::model::Place::new(1, 0.5),
             },
             TabPt {
                 s: a,
-                u: 1.0,
-                v: 0.5,
+                place: crate::model::Place::new(2, 0.5),
             },
             TabPt {
                 s: c,
-                u: 0.0,
-                v: 0.5,
+                place: crate::model::Place::new(4, 0.5),
             },
         ]);
         let i0 =

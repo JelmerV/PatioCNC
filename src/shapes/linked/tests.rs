@@ -26,7 +26,6 @@ fn saved_feature_chain_updates_in_one_undo_step_and_refuses_a_lost_source() {
                 source: source_id,
                 radius_mm: 6.0,
                 corners: None,
-                point_count: None,
             },
             None,
         )
@@ -411,8 +410,8 @@ fn result_points(d: &ProjectData, group: i64) -> Vec<[i64; 2]> {
 
 #[test]
 fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() {
-    // regression: the corners are kept by point number, and a mirror lists a closed outline's points the other way
-    // round without changing their count, so the fillet moved to other corners with no message
+    // regression: the corners were kept by their place in the list of points, and a mirror lists a closed outline's points the
+    // other way round without changing their count, so the fillet moved to other corners with no message
     for left_right in [true, false] {
         let (mut doc, ids) = doc_with(&[([0.0, 0.0], [60.0, 40.0])]);
         let output = edit(&mut doc, |d| {
@@ -422,8 +421,7 @@ fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() 
                 Feature::Fillet {
                     source: ids[0],
                     radius_mm: 6.0,
-                    corners: Some(BTreeSet::from([0])),
-                    point_count: Some(4),
+                    corners: Some(BTreeSet::from([1])),
                 },
                 None,
             )
@@ -459,9 +457,54 @@ fn a_fillet_on_picked_corners_keeps_those_corners_when_its_source_is_mirrored() 
         assert!(doc.undo(Scope::All).is_some());
         assert!(matches!(
             &doc.data().groups.iter().find(|g| g.id == group).unwrap().linked,
-            Some(Feature::Fillet { corners: Some(c), .. }) if *c == BTreeSet::from([0])
+            Some(Feature::Fillet { corners: Some(c), .. }) if *c == BTreeSet::from([1])
         ));
     }
+}
+
+#[test]
+fn a_place_on_a_fillet_that_is_dragged_along_with_its_source_stays_on_its_side() {
+    // (a frame counts from the start of the drag, and the corner has other points at every size)
+    let mut file = blank_project();
+    let source = crate::ids::fresh(&mut file.data);
+    let mut triangle = shapes::new_poly(&[[0.0, 0.0], [60.0, 0.0], [10.0, 30.0]], true, None);
+    let l = triangle.as_mut().expect("a triangle");
+    l.id = source;
+    file.data.loops.extend(triangle);
+    let mut doc = Document::new(file, String::new());
+    let fillet = Feature::Fillet {
+        source,
+        radius_mm: 3.0,
+        corners: Some(BTreeSet::from([2, 3])),
+    };
+    let made = edit(&mut doc, |d| put(d, None, fillet, None)).unwrap();
+    let id = *made.first().unwrap();
+    let shape = |doc: &Document, id| doc.data().loops.iter().find(|l| l.id == id).cloned();
+    // 30% from the left corner on the side to the upper one, which runs to it
+    let at = |doc: &Document| {
+        let p = shapes::points(&shape(doc, source).expect("the triangle"));
+        [0, 1].map(|k| p[0][k] + 0.3 * (p[2][k] - p[0][k]))
+    };
+    let on = at(&doc);
+    edit(&mut doc, |d| {
+        let l = d.loops.iter_mut().find(|l| l.id == id).unwrap();
+        l.start = shapes::places::nearest(l, on);
+    });
+    let both = Selection::from([source, id]);
+    let orig: Vec<_> = [source, id].map(|id| (id, shape(&doc, id).unwrap())).into();
+    let (from, mut counts) = ([0.0, 0.0, 60.0, 30.0], BTreeSet::new());
+    for to in [[90.0, 24.0], [75.0, 26.0], [140.0, 20.0], [60.0, 45.0]] {
+        let to = [0.0, 0.0, to[0], to[1]];
+        crate::commands::modify::resize_drag(&mut doc, &both, &orig, from, to).unwrap();
+        let now = shape(&doc, id).unwrap();
+        counts.insert(now.pts.len());
+        let start = now.start.expect("a start");
+        let (p, want) = (shapes::places::point_at(&now, &start).unwrap().0, at(&doc));
+        let off = (p[0] - want[0]).hypot(p[1] - want[1]);
+        // (the share is that of the side up to the round corner)
+        assert!(off < 1.5, "{to:?}: {p:?} for {want:?}");
+    }
+    assert!(counts.len() > 1, "{counts:?}");
 }
 
 #[test]
@@ -528,7 +571,7 @@ fn a_tile_fill_is_anchored_to_its_boundary_and_moves_with_it() {
     };
     edit(&mut doc, |d| put(d, None, Feature::Tile { fill }, None)).unwrap();
     let tiles =
-        |d: &ProjectData| -> Vec<Vec<i64>> { members(d, 1).map(|l| l.pts.clone()).collect() };
+        |d: &ProjectData| -> Vec<Vec<i64>> { members(d, 1).map(|l| l.pts.to_vec()).collect() };
     let before = tiles(doc.data());
     // the boundary alone moves by an amount that is no multiple of the lattice: the same tiles, moved as far
     crate::commands::translate_selection(&mut doc, &wire(&[ids[0]]), 3.3, -1.7).unwrap();

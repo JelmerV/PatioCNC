@@ -117,6 +117,7 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
         }
         compat::air_cut_onto_operations(&mut f.data, &probe).map_err(unreadable)?;
         compat::machine_for_job_dialect(&mut f.data, &probe);
+        compat::places_of_tabs_and_starts(&mut f.data, &probe).map_err(unreadable)?;
         compat::import_groups(&mut f.data);
         ids::normalize(&mut f.data);
         groups = compat::marked(&f.data, &probe);
@@ -132,10 +133,16 @@ pub fn load_project_with_report(json: &str) -> Result<(ProjectFile, Vec<Note>), 
     crate::flute::keep_named(&mut f.data);
     validate_and_normalize(&mut f.data);
     crate::nesting::check(&f.data).map_err(|e| e.to_string())?;
+    if !crate::document::places::all_there(&f.data) {
+        return Err(i18n::tr(
+            "A holding tab or a chosen start of this project is on a part of an outline that is not there. The file is damaged or was changed by another program.",
+        )
+        .into());
+    }
     if putia {
         notes.extend(compat::blanks_as_sheets(&mut f.data, &probe).map_err(unreadable)?);
     }
-    shapes::linked::refresh(&mut f.data);
+    crate::document::places::refresh(&mut f.data, &mut Default::default());
     if putia {
         let old_tabs = probe.old_tab_ops().map_err(unreadable)?;
         compat::even_tabs_for_lost_anchors(&mut f.data, &old_tabs);
@@ -242,7 +249,7 @@ pub fn validate_and_normalize(d: &mut ProjectData) {
 
 /// The one project format this PatioCNC reads and writes (`ProjectFile::v`, decision G21). Raise it with every change of format, and
 /// save the samples and fixtures again: there is no release yet whose files must still open ([policy](../../docs/legacy.md)).
-pub const CURRENT_VERSION: u32 = 7;
+pub const CURRENT_VERSION: u32 = 8;
 
 /// The latest format number PutiaCNC wrote. A file of its first versions has none.
 const PUTIA_VERSION: u64 = 2;

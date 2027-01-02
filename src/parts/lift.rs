@@ -8,13 +8,13 @@
 //!
 //! A group with linked copies (outside an opened group too), or one a live array repeats, is refused: the change would reach every copy.
 use super::regroup::{self, at_origin, by_age, repeats};
-use super::{set_along, shape_local, shape_world, tab_on, tab_place, to_local, to_world};
+use super::{set_along, shape_local, shape_world, tab_on, to_local, to_world};
 use crate::i18n::n_;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
 use crate::nesting::Defs;
 use crate::selection::Selection;
-use crate::shapes::{self, linked};
+use crate::shapes::{self, linked, places::moved};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
 
@@ -194,11 +194,12 @@ impl Lifted {
             l.lock |= at.lock;
             self.homes.insert(l.id, id);
         }
-        let there: HashMap<ObjectId, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
+        let there: HashMap<ObjectId, usize> =
+            loops.iter().enumerate().map(|(k, l)| (l.id, k)).collect();
         for t in &part.tabs {
             let list = (w.ops.iter_mut().find(|o| o.id == t.op)).and_then(|o| o.p.tab_pts.as_mut());
-            if let (Some(list), Some(l)) = (list, there.get(&t.s)) {
-                list.extend(tab_on(at, t, l));
+            if let (Some(list), Some(&k)) = (list, there.get(&t.s)) {
+                list.push(tab_on(t, &part.loops[k], &loops[k]));
             }
         }
         w.loops = by_age(std::mem::take(&mut w.loops), loops);
@@ -218,6 +219,11 @@ impl Lifted {
             near = &near[..same];
         }
         near.last().map(|(_, part)| *part)
+    }
+
+    /// Whether shape `id` is not cut because of a group around it.
+    pub fn not_cut(&self, id: ObjectId) -> bool {
+        self.skipped(self.homes.get(&id).copied())
     }
 
     /// Whether what is in `scope` is not cut because of a group around it.
@@ -248,7 +254,6 @@ impl Lifted {
         for l in &mut out.loops {
             l.grp = l.grp.filter(|g| !went(g));
         }
-        let mut work = super::SEARCH_WORK;
         let mut targets = self.from.clone();
         for l in &after.loops {
             if let Some(p) = homes.get(&l.id).filter(|p| !targets.contains(p)) {
@@ -259,16 +264,12 @@ impl Lifted {
             let Some(own) = before.parts.iter().find(|p| p.id == id) else {
                 continue;
             };
-            let (part, changed) = self.lowered(own, &after, &homes, &scope_of_group);
+            let part = self.lowered(own, &after, &homes, &scope_of_group);
             match out.parts.iter_mut().find(|p| p.id == id) {
                 Some(p) => {
                     (p.loops, p.groups, p.tabs) = (part.loops, part.groups, part.tabs);
                 }
                 None => out.parts.push(part),
-            }
-            if !changed.is_empty() {
-                let points = regroup::points(&after, None, &changed);
-                regroup::settle(&mut out, Some(id), &changed, &points, &mut work);
             }
         }
         let gone = self.drop_empty(before, &mut out);
@@ -305,9 +306,8 @@ impl Lifted {
                 made.get(&l.id).filter(|s| !s.is_empty()).unwrap_or(&all)
             };
             let to = self.common(sources);
-            let not_cut = |s: &ObjectId| self.skipped(self.homes.get(s).copied());
             if !self.skipped(to)
-                && sources.iter().any(not_cut)
+                && sources.iter().any(|s| self.not_cut(*s))
                 && after.ops.iter().any(|o| after.op_cuts(o, l))
             {
                 return Err(NOT_CUT);
@@ -329,7 +329,9 @@ impl Lifted {
         let Some(own) = own.filter(|w| !others.is_empty() && !same_outline(w, l)) else {
             return vec![];
         };
-        if points_mm(l).all(|p| shapes::dist_to_loop(own, p) <= NEAR) {
+        // (it lies on itself still, but one that was cut can be part of it now and not be cut any more)
+        let lost = self.not_cut(l.id) && others.iter().any(|g| !self.not_cut(g.id));
+        if !lost && points_mm(l).all(|p| shapes::dist_to_loop(own, p) <= NEAR) {
             return vec![];
         }
         let mut from = along(l, &others);
@@ -386,14 +388,14 @@ impl Lifted {
         Ok(out)
     }
 
-    /// The shapes, groups and tabs that definition `own` has after the tool, and the shapes whose place or tabs are new.
+    /// The shapes, groups and tabs that definition `own` has after the tool.
     fn lowered(
         &self,
         own: &PartDef,
         after: &ProjectData,
         homes: &HashMap<ObjectId, ObjectId>,
         places: &HashMap<i64, Option<ObjectId>>,
-    ) -> (PartDef, Selection) {
+    ) -> PartDef {
         let id = own.id;
         let mut out = own.clone();
         let mut changed = Selection::new();
@@ -467,14 +469,14 @@ impl Lifted {
         );
         out.loops = loops;
         out.groups = self.lowered_groups(own, after, &number, (at, &mine, &out.loops));
-        out.tabs = self.lowered_tabs(own, after, &now, &mut changed);
+        out.tabs = self.lowered_tabs(own, after, (&now, &out.loops), &changed);
         if !self.from.contains(&id) {
             // a group around those that were lifted: what it holds itself never left it
             out.loops.splice(0..0, own.loops.iter().cloned());
             out.groups.splice(0..0, own.groups.iter().cloned());
             out.tabs.splice(0..0, own.tabs.iter().cloned());
         }
-        (out, changed)
+        out
     }
 
     /// The text and feature groups of `own` after the tool. `number` has theirs, by the number on the drawing; `mine` are the shapes on
@@ -495,8 +497,7 @@ impl Lifted {
                 continue;
             };
             let kept = own.groups.iter().find(|o| o.id == n);
-            let relisted = crate::shapes::numbers::relisted(g, &own.loops, loops);
-            match kept.filter(|_| !relisted && lifted.get(&g.id) == Some(&g)) {
+            match kept.filter(|_| lifted.get(&g.id) == Some(&g)) {
                 Some(own) => out.push(own.clone()),
                 None => fresh.push(ShapeGroup { id: n, ..g.clone() }),
             }
@@ -517,15 +518,15 @@ impl Lifted {
         out
     }
 
-    /// The manual tabs of `own` after the tool, on its shapes `now`. Adds the shapes with other tabs to `changed`.
+    /// The manual tabs of `own` after the tool, on its shapes `now` as they are on the drawing and `loops` as they are in the group.
+    /// `changed`: those with another outline.
     fn lowered_tabs(
         &self,
         own: &PartDef,
         after: &ProjectData,
-        now: &HashMap<ObjectId, &LoopData>,
-        changed: &mut Selection,
+        (now, loops): (&HashMap<ObjectId, &LoopData>, &[LoopData]),
+        changed: &Selection,
     ) -> Vec<PartTabPt> {
-        let at = self.places.get(&own.id).map(|p| &p.at);
         type On<'a> = HashMap<(OperationId, ObjectId), Vec<&'a TabPt>>;
         fn on<'a>(d: &'a ProjectData, now: &HashMap<ObjectId, &LoopData>) -> On<'a> {
             let mut out: On = HashMap::new();
@@ -551,25 +552,17 @@ impl Lifted {
             })
             .copied()
             .collect();
-        let mut new = Selection::new();
+        let there: HashMap<ObjectId, &LoopData> = loops.iter().map(|l| (l.id, l)).collect();
         for o in &after.ops {
-            for t in o.p.tab_pts.iter().flatten() {
-                let Some(l) = now.get(&t.s).filter(|_| !same(o.id, t.s)) else {
-                    continue;
-                };
-                if let Some((p, _)) = tab_place(l, o.id, t) {
-                    let [x, y] = at.map_or(p, |at| to_local(at, p));
-                    tabs.push(PartTabPt {
-                        op: o.id,
-                        s: t.s,
-                        x,
-                        y,
-                    });
-                    new.insert(t.s);
-                }
+            for t in o.p.tab_pts.iter().flatten().filter(|t| !same(o.id, t.s)) {
+                let both = now.get(&t.s).zip(there.get(&t.s));
+                tabs.extend(both.map(|(l, own)| PartTabPt {
+                    op: o.id,
+                    s: t.s,
+                    place: moved(l, own, t.place),
+                }));
             }
         }
-        changed.extend(new);
         tabs
     }
 

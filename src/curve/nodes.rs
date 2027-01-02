@@ -64,7 +64,7 @@ fn dot(a: Pt, b: Pt) -> f64 {
 }
 
 /// The nearest point to `p` on one segment from `from`: its parameter and the point.
-fn nearest_on(from: Pt, s: &Seg, p: Pt) -> (f64, Pt) {
+pub(super) fn nearest_on(from: Pt, s: &Seg, p: Pt) -> (f64, Pt) {
     match *s {
         Seg::Line { to } => {
             let d = sub(to, from);
@@ -191,16 +191,21 @@ fn farthest_from_chord(from: Pt, s: &Seg) -> Option<Pt> {
 }
 
 /// How far `p` is at least from the cubic `s`: from the box of its points. 0 for a line or an arc, which cost little to measure.
-fn box_distance(from: Pt, s: &Seg, p: Pt) -> f64 {
+pub(super) fn box_distance(from: Pt, s: &Seg, p: Pt) -> f64 {
     let Seg::Cubic { c1, c2, to } = *s else {
         return 0.0;
     };
-    let out = |k: usize| {
-        let v = [from[k], c1[k], c2[k], to[k]];
-        let low = v.iter().copied().fold(f64::INFINITY, f64::min);
-        let high = v.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        (low - p[k]).max(p[k] - high).max(0.0)
-    };
+    let side = |k: usize, of: fn(f64, f64) -> f64| of(of(from[k], c1[k]), of(c2[k], to[k]));
+    let (low, high) = (f64::min, f64::max);
+    off_box(
+        &[side(0, low), side(1, low), side(0, high), side(1, high)],
+        p,
+    )
+}
+
+/// How far `p` is from the box `b` (`[x0, y0, x1, y1]`), 0 inside it.
+pub(super) fn off_box(b: &[f64; 4], p: Pt) -> f64 {
+    let out = |k: usize| (b[k] - p[k]).max(p[k] - b[k + 2]).max(0.0);
     out(0).hypot(out(1))
 }
 
@@ -365,6 +370,7 @@ impl Contour {
             shift += added.get(k).copied().unwrap_or(0);
         }
         let keep = map.iter().copied().enumerate();
+        self.carry_numbers(&mut c, keep.clone());
         self.carry_types(&mut c, keep.filter(|(k, _)| !reread.contains(k)));
         c.validate()?;
         if c.closed && c.signed_area().abs() < MIN_AREA_MM2 {

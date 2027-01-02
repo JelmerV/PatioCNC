@@ -75,7 +75,7 @@
   a marked group is meant for the whole group in Operations too. It is not written when it is not set.
 - **A layer** is selected with `objects::select_layer`: loose shapes and the shapes of groups at any depth, each by its own id. An id
   of a group's shape stands for that shape in every copy, so an operation or another layer given to it reaches all of them.
-- A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. A contour may store a type for each of its nodes (AC1b): a change of type is a change to save and to undo, but it is no geometry, so no point, program or cache key follows from it. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. Manual tabs and a chosen start are stored relative to the outline, so a command that gives a shape another outline ends in `commands::reshape`, or calls `shapes::keep` in its own step: both stay at their places on it. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment). It names a drawn shape that only lost its values too (a turned star stretched by one side, `document::curves`). An edit the person made to the curve or the values itself runs in `Document::on_purpose` and gives no note.
+- A `LoopData` is either a legacy shape (its points `pts` and drawn-shape hints are its geometry) or a native one (CV2a): its contour (`model::native`) is authoritative and its `pts` are derived from it at 0.005 mm, never saved. A contour may store a type for each of its nodes (AC1b): a change of type is a change to save and to undo, but it is no geometry, so no point, program or cache key follows from it. An edit that changes the points, the closure or a drawn-shape hint without knowing the contour makes it a legacy shape: `LoopData::native` then answers `None` and a save writes the points (`shapes::make_polygon` drops the contour explicitly). Move, rotate, mirror, scale, array copies and Part placement keep it native (`LoopData::transform_native`; a non-uniform scale turns arcs into cubics, and `ce` becomes the earlier bound times the map's largest stretch plus the new error). Files carry native geometry in within a budget of derived points per load (`native::with_point_budget`); `commands::curves` adds and edits it (add a contour, replace one as one undo step or as a continuous drag, reverse, convert to polyline). An edit that would take the project's native points past `MAX_LOAD_POINTS` is refused (`EditError::TooManyCurvePoints`), so every saved file opens again. Manual tabs and a chosen start name a node of the outline and how far along the edge that leaves it they are (`model::Place`), so an edit that keeps the edge has nothing to do. Nodes have permanent numbers (`curve::Numbers`), and points and numbers change together, through the functions of `model::points` and `curve`. When an edit gives a shape another outline, the document puts its tabs and start on that one (`document::places`, by the rules in `shapes::places`) and says what moved or went. Only a command that takes a shape apart or joins several states what became of what, in a `shapes::keep::Succession`. An edit that turns a native shape into a polyline is made, and `Document::take_follow_note` names it, saying that Undo brings the curves back (the CVD4 amendment). It names a drawn shape that only lost its values too (a turned star stretched by one side, `document::curves`). An edit the person made to the curve or the values itself runs in `Document::on_purpose` and gives no note.
 - **A primitive** (AC2a) is a native shape that keeps what it was drawn as: a rectangle with a corner radius, an ellipse, or a polygon or
   star (`curve::primitive`, saved as `pr` beside `cv`). The record is the authority and the contour is what it builds, so
   `Native::primitive` is only ever given by `set_primitive` or by reading a file, where a record that does not build the saved contour
@@ -84,6 +84,16 @@
   radius); a transform it cannot express and every edit of the outline itself (`set_native`) drops the record and keeps the curve. A
   record alone changes no point, program or cache key; it counts for save and undo. A turn found from the points, which are whole µm,
   is a little off and does not belong in a record: `generators::fit_joints::place` finds the exact one.
+- **A fillet** is a native shape that keeps the outline its corners were rounded from, the radius and, unless it is all of them, the
+  numbers of the corners (`model::Fillet`, saved as `fillet` beside `cv`). `curve::corners` makes the arcs, and a file whose record does
+  not make the saved contour is refused (`model::native::fillet`). Another radius starts from the kept outline again. A similarity goes
+  through the record; every other edit drops it, as above. A chamfer and a dogbone keep no record. `joints::exact` runs the outline
+  round a slot (`Contour::with_slot`), and leaves shapes or reliefs that meet to the polylines of `joints::reliefs_with_undercut`, which
+  boxes and finger joints use too.
+- **An edit that cuts corners says what became of each part** (`curve::Knots`), so a place on an outline that crosses itself is not looked
+  for by where it lies (`shapes::places::rounded`). A fillet's record gives the knots; a chamfer and a true-arc dogbone put them on the
+  new shape (`LoopData::set_cut`) until the document has the edit. The polylines of an area have no such order: there a place is looked
+  for where the order of the nodes does not put it where it was (`places::laid`), and the message counts what really went or moved.
 - **What a shape was drawn as** is asked with `shapes::drawn_as`, `is_rect`, `corner_radius` and `is_round`, which answer the same for a
   native primitive and for a legacy hint (`rc`, `el`, `cr`). Do not read the hints themselves. `shapes::Drawing` is the one source of a
   drawing tool's preview and of the shape it commits (`commands::curves::add_drawn`). `shapes::drawn_values` is what the inspector
@@ -115,9 +125,10 @@
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but
   gives the reason instead of a program until corrected). Loose outlines are what
-  the feature makes, point for point. The fillet of a curve that came out of a mirrored group is the exception: it may start at another point.
-  A fillet on picked corners keeps their point numbers, and `shapes::numbers` follows them whenever the outline they count on is
-  edited or made again as the result of another feature (`made_again`): a corner that cannot be told for certain unlinks the fillet. The group editor shows a group on the stock but
+  the feature makes, point for point; a fillet, which is a curve shape, may start at another node.
+  A fillet on picked corners names them by the permanent numbers of their nodes. A corner that is gone leaves the fillet, which is
+  unlinked when none is left; the follow note says both (`linked::corners`). A fillet that is made again gives the points that are the same ones the
+  numbers they had (`linked::numbered`), so tabs on it stay. The group editor shows a group on the stock but
   stores feature settings in the group's own coordinates; a tile fill is made in those there too (`linked::scope::in_opened`), so the
   editor shows what the group makes. Ungrouping (`parts::breaking`) keeps the outlines that are cut:
   a feature the drawing does not make just so loses its link and is named in the follow note. An inlay stays linked at any angle:
@@ -151,8 +162,11 @@ A project can have several sheets of material ([plan](../plans/sheets.md)), side
   it in `ToolContext::sheet`.
 - A generated set (fingers, a box, fitted joints) is made for the thickness it lies on. A new thickness makes again only the sets on that sheet, and a
   set moved to another thickness is made for it in the same step. A drag does that once, as its last frame
-  (`Document::follow_moves_at_end`), so passing over a sheet changes nothing. Over two thicknesses it stays as it was, with a note; beside the sheets it keeps
+  (`Document::follow_moves_at_end`), so passing over a sheet changes nothing. Whatever makes sets
+  again passes on `document::Remade` (the outlines as they lay before that, and those that are not made any more) to `Document::remaking`, or tabs go
+  without a message (`tests/sheet_places.rs`). Over two thicknesses it stays as it was, with a note; beside the sheets it keeps
   the thickness it was made for.
+  A command that knows itself which edge each place went along with (Trim) runs as `commands::run_carrying`: then nothing is looked for by position, as an outline can pass one spot twice.
 - A sheet with the Z zero of the first one keeps it when that changes (`sheets::zero`). Each sheet has its own checks (`checks::run_sheet`): most read the
   sheet's one-sheet project, a `Stage::Sheets` check reads the whole project too (another Z zero, a plug on another sheet than its pocket).
 - `sheets::check` (at most 200, whole-millimetre places, no two over each other) is applied by the loader and by every edit.

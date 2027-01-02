@@ -119,7 +119,7 @@ impl DynGenerator for Owner {
             if self.reach_into_part {
                 if let Some(l) = ctx.data.parts.first().and_then(|p| p.loops.first()) {
                     let mut l = l.clone();
-                    l.pts.clear();
+                    l.pts = Default::default();
                     plan.members.push(Member::Replace(l));
                 }
             }
@@ -155,8 +155,7 @@ fn owned_project() -> (ProjectData, InstanceKey, InstanceKey) {
     part.tabs.push(PartTabPt {
         op: op_id(),
         s: part.loops[1].id,
-        x: 9.5,
-        y: 9.0,
+        place: crate::model::Place::new(1, 0.5),
     });
     let key = |scope| InstanceKey {
         generator: GeneratorId("own"),

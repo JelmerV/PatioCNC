@@ -2,7 +2,7 @@
 //! refuses the file. Read past, it was an air cut that became a cut, or a group or tab lost without a word.
 use super::{from_putia, root, value};
 use patiocnc_core::load_project_with_report;
-use patiocnc_core::persistence::Note;
+use patiocnc_core::persistence::{Note, CURRENT_VERSION};
 use serde_json::{json, Value};
 
 /// A PutiaCNC project whose cuts are air cuts.
@@ -17,7 +17,7 @@ fn air_cut() -> Value {
 
 fn patio() -> Value {
     let mut v = air_cut();
-    (v["app"], v["v"]) = (json!("patio-cnc"), json!(7));
+    (v["app"], v["v"]) = (json!("patio-cnc"), json!(CURRENT_VERSION));
     v["data"]["job"].as_object_mut().unwrap().remove("air");
     v
 }
@@ -129,10 +129,10 @@ fn tabs_that_hold_on_to_no_shape_are_noticed() {
         assert!(matches!(&notes[..], [Note::OldTabs(n)] if n.len() == 1));
         assert!(refused(&tabs(patio(), old)).contains("(tabPts.l)"));
     }
-    // the model reads a tab written as a list, the rule does not
+    // a tab written as a list is none
     let list = tabs(air_cut(), json!([1, 0.5, 0.0]));
     if let Err(e) = load_project_with_report(&list) {
-        assert!(e.contains("cannot be read"), "{e}");
+        assert!(e.contains("expected struct TabPt"), "{e}");
     } else {
         panic!("a tab written as a list was read past");
     }

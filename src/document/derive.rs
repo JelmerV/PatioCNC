@@ -249,7 +249,7 @@ mod tests {
             .changed;
         assert!(c.rest && !c.drawing);
         let mut m = b.clone();
-        m.loops[0].pts[0] += 1000;
+        m.loops[0].pts.moving()[0] += 1000;
         let c = crate::document::edit::apply(&mut b.clone(), changes(&b, &m))
             .unwrap()
             .changed;

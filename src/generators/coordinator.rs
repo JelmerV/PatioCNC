@@ -8,10 +8,10 @@ use super::{
     GeneratorContext, Instance, InstanceKey, Member, Owned, RegenError, RegenPlan, Request,
     SetScope, Touched,
 };
+use crate::document::{places::Gone, Remade};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, PartTabPt, ProjectData, Relief, ShapeGroup};
 use crate::settings::{same_form, FieldContext, Values};
-use crate::shapes::numbers;
 use crate::sheets::{self, Boards, Under};
 
 /// How much one edit may regenerate: more is refused as a whole ([`CoordError::Bounds`]), never cut short.
@@ -38,6 +38,8 @@ pub struct Regenerated {
     pub ran: Vec<InstanceKey>,
     pub changed: Vec<InstanceKey>,
     pub findings: Vec<Finding>,
+    /// The outlines it made again, for `Document::remaking`.
+    pub remade: Remade,
 }
 
 impl Regenerated {
@@ -286,6 +288,21 @@ fn follow_indexed(
         rollback(staged, log);
         return Err(e);
     }
+    for u in log {
+        match u {
+            Undo::Replaced(_, _, l) => done.remade.from.push(l),
+            Undo::Removed(_, _, l, ops, in_part) => {
+                let own = ops.iter().flat_map(|o| o.p.tab_pts.iter().flatten());
+                let own = own.map(|t| t.s).chain(in_part.iter().map(|t| t.s));
+                done.remade.gone.push(Gone {
+                    id: l.id,
+                    tabs: own.filter(|s| *s == l.id).count(),
+                    start: l.start.is_some(),
+                });
+            }
+            _ => {}
+        }
+    }
     Ok(done)
 }
 
@@ -457,13 +474,7 @@ fn apply(
                     .position(|x| x.id == l.id)
                     .ok_or_else(|| invalid(l.id))?;
                 if loops[i] != l {
-                    let old = std::mem::replace(&mut loops[i], l.clone());
-                    for (i, g) in groups_mut(staged, scope).into_iter().flatten().enumerate() {
-                        if numbers::reads(g, |id| id == l.id) {
-                            log.push(Undo::Group(scope, i, g.clone()));
-                            numbers::remade(std::slice::from_mut(g), &old, &l);
-                        }
-                    }
+                    let old = std::mem::replace(&mut loops[i], l);
                     log.push(Undo::Replaced(scope, i, old));
                     changed = true;
                 }

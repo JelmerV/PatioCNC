@@ -363,7 +363,7 @@ fn shapes_of_a_changed_fitted_set_are_taken_as_they_are_and_the_plan_warns_befor
     // a member changed since: the plan says its shapes are taken as they are
     let one = doc.data().loops[0].id;
     patiocnc_core::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
-        l.pts[0] += 2000
+        l.pts.moving()[0] += 2000
     })
     .unwrap();
     doc.set_selection(all);
@@ -390,7 +390,7 @@ fn a_changed_set_says_why_it_shows_nothing_and_is_fitted_afresh_from_its_shapes_
     assert_eq!(found(doc.data(), &sel, None).unwrap().lost, None);
     let one = doc.data().loops[0].id;
     patiocnc_core::commands::edit_shapes(&mut doc, None, &Selection::from([one]), false, |l| {
-        l.pts[0] += 2000
+        l.pts.moving()[0] += 2000
     })
     .unwrap();
     // the overlay has nothing to draw, and the window can say why
@@ -410,12 +410,12 @@ fn a_changed_set_says_why_it_shows_nothing_and_is_fitted_afresh_from_its_shapes_
     let Some(Generated::FitJoints(rec)) = &d.groups[0].generated else {
         panic!("a fitted set")
     };
-    let design: Vec<&Vec<i64>> = rec.design.iter().map(|s| &s.pts).collect();
-    let were: Vec<&Vec<i64>> = before
+    let design: Vec<&[i64]> = rec.design.iter().map(|s| &s.pts[..]).collect();
+    let were: Vec<&[i64]> = before
         .loops
         .iter()
         .filter(|l| l.grp == Some(key))
-        .map(|l| &l.pts)
+        .map(|l| &l.pts[..])
         .collect();
     assert_eq!(design, were);
     let f = found(d, &sel, None).unwrap();

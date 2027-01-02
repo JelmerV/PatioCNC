@@ -121,10 +121,10 @@ fn a_locked_shape_or_one_that_is_not_there_is_refused() {
 fn reversing_keeps_the_start_in_place_and_converting_is_undone() {
     let (mut d, id) = with_curve();
     edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
-        l.start = Some(0.25)
+        l.start = shapes::places::round(l, 0.25)
     })
     .expect("starts");
-    let before = shapes::point_at_fraction(shape(&d, id), 0.25).expect("point");
+    let before = shapes::places::point_round(shape(&d, id), 0.25).expect("point");
     let area = slot().signed_area();
     let n = curves::reverse_curves(&mut d, &[id].into_iter().collect())
         .expect("reverses")
@@ -132,7 +132,7 @@ fn reversing_keeps_the_start_in_place_and_converting_is_undone() {
     assert_eq!(n, 1);
     let l = shape(&d, id);
     assert!(l.native().expect("curve").contour().signed_area() * area < 0.0);
-    let after = shapes::point_at_fraction(l, l.start.expect("start")).expect("point");
+    let after = shapes::places::start_point(l).expect("point");
     assert!((after[0] - before[0]).abs() < 0.01 && (after[1] - before[1]).abs() < 0.01);
 
     let n = curves::convert_to_polylines(&mut d, &[id].into_iter().collect())
@@ -156,7 +156,7 @@ fn an_edit_that_loses_a_curve_says_so_and_undo_brings_it_back() {
     // a point edit, which knows no curves
     edit_shapes(&mut d, None, &[id].into_iter().collect(), false, |l| {
         shapes::make_polygon(l);
-        l.pts[0] += 500;
+        l.pts.moving()[0] += 500;
     })
     .expect("edits");
     let note = d.take_follow_note().expect("a note");
@@ -214,7 +214,7 @@ fn a_lossy_drag_is_noted_once_at_its_end_and_a_cancelled_one_not_at_all() {
     for dx in [100, 200, 300] {
         edit_shapes(&mut d, None, &sel, true, |l| {
             shapes::make_polygon(l);
-            l.pts[0] += dx;
+            l.pts.moving()[0] += dx;
         })
         .expect("frame");
     }
@@ -228,7 +228,7 @@ fn a_lossy_drag_is_noted_once_at_its_end_and_a_cancelled_one_not_at_all() {
     for dx in [100, 200] {
         edit_shapes(&mut d, None, &sel, true, |l| {
             shapes::make_polygon(l);
-            l.pts[0] += dx;
+            l.pts.moving()[0] += dx;
         })
         .expect("frame");
     }
@@ -243,7 +243,7 @@ fn converting_keeps_an_earlier_note_and_reversing_without_a_start_leaves_none() 
     let b = curves::add_contour(&mut d, slot()).expect("adds").value;
     edit_shapes(&mut d, None, &[a].into_iter().collect(), false, |l| {
         shapes::make_polygon(l);
-        l.pts[0] += 100;
+        l.pts.moving()[0] += 100;
     })
     .expect("lossy");
     curves::convert_to_polylines(&mut d, &[b].into_iter().collect()).expect("converts");
@@ -280,7 +280,7 @@ fn an_edit_that_moves_points_without_the_curve_drops_it_and_a_passing_loss_says_
     let (mut d, id) = with_curve();
     let sel: Selection = [id].into_iter().collect();
     // a writer that knows no curves and does not drop the contour: the document drops the stale one
-    edit_shapes(&mut d, None, &sel, false, |l| l.pts[0] += 500).expect("edits");
+    edit_shapes(&mut d, None, &sel, false, |l| l.pts.moving()[0] += 500).expect("edits");
     assert!(shape(&d, id).cv.is_none(), "no stale contour kept");
     assert_eq!(crate::model::native::points_cost(d.data()), 0);
     let _ = d.take_follow_note();
@@ -289,7 +289,7 @@ fn an_edit_that_moves_points_without_the_curve_drops_it_and_a_passing_loss_says_
 
     // a drag frame that loses the curve, then frames that bring it back: nothing to say
     let orig = shape(&d, id).clone();
-    edit_shapes(&mut d, None, &sel, true, |l| l.pts[0] += 500).expect("frame");
+    edit_shapes(&mut d, None, &sel, true, |l| l.pts.moving()[0] += 500).expect("frame");
     for _ in 0..2 {
         edit_shapes(&mut d, None, &sel, true, |l| *l = orig.clone()).expect("frame");
     }

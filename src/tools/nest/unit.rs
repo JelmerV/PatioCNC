@@ -114,7 +114,7 @@ impl Shape {
             wider: OnceCell::new(),
             wider_mm: OnceCell::new(),
             narrower: OnceCell::new(),
-            copies: vec![(l.pts.clone(), cut_by(d, l).collect())],
+            copies: vec![(l.pts.to_vec(), cut_by(d, l).collect())],
         }
     }
 

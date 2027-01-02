@@ -15,7 +15,7 @@ fn cells(cols: u32, rows: u32) -> GridArray {
 
 /// Every shape as it is cut, and its place.
 fn cut(d: &ProjectData) -> BTreeSet<Vec<i64>> {
-    shapes_cut(d).into_iter().map(|l| l.pts).collect()
+    shapes_cut(d).into_iter().map(|l| l.pts.to_vec()).collect()
 }
 
 #[test]
@@ -394,8 +394,7 @@ fn shapes_with_tabs_that_are_off_are_grouped() {
     let mut d = grid(OpKind::Outside);
     let tab = |s: u64| TabPt {
         s: ObjectId::from_wire(s),
-        u: 0.5,
-        v: 0.0,
+        place: patiocnc_core::model::Place::new(1, 0.5),
     };
     (d.ops[0].p.tabs, d.ops[0].p.tab_pts) = (false, Some(vec![tab(1), tab(3)]));
     let mut doc = document(d);

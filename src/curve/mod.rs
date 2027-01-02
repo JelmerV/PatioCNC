@@ -24,20 +24,27 @@
 //!   that does not match the nodes.
 
 mod build;
+pub(crate) mod corners;
 mod edit;
 pub mod fit;
 mod intersect;
 mod lower;
 mod nodes;
+mod numbers;
 mod ops;
 pub mod pen;
 pub mod primitive;
+mod route;
+mod slots;
 mod snap;
 #[cfg(test)]
 mod tests;
 
 pub use build::{Builder, NOISE_MM};
+pub use corners::{CornerCut, Cornered, Origin};
 pub use edit::{Handle, SegKind};
+#[cfg(test)]
+pub(crate) use intersect::tests::flat as flat_tests;
 pub use intersect::{
     seg_crossings, Along, CrossError, CrossLimits, Crossing, Hit, Meet, HIT_TOL_MM, TANGENT_TOL,
 };
@@ -45,9 +52,12 @@ pub use lower::{LowerError, LowerLimits, Lowered, QUANT_ERR_MM};
 pub use nodes::{
     Edited, JoinEnds, Joined, Moves, Nearest, NodeHandle, NodeType, SegType, SMOOTH_TOL,
 };
+pub use numbers::{Numbers, MAX_NUMBER};
 pub(crate) use ops::arc_cubic_rel_err;
 pub use ops::{arc_to_cubics, Affine, Remap, Transformed, MAX_LEN_PIECES};
-pub use snap::{SnapKind, SnapPoint};
+pub(crate) use route::{Knots, Route};
+pub use slots::Slot;
+pub use snap::{CrossingsNear, SnapKind, SnapPoint};
 
 /// A point or vector in millimetres.
 pub type Pt = [f64; 2];
@@ -158,6 +168,8 @@ pub enum CurveError {
     NotAnEnd,
     /// The stored node types are not one per node.
     NodeTypes,
+    /// The node numbers are not one per node.
+    NodeNumbers,
 }
 
 impl std::fmt::Display for CurveError {
@@ -204,6 +216,7 @@ impl std::fmt::Display for CurveError {
             CurveError::AlreadyEnd => write!(f, "the node is an end of the curve already"),
             CurveError::NotAnEnd => write!(f, "the node is not an end of an open curve"),
             CurveError::NodeTypes => write!(f, "the node types are not one per node"),
+            CurveError::NodeNumbers => write!(f, "the node numbers are not one per node"),
         }
     }
 }
@@ -247,6 +260,8 @@ pub struct Contour {
     /// The type of each node, or empty when none is stored: every node is then what its handles say. Read it with
     /// [`Contour::node_type`].
     types: Vec<NodeType>,
+    /// The permanent numbers of the nodes. Every operation here carries them.
+    numbers: Numbers,
 }
 
 impl Contour {
@@ -254,13 +269,14 @@ impl Contour {
         Contour::of(start, Vec::new(), false)
     }
 
-    /// The contour of these parts as they are, without node types: not checked ([`Contour::validate`]).
+    /// A new contour of these parts as they are, without node types: not checked ([`Contour::validate`]).
     pub fn of(start: Pt, segs: Vec<Seg>, closed: bool) -> Self {
         Contour {
             start,
             segs,
             closed,
             types: Vec::new(),
+            numbers: Numbers::default(),
         }
     }
 
@@ -283,6 +299,7 @@ impl Contour {
     fn push(&mut self, seg: Seg) {
         let end = self.segs.len();
         self.segs.push(seg);
+        self.numbers.grow(end + 1);
         if !self.types.is_empty() {
             self.types.push(NodeType::Corner);
             self.types[end] = self.read_type(end);
@@ -310,6 +327,7 @@ impl Contour {
         }
         last.set_to(start);
         self.closed = true;
+        self.numbers.shrink(self.segs.len() + 1);
         if !self.types.is_empty() {
             // the two ends are one node now, as its handles say
             self.types.truncate(self.segs.len());
@@ -344,6 +362,30 @@ impl Contour {
         self.segs.iter().all(|s| matches!(s, Seg::Line { .. }))
     }
 
+    /// The permanent numbers of the nodes.
+    pub fn numbers(&self) -> &Numbers {
+        &self.numbers
+    }
+
+    /// Puts `numbers` on the nodes, when they are as many.
+    pub(crate) fn renumber(&mut self, numbers: Numbers) {
+        if numbers.fit(self.node_count()) {
+            self.numbers = numbers;
+        }
+    }
+
+    /// Gives `out`, made from this contour, the numbers and the types of its nodes: node `from` went to `to` for each pair of
+    /// `nodes`, and the others are new.
+    fn carry(&self, out: &mut Contour, nodes: impl IntoIterator<Item = (usize, usize)> + Clone) {
+        self.carry_numbers(out, nodes.clone());
+        self.carry_types(out, nodes);
+    }
+
+    /// [`Contour::carry`] for the numbers alone, for an edit after which a node that stays has another type.
+    fn carry_numbers(&self, out: &mut Contour, nodes: impl IntoIterator<Item = (usize, usize)>) {
+        out.numbers = (self.numbers).carried(self.node_count(), out.node_count(), nodes);
+    }
+
     /// Node `n`'s position.
     pub fn node(&self, n: usize) -> Option<Pt> {
         (n < self.node_count()).then(|| self.seg_from(n))
@@ -363,6 +405,9 @@ impl Contour {
         }
         if !self.types.is_empty() && self.types.len() != self.node_count() {
             return Err(CurveError::NodeTypes);
+        }
+        if !self.numbers.fit(self.node_count()) {
+            return Err(CurveError::NodeNumbers);
         }
         Ok(())
     }
@@ -435,29 +480,7 @@ impl Contour {
     /// limit direction is used (towards the other handle, then the other end); an interior cusp
     /// has no tangent.
     pub fn tangent(&self, i: usize, t: f64) -> Option<Pt> {
-        let seg = *self.segs.get(i)?;
-        let from = self.seg_from(i);
-        let d = seg_deriv(from, &seg, t);
-        if len(d) > 1e-12 {
-            return Some(unit(d));
-        }
-        let at_end = t <= 0.0 || t >= 1.0;
-        if let (true, Seg::Cubic { c1, c2, to }) = (at_end, seg) {
-            // Limit direction at an end with a coincident handle. An interior cusp has none.
-            let dir = if t <= 0.0 {
-                if dist(c2, from) > 1e-12 {
-                    sub(c2, from)
-                } else {
-                    sub(to, from)
-                }
-            } else if dist(to, c1) > 1e-12 {
-                sub(to, c1)
-            } else {
-                sub(to, from)
-            };
-            return (len(dir) > 1e-12).then(|| unit(dir));
-        }
-        None
+        seg_tangent(self.seg_from(i), self.segs.get(i)?, t)
     }
 
     /// The exact circle of centre `c` and radius `r` (mm): two half arcs turning counter-clockwise from the point on its
@@ -569,6 +592,31 @@ pub(crate) fn seg_deriv(from: Pt, s: &Seg, t: f64) -> Pt {
             ]
         }
     }
+}
+
+/// [`Contour::tangent`] of one segment from `from`.
+pub(crate) fn seg_tangent(from: Pt, seg: &Seg, t: f64) -> Option<Pt> {
+    let d = seg_deriv(from, seg, t);
+    if len(d) > 1e-12 {
+        return Some(unit(d));
+    }
+    let at_end = t <= 0.0 || t >= 1.0;
+    if let (true, Seg::Cubic { c1, c2, to }) = (at_end, *seg) {
+        // Limit direction at an end with a coincident handle. An interior cusp has none.
+        let dir = if t <= 0.0 {
+            if dist(c2, from) > 1e-12 {
+                sub(c2, from)
+            } else {
+                sub(to, from)
+            }
+        } else if dist(to, c1) > 1e-12 {
+            sub(to, c1)
+        } else {
+            sub(to, from)
+        };
+        return (len(dir) > 1e-12).then(|| unit(dir));
+    }
+    None
 }
 
 pub(crate) fn sub(a: Pt, b: Pt) -> Pt {

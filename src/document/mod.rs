@@ -26,6 +26,8 @@ pub mod edit;
 mod gesture_end;
 pub mod journaled;
 pub(crate) mod label;
+mod linked;
+pub(crate) mod places;
 
 pub(crate) use derive::changes as derive_changes;
 pub use draft::Draft;
@@ -33,6 +35,8 @@ use edit::{Change, EditError};
 pub(crate) use gesture_end::FrameOf;
 pub use gesture_end::{GestureFailure, GesturesEnded};
 use journaled::LibrarySync;
+use linked::linked_changes;
+pub use places::Remade;
 
 /// Which part of the project an edit (or an undo/redo step) changed ("Drawing, rest and view" in the spec).
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,26 +80,6 @@ pub enum StepFailure {
     Invalid(EditError),
 }
 
-/// The typed changes that bring the results of the linked features (`shapes::linked`) up to date with `data`: empty when
-/// there is no linked feature or every result already follows its sources. The refresh runs on a private copy, which never
-/// reaches the journal; a refused refresh refuses the edit it follows ([`EditError::FollowUp`]), so every state an edit
-/// leaves has its results up to date.
-fn linked_changes(data: &ProjectData, memo: &mut shapes::linked::Memo) -> Vec<Change> {
-    #[cfg(test)]
-    if tests::fail_linked_refresh() {
-        // a refresh the journal refuses: the result names a shape that does not exist
-        return vec![Change::Shape(edit::ListEdit::Remove {
-            id: ObjectId::from_wire(999_999_999),
-        })];
-    }
-    if !shapes::linked::any(data) {
-        return Vec::new();
-    }
-    let mut refreshed = data.clone();
-    shapes::linked::refresh_with(&mut refreshed, memo);
-    derive_changes(data, &refreshed)
-}
-
 /// Edit versions of a scratch copy start here, so the memos of a preview never match a version the real project reaches later.
 const SCRATCH_VER: u64 = 1 << 63;
 
@@ -110,6 +94,12 @@ pub struct Document {
     edit_snap: Option<(u64, Arc<ProjectData>)>,
     /// An open typed gesture ([`Document::apply_continuous`]) and whether the project was dirty before it.
     gesture: Option<(Gesture, bool)>,
+    /// The shapes with tabs or a start that the open gesture changed, as they were before it.
+    places: places::Gesture,
+    /// What the steps since [`Document::take_follow_note`] last answered made of tabs and starts.
+    told: places::Told,
+    /// What the commands say of the step being written.
+    copies: places::Copies,
     /// Where the shapes lay when the open gesture first moved some, and what makes the sets for the sheet they end on
     /// ([`Document::follow_moves_at_end`]).
     moves: Option<(Boards, gesture_end::FollowMoves)>,
@@ -157,7 +147,7 @@ impl Document {
     pub fn new(mut file: ProjectFile, path: String) -> Document {
         crate::persistence::validate_and_normalize(&mut file.data);
         let mut linked = shapes::linked::Memo::default();
-        shapes::linked::refresh_with(&mut file.data, &mut linked);
+        places::refresh(&mut file.data, &mut linked);
         Document {
             file,
             hist: History::default(),
@@ -165,6 +155,9 @@ impl Document {
             edit_ver: 0,
             edit_snap: None,
             gesture: None,
+            places: Default::default(),
+            told: Default::default(),
+            copies: Default::default(),
             moves: None,
             runs: Vec::new(),
             deferred: Vec::new(),
@@ -286,12 +279,14 @@ impl Document {
         curves::check_points(&self.file.data, &changes)
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         let lost = curves::lost_curves(&self.file.data, &changes);
+        let mut told = places::keep(&self.file.data, &mut changes, &self.copies, None);
         // the kept working copy follows only the writes that report a change: drop it before any other
         if !changes.is_empty() {
             self.working = None;
         }
         let mut sel = self.sel.clone();
         let memo = &mut self.linked;
+        memo.before(&self.file.data);
         let changed = self
             .hist
             .record_followed(
@@ -300,7 +295,11 @@ impl Document {
                 label.map(str::to_string),
                 changes,
                 select,
-                |data| linked_changes(data, memo),
+                |data| {
+                    let mut after = linked_changes(data, memo, false);
+                    told.add(&places::keep_linked(data, &mut after, None));
+                    after
+                },
             )
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         self.sel = sel;
@@ -308,6 +307,7 @@ impl Document {
             self.bump();
             self.modified = true;
         }
+        self.told.add(&told);
         self.lost.extend(lost);
         Ok(changed)
     }
@@ -352,6 +352,17 @@ impl Document {
         curves::check_points(&self.file.data, &changes)
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         let lost = curves::lost_curves(&self.file.data, &changes);
+        if self.gesture.is_none() {
+            self.places = Default::default();
+            self.linked.begin();
+        }
+        let mut followed = self.places.clone();
+        places::keep(
+            &self.file.data,
+            &mut changes,
+            &self.copies,
+            Some(&mut followed),
+        );
         self.working = None;
         let mut sel = self.sel.clone();
         let (gesture, _) = self
@@ -360,12 +371,16 @@ impl Document {
         // the linked results follow this frame inside the same gesture, so the whole drag stays one step; a refused
         // refresh refuses the frame
         let memo = &mut self.linked;
+        memo.before(&self.file.data);
         let (changed, revised) = gesture
             .update(&mut self.file.data, &mut sel, changes, None, |data| {
-                linked_changes(data, memo)
+                let mut after = linked_changes(data, memo, true);
+                places::keep_linked(data, &mut after, Some(&mut followed));
+                after
             })
             .inspect_err(|e| self.refused = Some(e.clone()))?;
         self.sel = sel;
+        self.places = followed;
         if revised {
             self.bump();
         }
@@ -388,6 +403,7 @@ impl Document {
             self.runs.clear();
             // what followed is taken back with the gesture: nothing to say about it
             self.followed = None;
+            self.places = Default::default();
             let mut sel = self.sel.clone();
             match gesture.cancel(&mut self.file.data, &mut sel) {
                 Ok((c, revised)) => {
@@ -437,6 +453,8 @@ impl Document {
         };
         self.working = None;
         self.runs.clear();
+        let places = std::mem::take(&mut self.places);
+        self.told.add(&places.told());
         let sel = self.sel.clone();
         match gesture.commit(&mut self.hist, &mut self.file.data, &sel) {
             Ok(true) => self.gestures_ended.steps += 1,
@@ -653,7 +671,8 @@ impl Document {
         }
         let lost = curves::lost_note(&self.file.data, std::mem::take(&mut self.lost));
         let unlinked = self.linked.unlinked_note(&self.file.data);
-        let all = [self.followed.take(), lost, unlinked];
+        let told = std::mem::take(&mut self.told).note();
+        let all = [self.followed.take(), told, lost, unlinked];
         let all: Vec<String> = all.into_iter().flatten().collect();
         (!all.is_empty()).then(|| all.join("\n"))
     }
@@ -691,6 +710,9 @@ impl Document {
             edit_ver: self.edit_ver | SCRATCH_VER,
             edit_snap: None,
             gesture: None,
+            places: Default::default(),
+            told: Default::default(),
+            copies: Default::default(),
             moves: None,
             runs: Vec::new(),
             deferred: Vec::new(),

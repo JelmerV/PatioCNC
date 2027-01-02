@@ -1459,7 +1459,7 @@ mod tests {
         }
         assert_eq!(label(&d, &e), "Move 2 shapes");
         let mut e = d.clone();
-        e.loops[0].start = Some(0.4);
+        e.loops[0].start = shapes::places::round(&e.loops[0], 0.4);
         assert_eq!(label(&d, &e), "Move start point of rectangle");
         assert_eq!(label(&e, &d), "Reset start point of rectangle");
     }

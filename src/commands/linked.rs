@@ -18,13 +18,19 @@ fn place(
     label: &str,
     f: impl FnOnce(&mut crate::model::ProjectData) -> Placed,
 ) -> Result<Outcome<Placed>, EditError> {
-    let (placed, changes) = derived(doc.data(), f);
+    doc.end_continuous();
+    // a text along an outline of the feature follows it in this step
+    let (placed, changes, sets) = derived(doc.data(), f);
     // a refused feature leaves the project as it was, whatever the helper touched on its working copy
     let Ok(outlines) = placed else {
         return Ok(outcome(doc, placed, Changed::default()));
     };
     // the selection is part of the step: undoing the feature puts the earlier selection back
-    let changed = doc.apply_selecting(Some(label), changes, Some(outlines.clone()))?;
+    let selected = Some(outlines.clone());
+    let changed = doc.remaking(sets.remade, |doc| {
+        doc.apply_selecting(Some(label), changes, selected)
+    })?;
+    doc.note_followed(sets.note, false);
     Ok(outcome(doc, Ok(outlines), changed))
 }
 

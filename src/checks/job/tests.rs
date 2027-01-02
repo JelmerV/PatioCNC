@@ -298,6 +298,7 @@ fn what_the_drawing_says_is_not_said_again_of_the_program() {
     let mut d = job();
     d.loops[0]
         .pts
+        .moving()
         .iter_mut()
         .step_by(2)
         .for_each(|x| *x -= 40_000);

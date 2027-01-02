@@ -70,7 +70,9 @@ pub(super) fn check(c: &Contour) {
 }
 
 fn untyped(c: &Contour) -> Contour {
-    Contour::of(c.start, c.segs.clone(), c.closed)
+    let mut c = c.clone();
+    c.forget_types();
+    c
 }
 
 fn near(a: Pt, b: Pt) -> bool {

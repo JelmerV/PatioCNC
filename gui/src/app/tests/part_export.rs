@@ -240,8 +240,7 @@ fn a_turned_part_with_tabs_and_a_live_array_is_whole_in_the_editor() {
                 d.parts[0].tabs.push(patiocnc_core::model::PartTabPt {
                     op: d.ops[1].id,
                     s: shape.id,
-                    x: shape.pts[0] as f64 / shapes::S,
-                    y: shape.pts[1] as f64 / shapes::S,
+                    place: patiocnc_core::model::Place::new(1, 0.0),
                 });
             });
         }

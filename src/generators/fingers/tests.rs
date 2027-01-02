@@ -66,7 +66,7 @@ fn project() -> ProjectFile {
     )
     .unwrap();
     for l in &mut c {
-        for p in l.pts.chunks_mut(2) {
+        for p in l.pts.moving().chunks_mut(2) {
             p[0] += p[0] / 10;
         }
     }
@@ -84,8 +84,7 @@ fn project() -> ProjectFile {
     if let Some(v) = d.ops[0].p.tab_pts.as_mut() {
         v.push(TabPt {
             s: first,
-            u: 0.5,
-            v: 1.0,
+            place: crate::model::Place::new(3, 0.5),
         });
     }
     f
@@ -315,7 +314,7 @@ fn a_refit_keeps_what_the_person_set_on_a_plate() {
         l.name = "Side".into();
         l.lock = true;
         l.hide = true;
-        l.start = Some(0.25);
+        l.start = crate::shapes::places::round(l, 0.25);
         l.arr = Some(4);
     }
     let before = d.clone();
@@ -343,5 +342,125 @@ fn a_refit_keeps_what_the_person_set_on_a_plate() {
             (l.id, &l.ops, l.grp, l.lay),
             (old.id, &old.ops, old.grp, old.lay)
         );
+    }
+}
+
+/// Plates with tabs of two operations and a start get finger joints and then another thickness, loose or in a group in a group that was
+/// mirrored and turned first: where everything is on the stock.
+fn cut_with_tabs(grouped: bool, turn: f64) -> (Vec<[f64; 2]>, Option<String>) {
+    use crate::commands::{self, groups, modify};
+    use crate::settings::FieldValue;
+    use crate::shapes::{self, places};
+    use crate::tools::{fingers, ShapeTool, ToolContext};
+    let mut f = shapes::blank_project();
+    f.data.stock.t = 12.0;
+    let tool = f.data.tools[0].id.clone();
+    for id in [1, 2] {
+        let mut p = shapes::default_op_params(&tool);
+        (p.tabs, p.tab_pts) = (true, Some(vec![]));
+        f.data.ops.push(crate::model::Operation {
+            id: crate::ids::OperationId::from_wire(id).unwrap(),
+            name: String::new(),
+            p,
+        });
+    }
+    let mut doc = Document::new(f, String::new());
+    let rects = [[0.0, 0.0, 100.0, 50.0], [120.0, 10.0, 190.0, 90.0]].map(|b| {
+        let (a, b, radius) = ([b[0], b[1]], [b[2], b[3]], 0.0);
+        let drawn = shapes::Drawing::Rect { a, b, radius };
+        drawn.shape().expect("a rectangle")
+    });
+    let ids = commands::add_shapes(&mut doc, None, rects.into())
+        .unwrap()
+        .value;
+    commands::scripted::run(&mut doc, None, |d| {
+        let ProjectData { ops, loops, .. } = d;
+        for l in loops.iter_mut() {
+            l.start = places::round(l, 0.9);
+            for (o, shares) in ops.iter_mut().zip([[0.05, 0.4, 0.7], [0.2, 0.55, 0.97]]) {
+                l.add_operation(o.id);
+                let at = shares.map(|s| TabPt {
+                    s: l.id,
+                    place: places::round(l, s).unwrap(),
+                });
+                o.p.tab_pts.get_or_insert_default().extend(at);
+            }
+        }
+    })
+    .unwrap();
+    let mut sel: crate::selection::Selection = ids.into_iter().collect();
+    if grouped {
+        groups::group(&mut doc, &sel).unwrap();
+        let other = shapes::new_ellipse([300.0, 0.0], [320.0, 20.0], None);
+        sel = doc.selection().clone();
+        sel.extend(
+            commands::add_shapes(&mut doc, None, vec![other])
+                .unwrap()
+                .value,
+        );
+        groups::group(&mut doc, &sel).unwrap();
+        sel = doc.selection().clone();
+    }
+    let at = |deg, doc: &mut Document| {
+        modify::rotate(doc, &sel, [80.0, 40.0], deg).unwrap();
+    };
+    let flip = |doc: &mut Document| {
+        // (about a line of its own, wherever the middle of the selection is)
+        commands::scripted::run(doc, None, |d| {
+            if grouped {
+                crate::parts::mirror_instances_about(d, &sel, true, [80.0, 40.0]);
+            } else {
+                shapes::mirror_selection_about(&mut d.loops, &mut d.ops, &sel, true, [80.0, 40.0]);
+            }
+        })
+        .unwrap();
+    };
+    flip(&mut doc);
+    at(turn, &mut doc);
+    doc.set_selection(sel.clone());
+    assert_eq!(doc.take_follow_note(), None);
+    let mut v = crate::settings::Values::defaults(fingers::FIELDS);
+    for (k, x) in [
+        (fingers::RIGHT, fingers::SLOTS),
+        (fingers::TOP, fingers::TABS),
+    ] {
+        v.set(k, FieldValue::Choice(x), &Default::default())
+            .unwrap();
+    }
+    let plan = fingers::FINGERS.plan(&ToolContext::of(&doc), &v).unwrap();
+    commands::tools::commit(&mut doc, &plan).unwrap();
+    for t in [9.0, 7.0] {
+        let mut s = doc.data().stock.clone();
+        s.t = t;
+        assert_eq!(set_stock(&mut doc, s, false).unwrap().value, None);
+    }
+    let e = crate::expand::for_cutting(doc.data());
+    let d = &e.data;
+    let mut out: Vec<[f64; 2]> = vec![];
+    for l in d.loops.iter().filter(|l| l.start.is_some()) {
+        out.extend(places::start_point(l));
+        for o in &d.ops {
+            let own = o.p.tab_pts.iter().flatten().filter(|t| t.s == l.id);
+            out.extend(own.map(|t| places::point_at(l, &t.place).unwrap().0));
+        }
+    }
+    out.sort_by(|a, b| a[0].total_cmp(&b[0]).then(a[1].total_cmp(&b[1])));
+    (out, doc.take_follow_note())
+}
+
+#[test]
+fn tabs_of_finger_joints_in_a_mirrored_group_are_where_those_of_loose_ones_are() {
+    for turn in [0.0, 90.0, 180.0] {
+        let (loose, said) = cut_with_tabs(false, turn);
+        let (grouped, also) = cut_with_tabs(true, turn);
+        assert_eq!((said, also), (None, None));
+        assert_eq!((loose.len(), grouped.len()), (14, 14), "{turn}");
+        for p in &loose {
+            let near = |q: &&[f64; 2]| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.01;
+            assert!(
+                grouped.iter().any(|q| near(&q)),
+                "{turn}: {p:?} of {loose:?} in {grouped:?}"
+            );
+        }
     }
 }

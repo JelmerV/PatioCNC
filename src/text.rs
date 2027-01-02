@@ -2,16 +2,18 @@
 //! so the holes of letters like O and A are separate shapes inside the outer one).
 //!
 //! Here: how a text is set (`TextStyle`). `outline` sets it, `along` bends it round a circle or along a shape, `affine` finds and
-//! applies the move it has had since, and `relay` sets the text of a group again.
+//! applies the move it has had since, `letters` finds the outlines that stay when it is set again, and `relay` sets the text of a group again.
 
 mod affine;
 mod along;
+pub(crate) mod letters;
 mod outline;
 mod relay;
 
 pub use affine::{apply_affine, fit_affine, Affine};
 pub use along::along_shape;
 pub(crate) use along::bend;
+pub use letters::Letter;
 pub use outline::{name_bitmap, pair_kerning, text_loops, with_shadow};
 pub use relay::{relay_group, shape_path, RelayFont};
 

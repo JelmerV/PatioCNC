@@ -14,6 +14,7 @@ mod format;
 mod gaps;
 mod normalize;
 mod old_air_cut;
+mod places;
 mod report;
 mod save;
 
@@ -286,7 +287,7 @@ fn a_new_project_has_z0_on_the_bed_and_an_opened_one_keeps_its_own() {
     assert_eq!(back.data.stock, new.data.stock);
     // a file that says nothing, or says the stock top (every upstream project), is still cut from the stock top
     for zm in ["", r#","zm":"top","zh":0"#] {
-        for app in [r#""putia-cnc""#, r#""patio-cnc","v":7"#] {
+        for app in [r#""putia-cnc""#, r#""patio-cnc","v":8"#] {
             let text =
                 format!(r#"{{"app":{app},"data":{{"stock":{{"w":100,"h":50,"t":6{zm}}}}}}}"#);
             assert_eq!(
@@ -300,9 +301,9 @@ fn a_new_project_has_z0_on_the_bed_and_an_opened_one_keeps_its_own() {
 
 #[test]
 fn a_minimal_file_loads_with_defaults() {
-    let text = r#"{"app":"patio-cnc","v":7,"data":{"stock":{"w":100,"h":50,"t":6}}}"#;
+    let text = r#"{"app":"patio-cnc","v":8,"data":{"stock":{"w":100,"h":50,"t":6}}}"#;
     let f = load_project(text).unwrap();
-    assert_eq!((f.v, f.name.as_str()), (7, ""));
+    assert_eq!((f.v, f.name.as_str()), (8, ""));
     let d = &f.data;
     assert_eq!((d.stock.w, d.stock.h, d.stock.t), (100.0, 50.0, 6.0));
     assert_eq!(
@@ -400,23 +401,19 @@ fn load_repairs_dangling_references() {
     p.tab_pts = Some(vec![
         TabPt {
             s: ObjectId::from_wire(3),
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         },
         TabPt {
             s: ObjectId::from_wire(99),
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         },
         TabPt {
             s: ObjectId::NONE,
-            u: 0.5,
-            v: 1.0,
+            place: patiocnc_core::model::Place::new(3, 0.5),
         },
         TabPt {
             s: ObjectId::from_wire(EXPANDED_ID + 3),
-            u: 0.5,
-            v: 1.0,
+            place: patiocnc_core::model::Place::new(3, 0.5),
         },
     ]);
     d.ops.push(Operation {
@@ -428,8 +425,7 @@ fn load_repairs_dangling_references() {
     let mut q = p;
     q.tab_pts = Some(vec![TabPt {
         s: ObjectId::from_wire(3),
-        u: 0.0,
-        v: 0.5,
+        place: patiocnc_core::model::Place::new(4, 0.5),
     }]);
     d.ops.push(Operation {
         id: OperationId::from_wire(2).unwrap(),
@@ -453,8 +449,7 @@ fn load_repairs_dangling_references() {
         Some(
             &[TabPt {
                 s: ObjectId::from_wire(3),
-                u: 0.5,
-                v: 0.0
+                place: patiocnc_core::model::Place::new(1, 0.5),
             }][..]
         )
     );

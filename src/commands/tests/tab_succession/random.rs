@@ -82,7 +82,7 @@ fn drawing(r: &mut Rng) -> (Document, Vec<ObjectId>) {
         l.lay = lay.map(LayerId::from_wire);
         l.ops = ops.into_iter().map(op).collect();
         let start = (r.unit(), r.below(2) == 0 && l.closed());
-        l.start = start.1.then_some(start.0);
+        l.start = shapes::places::round(l, start.0).filter(|_| start.1);
     }
     let mut d = doc();
     let ids = crate::commands::run(&mut d, None, |d| {
@@ -127,9 +127,8 @@ type Tabs = Vec<(ObjectId, Pt)>;
 fn tabs(d: &ProjectData, k: usize) -> Tabs {
     let at = |t: &TabPt| {
         let l = d.loops.iter().find(|l| l.id == t.s).expect("its shape");
-        let b = shapes::bbox(l).expect("a box");
-        let p = [b[0] + t.u * (b[2] - b[0]), b[1] + t.v * (b[3] - b[1])];
-        (t.s, p)
+        let at = shapes::places::point_at(l, &t.place);
+        (t.s, at.expect("a place").0)
     };
     d.ops[k].p.tab_pts.iter().flatten().map(at).collect()
 }
@@ -140,12 +139,18 @@ struct Says<'a> {
     goes: &'a dyn Fn(&LoopData, OperationId, Pt) -> bool,
 }
 
+/// Whether `q` is where the place `p` of an old outline is on `l`, which came of it.
+fn goes_to(l: &LoopData, p: Pt, q: Pt) -> bool {
+    let near = on(l, p);
+    apart(near, q) < if apart(near, p) < 0.02 { 0.02 } else { 9.0 }
+}
+
 /// Contract 6 for one edit. Returns how many tabs went to another shape.
 fn check(before: &ProjectData, after: &ProjectData, says: &Says, what: &str) -> usize {
     let old = |id| before.loops.iter().find(|l| l.id == id).expect("there");
     let new = |id| after.loops.iter().find(|l| l.id == id).expect("there");
-    // the place on `y` of a tab that was at `p`
-    let there = |y: ObjectId, p: Pt, q: Pt| apart(on(new(y), p), q) < 0.02;
+    // the place on `y` of a tab that was at `p`: there while the outline is, and else on what came in the place of that part
+    let there = |y: ObjectId, p: Pt, q: Pt| goes_to(new(y), p, q);
     let mut moved = 0;
     for k in 0..before.ops.len() {
         let mut olds = tabs(before, k);
@@ -184,11 +189,15 @@ fn check(before: &ProjectData, after: &ProjectData, says: &Says, what: &str) -> 
             continue;
         };
         assert!(now.closed() || now.start.is_none(), "{what}: an open start");
-        if let Some(f) = l.start.filter(|_| now.closed()) {
-            let was = shapes::point_at_fraction(l, f).expect("closed");
-            let f = now.start.expect("keeps its start");
-            let is = shapes::point_at_fraction(now, f).expect("closed");
-            assert!(apart(on(now, was), is) < 0.02, "{what}: the start moved");
+        if let Some(was) = shapes::places::start_point(l).filter(|_| now.closed()) {
+            match shapes::places::start_point(now) {
+                Some(is) => assert!(goes_to(now, was, is), "{what}: the start moved"),
+                // (an outline can be opened and closed again by what it joins)
+                None => assert!(
+                    (says.goes)(l, before.ops[0].id, was),
+                    "{what}: the start is gone"
+                ),
+            }
         }
     }
     moved
@@ -298,8 +307,12 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                     goes: &goes,
                 };
                 let edited = |id| {
-                    let of =
-                        |e: &PlanEdit| matches!(e, PlanEdit::Replace { id: x, .. } if *x == id);
+                    // (one that stays can take the start of its duplicate)
+                    let of = |e: &PlanEdit| match e {
+                        PlanEdit::Replace { id: x, .. } => *x == id,
+                        PlanEdit::Remove { to, .. } => *to == Removed::Into(id),
+                        _ => false,
+                    };
                     plan.edits.iter().any(of)
                 };
                 for l in after.loops.iter().filter(|l| !edited(l.id)) {
@@ -336,15 +349,15 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                     .position(|l| l.id == one)
                     .expect("there");
                 let near = on(&l, [180.0 + 80.0 * r.unit(), 80.0 * r.unit()]);
-                let Some(plan) = plan_trim(&before.loops, k, near) else {
+                let Ok(plan) = plan_trim(&l, &before.loops, k, near) else {
                     continue;
                 };
-                let pieces = trimmed_shapes(&l, &plan);
+                let pieces = plan.pieces.clone();
                 if pieces.iter().any(|p| p.pts == l.pts) {
                     // a sliver under the resolution of the points
                     continue;
                 }
-                trim::trim(&mut d, one, pieces.clone()).expect("trims");
+                trim::trim(&mut d, one, plan).expect("trims");
                 let after = d.data();
                 let changed = |l: &&LoopData| !before.loops.contains(l);
                 let became = |x: &LoopData| -> Vec<ObjectId> {
@@ -356,7 +369,7 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                     to.map(|l| l.id).collect()
                 };
                 let cut_away = |x: &LoopData, _: OperationId, p: Pt| {
-                    x.id == one && pieces.iter().all(|l| apart(on(l, p), p) > 0.1)
+                    x.id == one && pieces.iter().all(|l| apart(on(l, p), p) > 0.01)
                 };
                 let says = Says {
                     became: &became,
@@ -436,7 +449,7 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
 #[test]
 fn every_tool_says_what_became_of_the_shapes_it_changes() {
     // the tools of contract 6 that still replace a shape by new ones
-    let mut remade = BTreeSet::new();
+    let (mut joined, mut remade) = (BTreeSet::new(), BTreeSet::new());
     let mut into = 0;
     for seed in 1..=12u64 {
         let mut r = Rng(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15));
@@ -492,6 +505,9 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
                                 assert!(to.is_some_and(|to| holds(to, l)), "{id:?}: {:?}", l.id);
                                 into += 1;
                             }
+                            Removed::Joined => {
+                                joined.insert(id.0);
+                            }
                             Removed::Remade => {
                                 remade.insert(id.0);
                             }
@@ -504,7 +520,8 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
         }
     }
     assert!(into > 0);
-    let known = ["combine", "corners", "fingers", "offset"];
+    assert_eq!(joined.into_iter().collect::<Vec<_>>(), ["corners"]);
+    let known = ["combine", "offset"];
     assert_eq!(remade.into_iter().collect::<Vec<_>>(), known);
 }
 

@@ -20,6 +20,7 @@ use patiocnc_core::ids;
 use patiocnc_core::ids::LayerId;
 use patiocnc_core::ids::ObjectId;
 use patiocnc_core::ids::OperationId;
+use patiocnc_core::model::Points;
 use patiocnc_core::model::{
     Clamp, GridArray, Layer, LoopData, Machine, Operation, PartDef, PartInstance, ProjectData,
     Units,
@@ -223,7 +224,7 @@ fn geometry_transform_inverse_and_translation_invariance() {
 
         let mut with_start = orig.clone();
         if with_start.closed() {
-            with_start.start = Some(r.f(0.05, 0.95));
+            with_start.start = shapes::places::round(&with_start, r.f(0.05, 0.95));
         }
         let placed = parts::shape_world(&inst, &with_start);
         let unplaced = parts::shape_local(&inst, &placed);
@@ -238,8 +239,8 @@ fn geometry_transform_inverse_and_translation_invariance() {
         }
         if let (Some(f0), Some(f1)) = (with_start.start, unplaced.start) {
             if let (Some(p0), Some(p1)) = (
-                shapes::point_at_fraction(&with_start, f0),
-                shapes::point_at_fraction(&unplaced, f1),
+                shapes::places::point_at(&with_start, &f0).map(|p| p.0),
+                shapes::places::point_at(&unplaced, &f1).map(|p| p.0),
             ) {
                 assert!(
                     (p0[0] - p1[0]).hypot(p0[1] - p1[1]) <= 0.02,
@@ -382,32 +383,39 @@ fn geometry_degenerate_empty_and_overflow_coordinates_never_panic() {
         LoopData::default(),
         LoopData {
             c: 1,
-            pts: vec![1000],
+            pts: Points::new(vec![1000]),
             ..Default::default()
         }, // odd-length slice
         LoopData {
             c: 1,
-            pts: vec![1000, 2000],
+            pts: Points::new(vec![1000, 2000]),
             ..Default::default()
         }, // 1 point
         LoopData {
             c: 1,
-            pts: vec![0, 0, 0, 0, 0, 0],
+            pts: Points::new(vec![0, 0, 0, 0, 0, 0]),
             ..Default::default()
         }, // zero-area closed
         LoopData {
             c: 0,
-            pts: vec![5000, 5000, 5000, 5000],
+            pts: Points::new(vec![5000, 5000, 5000, 5000]),
             ..Default::default()
         }, // zero-length open
         LoopData {
             c: 1,
-            pts: vec![i64::MAX / 4, 0, i64::MAX / 4, i64::MAX / 4, 0, i64::MAX / 4],
+            pts: Points::new(vec![
+                i64::MAX / 4,
+                0,
+                i64::MAX / 4,
+                i64::MAX / 4,
+                0,
+                i64::MAX / 4,
+            ]),
             ..Default::default()
         },
         LoopData {
             c: 1,
-            pts: vec![i64::MIN / 4, i64::MIN / 4, 0, i64::MIN / 4, 0, 0],
+            pts: Points::new(vec![i64::MIN / 4, i64::MIN / 4, 0, i64::MIN / 4, 0, 0]),
             ..Default::default()
         },
     ];
@@ -423,9 +431,9 @@ fn geometry_degenerate_empty_and_overflow_coordinates_never_panic() {
         let _ = shapes::touches_box(l, [-10.0, -10.0, 10.0, 10.0]);
         let _ = shapes::inside_box(l, [-10.0, -10.0, 10.0, 10.0]);
         let _ = shapes::nearest_on_loop(l, [0.0, 0.0]);
-        let _ = shapes::point_at_fraction(l, 0.5);
-        let _ = shapes::point_at_fraction(l, f64::NAN);
-        let _ = shapes::fraction_at(l, [0.0, 0.0]);
+        let _ = shapes::places::point_round(l, 0.5);
+        let _ = shapes::places::point_round(l, f64::NAN);
+        let _ = shapes::places::nearest(l, [0.0, 0.0]);
         let p = l.path();
         let _ = clip::simplify_even_odd(std::slice::from_ref(&p));
         let _ = clip::offset(std::slice::from_ref(&p), 1000.0, 10.0);
@@ -1036,38 +1044,6 @@ mod reference {
         ring.last().copied()
     }
 
-    pub fn fraction_at(l: &LoopData, p: [f64; 2]) -> Option<(f64, [f64; 2])> {
-        if !l.closed() || l.pt.is_some() || l.pts.len() < 6 {
-            return None;
-        }
-        let ring = ring_mm(l);
-        let total: f64 = ring
-            .windows(2)
-            .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
-            .sum();
-        if total <= 0.0 {
-            return None;
-        }
-        let (mut best, mut along, mut walked) = ((f64::INFINITY, 0.0, ring[0]), 0.0, 0.0);
-        for w in ring.windows(2) {
-            let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
-            let len2 = dx * dx + dy * dy;
-            let t = if len2 > 0.0 {
-                (((p[0] - w[0][0]) * dx + (p[1] - w[0][1]) * dy) / len2).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let q = [w[0][0] + dx * t, w[0][1] + dy * t];
-            let d = (p[0] - q[0]).hypot(p[1] - q[1]);
-            if d < best.0 {
-                best = (d, walked + t * len2.sqrt(), q);
-                along = best.1;
-            }
-            walked += len2.sqrt();
-        }
-        Some(((along / total).rem_euclid(1.0), best.2))
-    }
-
     pub fn point_in_loop(l: &LoopData, p: [f64; 2]) -> bool {
         if !l.closed() {
             return false;
@@ -1178,7 +1154,7 @@ mod reference {
 
 fn raw_loop(pts: &[[i64; 2]], closed: bool) -> LoopData {
     LoopData {
-        pts: pts.iter().flat_map(|p| [p[0], p[1]]).collect(),
+        pts: Points::new(pts.iter().flat_map(|p| [p[0], p[1]]).collect()),
         c: u8::from(closed),
         ..LoopData::default()
     }
@@ -1317,10 +1293,16 @@ fn geometry_queries_match_pre_r5_reference_on_adversarial_corpus() {
                 "nearest_on_loop {ctx}"
             );
             assert_eq!(
-                reference::fraction_at(l, p),
-                shapes::fraction_at(l, p),
-                "fraction_at {ctx}"
+                shapes::places::nearest(l, p).is_some(),
+                bits(shapes::nearest_on_loop(l, p)).is_some() && l.pts.count() > 1,
+                "nearest place {ctx}"
             );
+            if let Some(at) = shapes::places::nearest(l, p) {
+                let (q, _) = shapes::places::point_at(l, &at).expect("a place");
+                let (_, d, _) = shapes::nearest_on_loop(l, p).expect("an outline");
+                let far = (q[0] - p[0]).hypot(q[1] - p[1]);
+                assert!((far - d).abs() < 1e-6, "nearest place {ctx}");
+            }
             let half = (pi % 7) as f64 * 0.3 + 1e-6;
             let rbox = [p[0] - half, p[1] - half, p[0] + half, p[1] + half];
             assert_eq!(
@@ -1346,12 +1328,21 @@ fn geometry_queries_match_pre_r5_reference_on_adversarial_corpus() {
         ] {
             let (want, got) = (
                 reference::point_at_fraction(l, f),
-                shapes::point_at_fraction(l, f),
+                shapes::places::point_round(l, f),
             );
-            assert_eq!(
-                want.map(|q| q.map(f64::to_bits)),
-                got.map(|q| q.map(f64::to_bits)),
-                "point_at_fraction loop {li} f={f}"
+            let Some(want) = want else {
+                // (a ring of two points has edges to be on)
+                let none = got.is_none() || !l.closed() || l.pts.count() < 3;
+                assert!(none, "point_round loop {li} f={f}");
+                continue;
+            };
+            let got = got.expect("a point");
+            // the share of an edge is kept to a billionth, and some of these edges are kilometres long
+            let b = shapes::bbox(l).expect("a box");
+            let near = 1e-6 + 1e-9 * (b[2] - b[0]).hypot(b[3] - b[1]);
+            assert!(
+                (want[0] - got[0]).hypot(want[1] - got[1]) < near,
+                "point_round loop {li} f={f}: {want:?} {got:?}"
             );
         }
     }
@@ -1372,7 +1363,7 @@ fn shapes_pick_matches_pre_r5_reference_on_ties_and_tolerance_boundaries() {
         shapes::new_poly(&[[0.0, 0.001], [100.0, 0.001]], false, None).expect("line one unit up"),
     ];
     let mut shifted = base.clone();
-    for v in shifted.pts.iter_mut().step_by(2) {
+    for v in shifted.pts.moving().iter_mut().step_by(2) {
         *v += 1; // one integer unit (1 µm) to the right: near-equal distances everywhere
     }
     loops.push(shifted);
@@ -1461,7 +1452,7 @@ fn reference_pick_feature(d: &ProjectData, p: [f64; 2], tol: f64) -> Option<(u64
 /// The pre-R5 `parts::shape_world` (per-point `to_world`, allocating reversal).
 fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
     let mut o = l.clone();
-    for c in o.pts.as_chunks_mut::<2>().0 {
+    for c in o.pts.moving().as_chunks_mut::<2>().0 {
         let w = parts::to_world(inst, [c[0] as f64 / S, c[1] as f64 / S]);
         c[0] = (w[0] * S).round() as i64;
         c[1] = (w[1] * S).round() as i64;
@@ -1475,7 +1466,7 @@ fn reference_shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
             .map(|c| [c[0], c[1]])
             .collect();
         v.reverse();
-        o.pts = v.into_iter().flatten().collect();
+        o.pts = Points::new(v.into_iter().flatten().collect());
     }
     o
 }
@@ -1908,8 +1899,8 @@ fn parts_pick_tolerance_boundary_and_rounded_world_aabb_pruning() {
         let part = parts::part_of(&d, i).expect("part");
         for pl in &part.loops {
             assert_eq!(
-                parts::shape_world(i, pl).pts,
-                reference_shape_world(i, pl).pts,
+                *parts::shape_world(i, pl).pts,
+                *reference_shape_world(i, pl).pts,
                 "instance {}",
                 i.id
             );

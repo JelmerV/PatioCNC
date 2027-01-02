@@ -64,15 +64,15 @@ pub(super) fn outlines(
     f: &Feature,
     d: &ProjectData,
     frame: &Frame,
-) -> Result<Vec<Vec<Path>>, &'static str> {
+) -> Result<Vec<Vec<LoopData>>, &'static str> {
     if matches!(frame, Frame::Drawing) {
-        return Ok(vec![f.contours(d)?]);
+        return Ok(vec![f.made(d)?]);
     }
     let Some(place) = frame.moved() else {
-        return Ok(vec![f.contours_at(d, frame)?]);
+        return Ok(vec![f.made_at(d, frame)?]);
     };
     let there = match f {
-        Feature::InlayPlug { .. } => f.contours_at(d, frame)?,
+        Feature::InlayPlug { .. } => f.made_at(d, frame)?,
         _ => {
             let sources: HashSet<ObjectId> = f.sources().collect();
             let from: Vec<LoopData> = (d.loops.iter().filter(|l| sources.contains(&l.id)))
@@ -92,14 +92,14 @@ pub(super) fn outlines(
                 loops: to,
                 ..blank_project().data
             };
-            let made = (f[0].linked.iter()).try_fold(vec![], |_, f| f.contours(&at))?;
-            made.into_iter().map(|p| lowered(place, p)).collect()
+            let made = (f[0].linked.iter()).try_fold(vec![], |_, f| f.made(&at))?;
+            made.iter().map(|l| shape_local(place, l)).collect()
         }
     };
     if super::kept::on_sheet(f, d) {
         return Ok(vec![there]);
     }
-    let own = f.contours_at(d, &Frame::Drawing);
+    let own = f.made_at(d, &Frame::Drawing);
     Ok(std::iter::once(there).chain(own).collect())
 }
 
@@ -109,7 +109,7 @@ pub(super) fn in_opened(
     f: &Feature,
     d: &ProjectData,
     at: &PartInstance,
-) -> Result<Vec<Path>, &'static str> {
+) -> Result<Vec<LoopData>, &'static str> {
     let sources: HashSet<ObjectId> = f.sources().collect();
     let from: Vec<LoopData> = (d.loops.iter().filter(|l| sources.contains(&l.id)))
         .cloned()
@@ -128,8 +128,8 @@ pub(super) fn in_opened(
         loops: to,
         ..blank_project().data
     };
-    let made = (own[0].linked.iter()).try_fold(vec![], |_, f| f.contours(&own_drawing))?;
-    Ok(made.into_iter().map(|p| raised(at, p)).collect())
+    let made = (own[0].linked.iter()).try_fold(vec![], |_, f| f.made(&own_drawing))?;
+    Ok(made.iter().map(|l| shape_world(at, l)).collect())
 }
 
 /// A closed outline (1/1000 mm) on the stock brought into the coordinates of the group `inst` places, as `parts::shape_local` does.
@@ -391,7 +391,7 @@ pub(crate) fn drawn_otherwise(
 
 /// The settings of the features in `groups` for shapes that go out of a group (`out`: from its coordinates onto the stock, as `inst`
 /// places them) or into one. `from` and `to` are the shapes before and after, with the same ids. A result is made again from the
-/// settings, so what they say of places, angles and corners has to go along. The outlines need not come out the same when
+/// settings, so what they say of places and angles has to go along. The outlines need not come out the same when
 /// the group is turned or mirrored: the caller looks ([`invalid_in`]).
 pub(crate) fn carry(
     groups: &mut [ShapeGroup],
@@ -411,11 +411,6 @@ pub(crate) fn carry(
         let b = bbox(&loops[shape(loops, id)?])?;
         Some([(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0])
     };
-    if inst.mirror {
-        for l in to {
-            super::super::numbers::mirrored(groups, l);
-        }
-    }
     for f in groups.iter_mut().filter_map(|g| g.linked.as_mut()) {
         match f {
             Feature::Tile { fill } => {
@@ -531,7 +526,7 @@ fn renumber_plug(d: &mut ProjectData, id: i64, f: &Feature) -> bool {
         return false;
     };
     for (slot, first) in slots.into_iter().zip(firsts) {
-        d.loops[slot].pts.rotate_left(2 * first);
+        d.loops[slot].pts.start_at(first);
     }
     true
 }

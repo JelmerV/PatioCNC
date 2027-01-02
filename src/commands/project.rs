@@ -1,14 +1,13 @@
 //! Project-level commands (Ext 2b-1, 2b-2): the machine and cutter choices, operation presets, layers, notes and the inlay
 //! pair. Each makes one step; the machine copy and cutter reassignment are typed changes of their own fields.
 
-use crate::ids::ObjectId;
 use crate::selection::Selection;
 
 use super::{commit, run, update_operations, Outcome};
 use crate::document::edit::{Change, EditError};
 use crate::document::Document;
 use crate::i18n::tr;
-use crate::ids::{LayerId, OperationId};
+use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::Machine;
 use crate::model::Tool;
 
@@ -162,11 +161,7 @@ pub fn set_stock(
     continuous: bool,
 ) -> Result<Outcome<Option<String>>, EditError> {
     let f = |d: &mut crate::model::ProjectData| crate::sheets::set_first_stock(d, stock);
-    if continuous {
-        super::run_continuous(doc, None, f)
-    } else {
-        run(doc, None, f)
-    }
+    super::on_working_copy(doc, None, continuous, f)
 }
 
 /// Links operation `id` to preset `name` (the preset was just saved from it).

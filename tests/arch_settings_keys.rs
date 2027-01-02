@@ -58,8 +58,7 @@ fn full(kind: OpKind, tools: &[String; 3]) -> OpParams {
         tab_h: Some(1.5),
         tab_pts: Some(vec![TabPt {
             s: Default::default(),
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         }]),
         flat: Some(1.0),
         flat_pass: Some(0.5),

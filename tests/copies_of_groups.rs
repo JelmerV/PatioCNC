@@ -107,7 +107,6 @@ fn put(rng: &mut Rng, d: &mut ProjectData, inlays: bool, named: &mut usize) {
             source,
             radius_mm: 1.3,
             corners: (rng.below(2) == 0).then(|| [0, 1].into_iter().collect()),
-            point_count: None,
         },
         2 => fill(
             Pattern::Preset {
@@ -312,8 +311,8 @@ fn run(seed: u64, seen: &mut Seen) {
             let held = |l: &&LoopData| l.grp.is_some() && !l.ops.is_empty();
             for p in &mut d.parts {
                 if let Some(l) = p.loops.iter().find(held) {
-                    let [x, y] = [l.pts[0], l.pts[1]].map(|v| v as f64 / shapes::S);
-                    p.tabs.push(PartTabPt { op, s: l.id, x, y });
+                    let place = shapes::places::round(l, 0.0).unwrap();
+                    p.tabs.push(PartTabPt { op, s: l.id, place });
                 }
             }
         });
@@ -450,7 +449,7 @@ fn run(seed: u64, seen: &mut Seen) {
         // the same outlines, but for a rounding error
         let outlines = |d: &ProjectData| -> Vec<Vec<i64>> {
             let cut = shapes_cut(d).into_iter().filter(|l| !l.ops.is_empty());
-            cut.map(|l| l.pts).collect()
+            cut.map(|l| l.pts.to_vec()).collect()
         };
         if check_cutting(&after).is_ok() && outlines(&wanted) == outlines(&after) {
             assert!(

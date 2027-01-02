@@ -155,8 +155,7 @@ fn membership_edits_and_deletion_change_only_the_chosen_operation() {
     for o in &mut d.ops {
         o.p.tab_pts = Some(vec![TabPt {
             s: sid,
-            u: 0.2,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.2),
         }]);
     }
     assert!(shapes::edit_operation_shapes(
@@ -217,8 +216,7 @@ fn tabs_stay_independent_when_the_underlying_outline_is_shared() {
         o.p.tab_h = Some(0.3);
         o.p.tab_pts = Some(vec![TabPt {
             s: sid,
-            u: 0.2 + i as f64 * 0.6,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.2 + i as f64 * 0.6),
         }]);
     }
     let out = generate(&p.data, Units::Metric).unwrap();

@@ -148,7 +148,7 @@ fn text_stays_editable_after_it_is_moved_scaled_and_turned() {
 fn text_edited_as_shapes_becomes_plain_outlines() {
     let mut a = placed("Hi");
     let gid = a.doc.data().groups[0].id;
-    a.edit(None, |d| d.loops[0].pts[0] += 3000); // one point pulled away
+    a.edit(None, |d| d.loops[0].pts.moving()[0] += 3000); // one point pulled away
     a.edit_text(gid);
     assert!(begin_edit(&mut a, gid));
     assert!(a.doc.data().groups.is_empty());
@@ -518,7 +518,7 @@ fn a_closed_shape_can_be_taken_as_the_path_but_a_line_or_a_letter_cannot() {
     let mut ln = a.doc.data().loops[0].clone();
     ln.id = patiocnc_core::ids::ObjectId::NONE;
     ln.c = 0;
-    ln.pts = vec![0, 0, 10000, 10000];
+    ln.pts = patiocnc_core::model::Points::new(vec![0, 0, 10000, 10000]);
     a.edit(None, |d| d.loops.push(ln));
     let line = a.doc.data().loops[1].id;
     assert!(shape_path(&a, line).is_none(), "an open line has no inside");
@@ -532,7 +532,7 @@ fn the_selected_shape_is_found_by_id_not_by_list_position() {
     let mut ln = a.doc.data().loops[0].clone();
     ln.id = patiocnc_core::ids::ObjectId::NONE;
     ln.c = 0;
-    ln.pts = vec![0, 0, 10000, 10000];
+    ln.pts = patiocnc_core::model::Points::new(vec![0, 0, 10000, 10000]);
     a.edit(None, |d| d.loops.insert(0, ln.clone()));
     a.edit(None, |d| d.loops.insert(0, ln));
     // the oval is third in the list; the id 2 belongs to a line, which an index lookup would take

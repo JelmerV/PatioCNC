@@ -4,11 +4,18 @@ use crate::ids::OperationId;
 use crate::model::ProjectData;
 
 /// What is cut: the outlines, by which operations, and where they start, sorted.
-type Cuts = Vec<(Vec<i64>, Vec<OperationId>, Option<u64>)>;
+type Cuts = Vec<(Vec<i64>, Vec<OperationId>, Option<[u64; 2]>)>;
 
 fn cuts(d: &ProjectData) -> Cuts {
     let mut all: Cuts = (crate::expand::cutting(d).loops.iter())
-        .map(|l| (l.pts.clone(), l.ops.clone(), l.start.map(f64::to_bits)))
+        .map(|l| {
+            let start = crate::shapes::places::start_point(l);
+            (
+                l.pts.to_vec(),
+                l.ops.clone(),
+                start.map(|p| p.map(f64::to_bits)),
+            )
+        })
         .collect();
     all.sort_unstable();
     all

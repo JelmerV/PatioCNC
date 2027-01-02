@@ -13,13 +13,19 @@ use crate::model::{LoopData, ProjectData, ShapeGroup};
 use crate::selection::Selection;
 
 use super::tile_fill::{Pattern, TileFill};
-use super::{round_corners_at, CornerKind, LinkedOffset};
+use super::LinkedOffset;
 
+mod corners;
 mod kept;
+mod notes;
+mod numbered;
+mod outlines;
 mod placed;
 mod plugs;
 mod scope;
 pub(crate) use kept::{as_opened, settle as keep_outlines, INLAY};
+pub(crate) use notes::unlinked_text;
+pub(crate) use numbered::with_results;
 pub(crate) use plugs::{is_plug, leave_sheet, move_plug};
 pub use scope::check_cutting;
 pub(crate) use scope::{
@@ -51,10 +57,8 @@ pub enum Feature {
     Fillet {
         source: ObjectId,
         radius_mm: f64,
-        /// Selecting every sharp corner avoids depending on a particular point numbering.
-        corners: Option<BTreeSet<usize>>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        point_count: Option<usize>,
+        /// The nodes that are rounded, by number; none = every sharp corner.
+        corners: Option<BTreeSet<u32>>,
     },
 }
 
@@ -105,18 +109,8 @@ impl Feature {
         }
     }
 
-    /// The outlines the feature has now, from the sources on the drawing of `d`.
-    pub fn contours(&self, d: &ProjectData) -> Result<Vec<Path>, &'static str> {
-        let opened = d.opened.as_ref().map(|o| &o.at);
-        match (self, opened.filter(|i| i.mirror || i.rot_deg != 0.0)) {
-            (Self::Tile { .. }, Some(at)) => scope::in_opened(self, d, at),
-            _ => self.contours_at(d, &Frame::Drawing),
-        }
-    }
-
-    /// [`Feature::contours`] with where the drawing of `d` is placed: a plug put on a sheet stays in its place there,
-    /// however its group is placed.
-    fn contours_at(&self, d: &ProjectData, frame: &Frame) -> Result<Vec<Path>, &'static str> {
+    /// [`Feature::made_at`] of a feature that makes points.
+    fn paths_at(&self, d: &ProjectData, frame: &Frame) -> Result<Vec<Path>, &'static str> {
         let paths = match self {
             Self::InlayPlug {
                 pocket,
@@ -224,40 +218,7 @@ impl Feature {
                 source,
                 radius_mm,
                 corners,
-                point_count,
-            } => {
-                let mut outlines = d
-                    .loops
-                    .iter()
-                    .filter(|l| source.is_real() && l.id == *source);
-                let l = outlines
-                    .next()
-                    .filter(|l| l.closed() && l.pt.is_none() && l.pts.len().is_multiple_of(2))
-                    .ok_or_else(|| tr("The fillet source needs a closed outline."))?;
-                if outlines.next().is_some() {
-                    return Err(tr("The fillet source needs a closed outline."));
-                }
-                if point_count.is_some_and(|count| l.pts.len() / 2 != count) {
-                    return Err(tr(
-                        "The source point count changed after the corners were selected.",
-                    ));
-                }
-                if !radius_mm.is_finite() || !(0.001..=1_000_000.0).contains(radius_mm) {
-                    return Err(tr("The fillet radius is out of range."));
-                }
-                let (l, done, limited) =
-                    round_corners_at(l, CornerKind::Fillet, *radius_mm, corners.as_ref())
-                        .ok_or_else(|| tr("The selected corners can no longer be rounded."))?;
-                if done == 0 {
-                    return Err(tr("The fillet source has no sharp corner to round."));
-                }
-                if limited != 0 || corners.as_ref().is_some_and(|c| c.len() != done) {
-                    return Err(tr(
-                        "A selected corner is missing or the fillet radius no longer fits.",
-                    ));
-                }
-                vec![l.path()]
-            }
+            } => vec![outlines::fillet(d, *source, *radius_mm, corners.as_ref())?.path()],
         };
         if paths.is_empty() {
             return Err(tr("The linked feature has no resulting outlines."));
@@ -372,69 +333,15 @@ pub fn selected<'a>(d: &'a ProjectData, selection: &Selection) -> Option<(i64, &
         .then_some((id, link))
 }
 
-/// Whether `shapes` are the outlines `paths`, point for point, each coordinate at most `off` (1/1000 mm) away.
-fn matches<'a>(paths: &[Path], mut shapes: impl Iterator<Item = &'a LoopData>, off: i64) -> bool {
-    paths.iter().all(|p| {
-        shapes.next().is_some_and(|l| {
-            l.closed()
-                && l.pt.is_none()
-                && l.cr.is_none()
-                && l.el.is_none()
-                && l.rc.is_none()
-                && l.fj.is_none()
-                && l.pts.len() == 2 * p.len()
-                && (l.pts.iter().zip(p.iter().flatten())).all(|(a, b)| (a - b).abs() <= off)
-        })
-    }) && shapes.next().is_none()
-}
-
-/// `paths`, which `f` makes, listed as its outlines `shapes` are, when these are the same outlines within `off`: only for a fillet of
-/// a curve. That fillet is a polyline, and in a mirrored group the two list their points otherwise ([`numbers::turned_round`]). Every
-/// other outline on the drawing is what its feature makes, point for point.
-///
-/// [`numbers::turned_round`]: super::numbers::turned_round
-fn listed_as<'a, 'b>(
-    d: &ProjectData,
-    f: &Feature,
-    paths: &'b [Path],
-    mut shapes: impl Iterator<Item = &'a LoopData>,
-    off: i64,
-) -> Cow<'b, [Path]> {
-    let of_curve = |id| d.loops.iter().any(|l| l.id == id && l.is_native());
-    let ([path], Some(l)) = (paths, shapes.next()) else {
-        return Cow::Borrowed(paths);
-    };
-    if !matches!(f, Feature::Fillet { source, .. } if of_curve(*source)) {
-        return Cow::Borrowed(paths);
-    }
-    let near = |(p, q): (&[i64; 2], &[i64; 2])| (0..2).all(|k| (p[k] - q[k]).abs() <= off);
-    let from = |k: &usize| path[*k..].iter().chain(&path[..*k]);
-    let first = (0..path.len()).find(|k| from(k).zip(l.pts.as_chunks::<2>().0).all(near));
-    match first {
-        None | Some(0) => Cow::Borrowed(paths),
-        Some(k) => Cow::Owned(vec![from(&k).copied().collect()]),
-    }
-}
-
-/// Whether the outlines `shapes` are the outlines `paths` that the feature `f` makes: up to `off` point for point, or for a plug that
-/// came out of a turned group up to its own rounding. None: nothing may be different.
-fn up_to_date<'a>(
-    d: &ProjectData,
-    f: &Feature,
-    paths: &[Path],
-    shapes: impl Iterator<Item = &'a LoopData> + Clone,
-    off: Option<i64>,
-) -> bool {
-    let paths = &*listed_as(d, f, paths, shapes.clone(), off.unwrap_or(0));
-    if off.is_none() || !placed::is_placed(f) {
-        return matches(paths, shapes, off.unwrap_or(0));
-    }
-    let own: Vec<Path> = shapes.clone().map(LoopData::path).collect();
-    matches(&own, shapes, 0) && placed::same_outlines(paths, &own)
-}
-
-fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<LayerId>) {
-    if matches(&paths, members(d, group), 0) {
+/// `before`: the feature as the edit found it.
+fn materialize(
+    d: &mut ProjectData,
+    group: i64,
+    made: Vec<LoopData>,
+    layer: Option<LayerId>,
+    before: Option<&numbered::Before>,
+) {
+    if outlines::matches(&made, members(d, group), None) {
         return;
     }
     let old: Vec<_> = members(d, group).cloned().collect();
@@ -442,33 +349,41 @@ fn materialize(d: &mut ProjectData, group: i64, paths: Vec<Path>, layer: Option<
     let layer = old.first().map_or(layer, |l| l.lay);
     let arr = old.first().and_then(|l| l.arr);
     let mut previous = old.into_iter();
-    let mut shapes = paths
+    let mut shapes = made
         .into_iter()
-        .map(|path| {
+        .map(|made| {
             let prev = previous.next().unwrap_or_default();
             LoopData {
                 id: prev.id,
                 grp: Some(group),
                 arr,
                 lay: layer,
-                c: 1,
                 ops: ops.clone(),
                 name: prev.name,
                 hide: prev.hide,
                 lock: prev.lock,
                 start: prev.start,
-                pts: path.into_iter().flatten().collect(),
-                ..Default::default()
+                ..made
             }
         })
         .collect::<Vec<_>>();
+    let feature = d.groups.iter().find(|g| g.id == group);
+    let feature = feature.and_then(|g| g.linked.as_ref());
+    let source = feature.and_then(|f| {
+        let source = f.sources().next()?;
+        d.loops.iter().find(|l| l.id == source)
+    });
+    for new in &mut shapes {
+        if let Some(was) = members(d, group).find(|l| l.id == new.id) {
+            numbered::again(was, new, before, source.zip(feature));
+        }
+    }
     let mut replacement = shapes.drain(..);
     // Keep result IDs and drawing order for a resized feature.
     d.loops.retain_mut(|l| {
         if l.grp != Some(group) {
             true
         } else if let Some(new) = replacement.next() {
-            super::numbers::made_again(&mut d.groups, l, &new);
             *l = new;
             true
         } else {
@@ -489,6 +404,11 @@ fn can_replace(d: &ProjectData, id: i64) -> bool {
     if shapes.any(|l| l.ops != first.ops || l.lay != first.lay || l.arr != first.arr) {
         return false;
     }
+    // those of a fillet go along with its outline (`numbered`)
+    let fillet = |g: &ShapeGroup| matches!(g.linked, Some(Feature::Fillet { .. }));
+    if d.groups.iter().any(|g| g.id == id && fillet(g)) {
+        return true;
+    }
     // the tabs of the drawing and those the groups' definitions hold: ids are the project's, so either list will do
     let mut tabs = (d.ops.iter().filter_map(|o| o.p.tab_pts.as_ref()))
         .flatten()
@@ -504,7 +424,7 @@ pub fn put(
     layer: Option<LayerId>,
 ) -> Result<Selection, &'static str> {
     let feature = current(d, &feature);
-    let mut paths = feature.contours(d)?;
+    let made = feature.made(d)?;
     let links = links(d);
     let owners = owners(d, &links);
     let invalid = scan(d, &Frame::Drawing, &links, &owners);
@@ -517,13 +437,13 @@ pub fn put(
         return Err(tr("A linked source is invalid or depends on this feature."));
     }
 
+    let mut before = None;
     let id = if let Some(id) = editing {
-        paths = listed_as(d, &feature, &paths, members(d, id), 0).into_owned();
-        if !matches(&paths, members(d, id), 0) && !can_replace(d, id) {
+        if !outlines::matches(&made, members(d, id), None) && !can_replace(d, id) {
             return Err(tr("Remove manual tabs or make the feature’s CAM assignments uniform before changing its geometry."));
         }
         let off = kept::tolerance(&feature, d, &Frame::Drawing);
-        let up_to_date = up_to_date(d, &feature, &paths, members(d, id), Some(off));
+        let up_to_date = outlines::up_to_date(&feature, &made, members(d, id), Some(off));
         let group = d
             .groups
             .iter_mut()
@@ -533,7 +453,15 @@ pub fn put(
         if up_to_date && group.linked.as_ref() == Some(&feature) {
             return Ok(members(d, id).map(|l| l.id).collect());
         }
-        group.linked = Some(feature);
+        let was = group.linked.replace(feature);
+        before = was.and_then(|f| {
+            let source = f.sources().next()?;
+            let l = d.loops.iter().find(|l| l.id == source)?;
+            Some(numbered::Before {
+                made: vec![],
+                of: Some((l.clone(), f)),
+            })
+        });
         id
     } else {
         let id = d
@@ -554,7 +482,7 @@ pub fn put(
         });
         id
     };
-    materialize(d, id, paths, layer);
+    materialize(d, id, made, layer, before.as_ref());
     Ok(members(d, id).map(|l| l.id).collect())
 }
 
@@ -678,7 +606,7 @@ fn scan(
         if !sources_valid(d, def, owners, &invalid)
             || !scope::outlines(def, d, frame).is_ok_and(|made| {
                 made.iter()
-                    .any(|paths| up_to_date(d, def, paths, members(d, *id), Some(off)))
+                    .any(|made| outlines::up_to_date(def, made, members(d, *id), Some(off)))
             })
         {
             invalid.insert(*id);
@@ -710,43 +638,30 @@ pub struct Memo {
     /// The features a refresh unlinked, by definition and group: they would have been drawn again although nothing they are made from
     /// changed.
     unlinked: Vec<(ObjectId, i64)>,
+    /// The fillets with a picked corner that is gone, by definition and group: one goes on with the others, or is a plain outline when
+    /// none is left.
+    fewer: Vec<(ObjectId, i64)>,
+    /// What the open gesture took corners from.
+    taken: corners::Taken,
+    /// The features as the edit found them that the next refresh follows.
+    before: HashMap<(ObjectId, i64), numbered::Before>,
 }
 
 impl Memo {
+    /// `d` is about to be edited: a refresh after it can tell which points of its results are the same.
+    pub(crate) fn before(&mut self, d: &ProjectData) {
+        self.before = numbered::before(d);
+    }
+
     /// Runs `f` with this memo for a state that a refresh left before.
     pub(crate) fn looking<R>(&mut self, f: impl FnOnce(&mut Memo) -> R) -> R {
         self.look = true;
         let r = f(self);
         self.look = false;
         self.unlinked.clear();
+        self.fewer.clear();
         r
     }
-
-    /// What to say about the features unlinked since the last call that are so in `d`: an edit refused or taken back leaves nothing.
-    pub(crate) fn unlinked_note(&mut self, d: &ProjectData) -> Option<String> {
-        let names: Vec<&str> = std::mem::take(&mut self.unlinked)
-            .into_iter()
-            .filter_map(|(part, id)| {
-                let groups = match part.is_real() {
-                    true => &d.parts.iter().find(|p| p.id == part)?.groups,
-                    false => &d.groups,
-                };
-                let g = groups.iter().find(|g| g.id == id)?;
-                g.linked.is_none().then_some(g.name.as_str())
-            })
-            .collect();
-        (!names.is_empty()).then(|| unlinked_text(&names))
-    }
-}
-
-/// What a step says about the linked features `names` that it unlinked.
-pub(crate) fn unlinked_text(names: &[&str]) -> String {
-    crate::i18n::tr_nf(
-        names.len() as u64,
-        "{names} no longer follows its source: drawn again, it would not come out exactly as it was. Undo links it again.",
-        "{names} no longer follow their sources: drawn again, they would not come out exactly as they were. Undo links them again.",
-        &[("names", &names.join(", "))],
-    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -800,7 +715,7 @@ fn inputs_hash(d: &ProjectData, feature: &Feature) -> Option<u64> {
     Some(h.finish())
 }
 
-/// The outlines of a feature, with everything [`matches`] compares.
+/// The outlines of a feature, with everything [`outlines::matches`] compares.
 fn members_hash(d: &ProjectData, group: i64) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -813,7 +728,7 @@ fn members_hash(d: &ProjectData, group: i64) -> u64 {
             l.el.is_some(),
         )
             .hash(&mut h);
-        (l.rc.is_some(), l.fj.is_some(), &l.pts).hash(&mut h);
+        (l.rc.is_some(), l.fj.is_some(), &*l.pts).hash(&mut h);
     }
     h.finish()
 }
@@ -856,21 +771,20 @@ fn refresh_pass(
         if !occupied.contains(id) {
             continue;
         }
-        // its corners have other numbers when what it follows was just made again
-        let now = d.groups.iter().find(|g| g.id == *id);
-        let now = now.and_then(|g| g.linked.clone());
-        let def = now.as_ref().filter(|f| matches!(f, Feature::Fillet { .. }));
-        let def = def.unwrap_or(was);
-        // an edit of its source left no way to tell the corners it was picked on
-        if matches!(def, Feature::Fillet { point_count, .. } if *point_count == Some(super::numbers::LOST))
-        {
+        let left = corners::left(d, was, memo.before.get(&(held_by, *id)));
+        let def = left.as_ref().unwrap_or(was);
+        if let Some(f) = &left {
+            let none = matches!(f, Feature::Fillet { corners: Some(c), .. } if c.is_empty());
             if let Some(g) = d.groups.iter_mut().find(|g| g.id == *id) {
-                g.linked = None;
-                memo.unlinked.push((held_by, *id));
+                g.linked = (!none).then(|| f.clone());
+                memo.taken.note((held_by, *id), was, g.linked.clone());
+                memo.fewer.push((held_by, *id));
             }
-            memo.seen.remove(&(held_by, *id));
             changed = true;
-            continue;
+            if none {
+                memo.seen.remove(&(held_by, *id));
+                continue;
+            }
         }
         if sources_valid(d, def, &owners, &invalid) {
             let inlay = matches!(def, Feature::InlayPlug { .. });
@@ -923,8 +837,8 @@ fn refresh_pass(
                 };
                 let unchanged = made
                     .iter()
-                    .any(|p| up_to_date(d, def, p, members(d, *id), off));
-                let paths = made.swap_remove(0);
+                    .any(|made| outlines::up_to_date(def, made, members(d, *id), off));
+                let made = made.swap_remove(0);
                 if unchanged || free {
                     if !unchanged && stays {
                         unlink(d, memo);
@@ -932,7 +846,8 @@ fn refresh_pass(
                         continue;
                     }
                     if !unchanged {
-                        materialize(d, *id, paths, None);
+                        let before = memo.before.get(&(held_by, *id));
+                        materialize(d, *id, made, None, before);
                         changed = true;
                     }
                     match inputs {

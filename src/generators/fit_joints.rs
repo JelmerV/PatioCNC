@@ -18,8 +18,8 @@ mod outline;
 mod place;
 mod seed;
 
-pub(crate) use outline::point_on;
-use place::{locate, Frame};
+use outline::Nodes;
+use place::{locate, Frame, Listing};
 pub use seed::{seed, Seed};
 
 use std::collections::BTreeMap;
@@ -34,9 +34,10 @@ use crate::fit_joints::{
     WidthAnchor,
 };
 use crate::i18n::{n_, tr, tr_n};
+use crate::ids::ObjectId;
 use crate::model::{
     DrawnShape, FitChoice, FitDepth, FitGroup, FitOverride, FitRecord, FitWidth, FittedShape,
-    Generated, LoopData, ProjectData, ShapeGroup, FIT_VERSION,
+    Generated, LoopData, Points, ProjectData, ShapeGroup, FIT_VERSION,
 };
 use crate::settings::Values;
 
@@ -271,7 +272,7 @@ pub fn design_of(rec: &FitRecord) -> Vec<LoopData> {
             rc: s.rc,
             cr: s.cr,
             el: s.el,
-            pts: s.pts.clone(),
+            pts: Points::new(s.pts.clone()),
             ..LoopData::default()
         })
         .collect()
@@ -287,28 +288,57 @@ pub fn sound(rec: &FitRecord) -> bool {
             .all(|s| s.pts.len() >= 6 && s.pts.len() % 2 == 0)
         && rec.last.len() == rec.design.len()
         && rec.last.iter().zip(&rec.design).all(|(a, b)| a.id == b.id)
+        && (rec.last.iter()).all(|a| a.of.is_empty() || a.of.len() == a.pts.len() / 2)
 }
 
 /// A drawn shape as the record keeps it.
 fn drawn(l: &LoopData) -> DrawnShape {
     DrawnShape {
         id: l.id,
-        pts: l.pts.clone(),
+        pts: l.pts.to_vec(),
         rc: l.rc,
         cr: l.cr,
         el: l.el,
     }
 }
 
-/// Fitted shapes as the record keeps them (`FitRecord::last`).
-fn kept(loops: &[LoopData]) -> Vec<FittedShape> {
-    loops
-        .iter()
-        .map(|l| FittedShape {
-            id: l.id,
-            pts: l.pts.clone(),
-        })
-        .collect()
+/// A fitted shape as the record keeps it (`FitRecord::last`): its point `k` is point `of(k)` of the `drawn` ones of the design.
+fn kept(l: &LoopData, drawn: usize, of: impl Fn(usize) -> Option<usize>) -> FittedShape {
+    let n = l.pts.count();
+    let all = n == drawn && (0..n).all(|k| of(k) == Some(k));
+    // (a fit makes no points, so each is one of those; 0 is none)
+    let of = |k| of(k).map_or(0, |d| d as u32 + 1);
+    FittedShape {
+        id: l.id,
+        pts: l.pts.to_vec(),
+        of: if all {
+            vec![]
+        } else {
+            (0..n).map(of).collect()
+        },
+    }
+}
+
+impl FittedShape {
+    /// Which point of the drawn shape point `k` is.
+    fn drawn(&self, k: usize) -> Option<usize> {
+        match self.of.is_empty() {
+            true => Some(k),
+            false => self.of.get(k)?.checked_sub(1).map(|d| d as usize),
+        }
+    }
+
+    /// The points of `member`, which lists those of this shape as `listing` says, with the ones that `to` has in their place: a shape
+    /// made of the design as drawn, whose points have the numbers of the drawn ones.
+    fn nodes(&self, member: &LoopData, listing: Listing, to: &LoopData) -> Nodes {
+        let (n, m) = (member.pts.count(), to.pts.count());
+        let now = |k| to.pts.numbers().find(self.drawn(k)? as u32 + 1, m);
+        let pair = |k| Some((listing.at(k, n), now(k)?));
+        Nodes {
+            pairs: (0..n).filter_map(pair).collect(),
+            back: listing.back,
+        }
+    }
 }
 
 /// The shapes the set was last fitted to, in the design's frame.
@@ -316,7 +346,7 @@ fn last_of(rec: &FitRecord) -> Vec<LoopData> {
     let shape = |s: &FittedShape| LoopData {
         id: s.id,
         c: 1,
-        pts: s.pts.clone(),
+        pts: Points::new(s.pts.clone()),
         ..LoopData::default()
     };
     rec.last.iter().map(shape).collect()
@@ -355,11 +385,20 @@ pub fn make(
         .len();
     let p = p.complete(groups);
     let done = memo::fitted(&design, &p, stock_t);
-    let shapes: Vec<LoopData> = design
-        .iter()
-        .zip(&done.fitted.loops)
-        .map(|(l, o)| outline::with_outline(l, o))
-        .collect();
+    let (mut shapes, mut last) = (vec![], vec![]);
+    for (l, o) in design.iter().zip(&done.fitted.loops) {
+        let n = l.pts.count();
+        let of = |k| l.pts.numbers().find(o.pts.numbers().at(k), n);
+        let nodes = Nodes {
+            pairs: (0..o.pts.count())
+                .filter_map(|k| Some((of(k)?, k)))
+                .collect(),
+            back: false,
+        };
+        let shape = outline::with_outline(l, o, nodes);
+        last.push(kept(&shape, n, of));
+        shapes.push(shape);
+    }
     let empty = FitRecord {
         v: FIT_VERSION,
         design: design.iter().map(drawn).collect(),
@@ -367,7 +406,7 @@ pub fn make(
         groups: Vec::new(),
         overrides: Vec::new(),
         t: stock_t,
-        last: kept(&shapes),
+        last,
     };
     (with_params(&empty, &p), shapes, done)
 }
@@ -394,11 +433,14 @@ impl Lost {
 
 /// Where set `g` (record `rec`, members among `loops`) stands: its members in the design's order and the frame that lays
 /// the shapes of its last fit onto them.
-fn stand<'a>(
-    loops: &'a [LoopData],
-    g: &ShapeGroup,
-    rec: &FitRecord,
-) -> Result<(Vec<&'a LoopData>, Frame), Lost> {
+struct Stand<'a> {
+    now: Vec<&'a LoopData>,
+    frame: Frame,
+    /// How each member lists the points of its last shape.
+    listed: Vec<Listing>,
+}
+
+fn stand<'a>(loops: &'a [LoopData], g: &ShapeGroup, rec: &FitRecord) -> Result<Stand<'a>, Lost> {
     let now: Option<Vec<&LoopData>> = rec
         .design
         .iter()
@@ -408,16 +450,32 @@ fn stand<'a>(
     if !sound(rec) {
         return Err(Lost::Unreadable);
     }
-    now.and_then(|now| locate(&last_of(rec), &now).map(|f| (now, f)))
-        .ok_or(Lost::Changed)
+    let now = now.ok_or(Lost::Changed)?;
+    let (frame, listed) = locate(&last_of(rec), &now).ok_or(Lost::Changed)?;
+    Ok(Stand { now, frame, listed })
 }
 
-/// Whether the members of set `g` (record `rec`, among `loops`) run the other way round from the shapes the set made last
-/// time, as a mirror leaves them: the members' points are then those shapes' points in reverse order. An error when the
-/// set does not stand where its last shapes would after a move, a turn or a mirror. What the joints overlay needs to put
-/// the features of the drawn design on the members.
-pub fn reversed(loops: &[LoopData], g: &ShapeGroup, rec: &FitRecord) -> Result<bool, Lost> {
-    stand(loops, g, rec).map(|(_, f)| f.reversed)
+/// Which point of each member of set `g` (record `rec`, among `loops`) every point of its drawn shape is; none for one that the fit left
+/// out. An error when the set does not stand where its last shapes would after a move, a turn or a mirror. What the joints overlay needs
+/// to put the features of the drawn design on the members.
+pub fn points_of_drawn(
+    loops: &[LoopData],
+    g: &ShapeGroup,
+    rec: &FitRecord,
+) -> Result<BTreeMap<ObjectId, Vec<Option<usize>>>, Lost> {
+    let set = stand(loops, g, rec)?;
+    let shapes = rec.design.iter().zip(&rec.last).zip(&set.listed);
+    let one = |((drawn, last), listing): ((&DrawnShape, &FittedShape), &Listing)| {
+        let mut on = vec![None; drawn.pts.len() / 2];
+        let n = last.pts.len() / 2;
+        for k in 0..n {
+            if let Some(x) = last.drawn(k).and_then(|d| on.get_mut(d)) {
+                *x = Some(listing.at(k, n));
+            }
+        }
+        (drawn.id, on)
+    };
+    Ok(shapes.map(one).collect())
 }
 
 fn unfit(why: &str) -> RegenError {
@@ -436,7 +494,7 @@ pub(crate) fn refit(
 ) -> Result<RegenPlan, RegenError> {
     let design = design_of(rec);
     let old = params_of(rec);
-    let (now, frame) = match stand(loops, g, rec) {
+    let set = match stand(loops, g, rec) {
         Ok(found) => found,
         Err(Lost::Unreadable) => {
             return Err(unfit(tr(
@@ -473,24 +531,28 @@ pub(crate) fn refit(
     let out = memo::fitted(&design, &p, stock_t);
     let out = &out.fitted;
     let mut plan = RegenPlan::default();
-    let mut shapes = Vec::with_capacity(now.len());
-    for ((member, o), was) in now.iter().zip(&out.loops).zip(&rec.last) {
-        let shape = outline::with_outline(member, o);
+    let mut last = Vec::with_capacity(set.now.len());
+    let members = set.now.iter().zip(&set.listed);
+    for (((member, listing), o), was) in members.zip(&out.loops).zip(&rec.last) {
+        let shape = outline::with_outline(member, o, was.nodes(member, *listing, o));
         // a curve the fit leaves as it was is exactly where it stands
         let stays = member.is_native() && shape.pts == was.pts;
         let mut laid = if stays {
             (*member).clone()
         } else {
-            frame.lay(shape.clone())
+            set.frame.lay(shape.clone())
         };
         laid.fj = None;
         plan.members.push(Member::Replace(laid));
-        shapes.push(shape);
+        let drawn = design.get(last.len()).map_or(0, |d| d.pts.count());
+        last.push(kept(&shape, drawn, |k| {
+            Some(o.pts.numbers().at(k) as usize - 1)
+        }));
     }
     let record = FitRecord {
         v: FIT_VERSION,
         t: stock_t,
-        last: kept(&shapes),
+        last,
         ..with_params(rec, &p)
     };
     plan.group = Some(ShapeGroup {

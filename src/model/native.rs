@@ -17,17 +17,21 @@
 //! undo, but they are no geometry: neither the derived points nor the key a cut is known by ([`wire::wire`]) reads them.
 //!
 //! **Primitive record** (curves everywhere AC2a, decision AD3): a shape may keep what it was drawn as ([`record`]). It is no
-//! geometry either: the contour it builds is.
+//! geometry either: the contour it builds is. So does one whose corners were rounded keep what they were rounded with ([`fillet`]).
+use super::points::{runs_back, same_places};
 use super::LoopData;
 use crate::curve::primitive::Primitive;
-use crate::curve::{Affine, Contour, LowerError, LowerLimits, Seg};
+use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Route, Seg};
 use crate::i18n;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::Arc;
 
+mod fillet;
 mod record;
 mod wire;
 
+pub use fillet::Fillet;
 pub use wire::wire;
 pub(super) use wire::LoopWire;
 
@@ -93,6 +97,8 @@ pub enum NativeError {
     Closure,
     /// `n` has a letter that is no node type, or not one letter per node.
     NodeTypes,
+    /// `ids` are not one number per node, each once.
+    NodeNumbers,
     /// `pr` without native geometry, or with values no primitive can have.
     BadRecord,
     /// `pr` is not what the contour beside it was made from.
@@ -123,6 +129,9 @@ impl std::fmt::Display for NativeError {
             }
             NativeError::NodeTypes => {
                 i18n::tr("A curved shape's node types do not match its nodes").into()
+            }
+            NativeError::NodeNumbers => {
+                i18n::tr("The numbers of a shape's nodes do not match its nodes").into()
             }
             NativeError::BadRecord => {
                 i18n::tr("The values a shape was drawn with are not valid").into()
@@ -156,11 +165,21 @@ const CACHE_WORDS: usize = 2_000_000;
 /// table's slot, rounded up.
 const ENTRY_WORDS: usize = 10;
 
+/// The points derived from a contour.
+#[derive(Clone)]
+struct Drawn {
+    pts: Vec<i64>,
+    /// What they cost against a budget.
+    cost: usize,
+    /// Which of them each node is at ([`Native::nodes_at`]).
+    at: Arc<[usize]>,
+}
+
 /// Points already derived on this thread, by the exact contour (its bits): the display expansion of arrays and Part
 /// instances asks for the same copies every frame. A hit returns what lowering would, so it changes no result.
 #[derive(Default)]
 struct Derived {
-    map: HashMap<Vec<u64>, (usize, Vec<i64>)>,
+    map: HashMap<Vec<u64>, Drawn>,
     words: usize,
 }
 
@@ -201,15 +220,15 @@ fn charge(cost: usize) -> Result<(), NativeError> {
 /// [`with_point_budget`] scope at most what it has left, which they are taken from. They are counted as `LowerLimits`
 /// counts them: the points lowered before rounding merges any, and a closed contour's closing point.
 pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
-    derive(c).map(|(pts, _)| pts)
+    derive(c).map(|d| d.pts)
 }
 
-/// [`derive_pts`] with what the points cost against a budget.
-fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
+/// [`derive_pts`] with what the document keeps besides.
+fn derive(c: &Contour) -> Result<Drawn, NativeError> {
     let key = contour_key(c);
-    if let Some((cost, pts)) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
-        charge(cost)?;
-        return Ok((pts, cost));
+    if let Some(drawn) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
+        charge(drawn.cost)?;
+        return Ok(drawn);
     }
     let left = BUDGET.with(Cell::get);
     let max_points = left.map_or(MAX_SHAPE_POINTS, |b| b.min(MAX_SHAPE_POINTS));
@@ -220,11 +239,13 @@ fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
             e => NativeError::Geometry(e.to_string()),
         })?;
     let cost = lowered.pts.len() + usize::from(c.closed);
-    let (pts, _) = lowered
-        .to_kernel()
+    let (pts, _, at) = lowered
+        .to_kernel_at()
         .map_err(|e| NativeError::Geometry(e.to_string()))?;
     charge(cost)?;
-    let words = key.len() + pts.len() + ENTRY_WORDS;
+    let words = key.len() + pts.len() + at.len() + ENTRY_WORDS;
+    let at = at.into();
+    let drawn = Drawn { pts, cost, at };
     if words <= CACHE_WORDS / 8 {
         // the key was sized for cubics: keep only what it holds, so the count above is what the entry takes
         let mut key = key;
@@ -236,10 +257,17 @@ fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
                 d.words = 0;
             }
             d.words += words;
-            d.map.insert(key, (cost, pts.clone()));
+            d.map.insert(key, drawn.clone());
         });
     }
-    Ok((pts, cost))
+    Ok(drawn)
+}
+
+/// The nodes of `c` as points of its shape.
+fn contour_nodes(c: &Contour) -> Vec<[i64; 2]> {
+    (0..c.node_count())
+        .map(|k| c.seg_from(k).map(crate::shapes::to_i))
+        .collect()
 }
 
 /// The affine map `x' = a x + c y + e`, `y' = b x + d y + f` (mm), for [`LoopData::transform_native`].
@@ -256,8 +284,31 @@ pub struct Native {
     derived: u64,
     /// What its points cost against a load's budget ([`with_point_budget`]).
     cost: usize,
+    /// See [`Native::nodes_at`].
+    at: Arc<[usize]>,
     /// What the contour was built from ([`LoopData::set_primitive`]); every other way to set a contour leaves none.
     pr: Option<Primitive>,
+    /// What its corners were rounded with ([`LoopData::set_fillet`]); every other way to set a contour leaves none.
+    fillet: Option<Box<Fillet>>,
+    /// What an edit just made it of ([`LoopData::set_cut`]).
+    route: Came,
+}
+
+/// What an edit made an outline of and where each part of that went, for the places on it. It is there until the document has the edit,
+/// says nothing of the shape itself and is neither saved nor compared.
+#[derive(Clone, Default)]
+struct Came(Option<Arc<Route>>);
+
+impl PartialEq for Came {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Came {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("-")
+    }
 }
 
 impl Native {
@@ -268,13 +319,28 @@ impl Native {
     pub fn cost(&self) -> usize {
         self.cost
     }
+    /// Which of the shape's points each node is at, in order. Two nodes can be at one point, and a node at the end of a closed outline can
+    /// be at the first again: that is the count of the points.
+    pub(crate) fn nodes_at(&self) -> &[usize] {
+        &self.at
+    }
     /// The accumulated bound (mm) of the approximations made since the shape was authored or imported; `None` = exact.
     pub fn error_bound(&self) -> Option<f64> {
         self.ce
     }
+    /// What an edit just made it of.
+    pub(crate) fn route(&self) -> Option<&Route> {
+        self.route.0.as_deref()
+    }
     /// The primitive this shape is: the contour is what the record builds. `None` = a plain path.
     pub fn primitive(&self) -> Option<&Primitive> {
         self.pr.as_ref()
+    }
+
+    /// Whether the corners of both were rounded with the same radius, or not that is known.
+    pub(crate) fn rounded_as(&self, other: &Native) -> bool {
+        let radius = |n: &Native| n.fillet.as_ref().map(|f| f.radius());
+        radius(self).zip(radius(other)).is_none_or(|(a, b)| a == b)
     }
 }
 
@@ -307,32 +373,73 @@ impl LoopData {
 
     /// Make this a native shape: `c` becomes its authoritative geometry, its points are derived from it, its closure follows
     /// it and its drawn-shape hints are cleared. `ce` is the approximation bound already spent (`None` = exact). A stored node
-    /// type the geometry contradicts becomes a corner. A primitive record the shape had is gone: this is an edit of the outline
+    /// type the geometry contradicts becomes a corner. A record the shape had is gone: this is an edit of the outline
     /// itself. Nothing changes on an error.
     pub fn set_native(&mut self, mut c: Contour, ce: Option<f64>) -> Result<(), NativeError> {
         check_bound(ce)?;
-        let (pts, cost) = derive(&c)?;
+        let Drawn { pts, cost, at } = derive(&c)?;
         c.settle_types();
         self.c = u8::from(c.closed);
         self.rc = None;
         self.cr = None;
         self.el = None;
         self.pt = None;
-        self.fillet = None;
         self.cv = Some(Native {
             derived: fingerprint(&pts),
             contour: c,
             ce,
             cost,
+            at,
             pr: None,
+            fillet: None,
+            route: Came::default(),
         });
-        self.pts = pts;
+        self.pts = crate::model::Points::new(pts);
         Ok(())
+    }
+
+    /// [`LoopData::set_native`] for an edit that cut parts of the outline away, which `route` says.
+    pub(crate) fn set_cut(
+        &mut self,
+        c: Contour,
+        ce: Option<f64>,
+        route: Route,
+    ) -> Result<(), NativeError> {
+        self.set_native(c, ce)?;
+        self.keep_route(Some(Arc::new(route)));
+        Ok(())
+    }
+
+    fn keep_route(&mut self, route: Option<Arc<Route>>) {
+        if let Some(n) = &mut self.cv {
+            n.route = Came(route);
+        }
+    }
+
+    /// Forget what the edit said that made the outline: the places on it are where they belong.
+    pub(crate) fn arrived(&mut self) {
+        self.keep_route(None);
+    }
+
+    /// What made the outline, when that is mapped by `m` now and turned round after that or not. A share of a length is not the same on
+    /// a shape that is stretched, which has none.
+    fn route_moved(&self, m: &Affine, reverse: bool) -> Option<Arc<Route>> {
+        let n = self.native()?;
+        let route = n.route.0.as_deref().filter(|_| m.is_similarity())?;
+        let (source, _) = route.source.transformed(m, TRANSFORM_TOL_MM).ok()?;
+        let route = Route {
+            source: source.contour,
+            ..route.clone()
+        };
+        Some(Arc::new(match reverse {
+            true => route.turned(&n.contour),
+            false => route,
+        }))
     }
 
     /// Map a native shape by `m` (mm), keeping it native. A primitive stays one when its own axes stay square to each other, and its
     /// contour is then built again from the mapped record ([`Primitive::transformed`]); any other map makes a plain path of it. A
-    /// plain path's contour is transformed (CV1b's `Contour::transformed`), its
+    /// plain path's contour is transformed, and with it the one its corners were rounded from as long as arcs stay arcs (CV1b's `Contour::transformed`), its
     /// points are derived again, and an arc a non-uniform map turns into cubics adds its error to the bound `ce`. With
     /// `keep_direction`, a closed contour that a reflection turned round is reversed, as a mirror keeps a polyline's direction.
     /// Returns false, changing nothing, when the shape is not native or the map cannot keep it so (singular, out of range,
@@ -342,17 +449,9 @@ impl LoopData {
             return false;
         };
         if let Some(p) = n.pr.and_then(|p| p.transformed(m, keep_direction)) {
-            // a turned circle that is stretched starts at another node, and the chosen start is counted from the first
-            let start = (self.start).and_then(|f| crate::shapes::point_at_fraction(self, f));
-            let first = m.apply(n.contour.start);
+            let was = n.contour.clone();
             if self.set_primitive(p).is_ok() {
-                let moved = self.native().is_some_and(|n| {
-                    let s = n.contour.start;
-                    (s[0] - first[0]).hypot(s[1] - first[1]) > 1e-3
-                });
-                if let Some(s) = start.filter(|_| moved) {
-                    self.start = crate::shapes::fraction_at(self, m.apply(s)).map(|(f, _)| f);
-                }
+                self.number_axes_anew(&was, m);
                 return true;
             }
         }
@@ -363,7 +462,8 @@ impl LoopData {
             return false;
         };
         let mut c = t.contour;
-        if keep_direction && c.closed && m.det() < 0.0 {
+        let reverse = keep_direction && c.closed && m.det() < 0.0;
+        if reverse {
             c = c.reversed().0;
         }
         // what was spent before is stretched with the shape; a conversion made now adds its own error
@@ -372,7 +472,32 @@ impl LoopData {
             (ce, 0) => ce,
             (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
         };
-        self.set_native(c, ce).is_ok()
+        let fillet = self.fillet_moved(m, reverse);
+        let route = self.route_moved(m, reverse);
+        let done = self.set_with_fillet(c, ce, fillet).is_ok();
+        if done {
+            self.keep_route(route);
+        }
+        done
+    }
+
+    /// A turned circle that is stretched gets the axes of its ellipse, and so other nodes than `was` had where `m` puts them.
+    fn number_axes_anew(&mut self, was: &Contour, m: &Affine) {
+        let Some(n) = self.cv.as_mut().filter(|n| {
+            (n.pr).is_some_and(|p| matches!(p.form(), crate::curve::primitive::Form::Ellipse))
+        }) else {
+            return;
+        };
+        let (old, new) = (was.node_count(), n.contour.node_count());
+        let stays = |k: usize| {
+            let to = n.contour.numbers().find(was.numbers().at(k), new)?;
+            let (p, q) = (m.apply(was.node(k)?), n.contour.node(to)?);
+            Some((p[0] - q[0]).hypot(p[1] - q[1]) < 0.01)
+        };
+        if !(0..old).all(|k| stays(k) == Some(true)) {
+            let numbers = was.numbers().resized(old, new);
+            n.contour.renumber(numbers);
+        }
     }
 
     /// Turn the way a native shape runs round, from the same first node; a primitive stays one. Nothing happens to another shape.
@@ -384,22 +509,91 @@ impl LoopData {
             Some(p) => self.set_primitive(p.turned_round()),
             None => {
                 let (c, ce) = (n.contour.reversed().0, n.ce);
-                self.set_native(c, ce)
+                let fillet = self.fillet_moved(&Affine::IDENTITY, true);
+                let route = self.route_moved(&Affine::IDENTITY, true);
+                self.set_with_fillet(c, ce, fillet)?;
+                self.keep_route(route);
+                Ok(())
             }
         }
     }
 
-    /// Forget what a native shape keeps besides its geometry: the types of its nodes and its primitive record.
+    /// Forget what a native shape keeps besides its geometry: the types of its nodes and its records.
     pub(crate) fn keep_geometry_only(&mut self) {
         if let Some(n) = &mut self.cv {
             n.contour.forget_types();
             n.pr = None;
+            n.fillet = None;
         }
     }
 
-    /// Drop native geometry, keeping the current points as a legacy shape: the deliberate conversion to a polyline.
+    /// Drop native geometry, keeping the current points as a legacy shape: the deliberate conversion to a polyline. The points at the
+    /// nodes keep the numbers of those.
     pub fn drop_native(&mut self) {
-        self.cv = None;
+        let Some(n) = self.cv.take() else {
+            return;
+        };
+        let c = &n.contour;
+        let points = self.pts.count();
+        let nodes = match n.derived == fingerprint(&self.pts) {
+            // (of two nodes at one point the first is it)
+            true => n.at.iter().map(|k| k % points).enumerate().collect(),
+            false => same_places(&contour_nodes(c), self.pts.as_chunks::<2>().0, false),
+        };
+        let numbers = (c.numbers()).carried(c.node_count(), points, nodes);
+        self.pts.renumber(numbers);
+    }
+
+    /// The permanent numbers of the nodes: those of the contour of a curve shape, of the points of a polyline.
+    pub fn numbers(&self) -> &Numbers {
+        match self.native() {
+            Some(n) => n.contour.numbers(),
+            None => self.pts.numbers(),
+        }
+    }
+
+    /// The nodes in 1/1000 mm, in the order of [`LoopData::numbers`].
+    pub(crate) fn nodes(&self) -> Vec<[i64; 2]> {
+        match self.native() {
+            Some(n) => contour_nodes(&n.contour),
+            None => self.pts.as_chunks::<2>().0.to_vec(),
+        }
+    }
+
+    /// Give the nodes that lie where `was` has one the numbers of those, and new ones to the others: for a shape that was made
+    /// again from its outline instead of edited node by node.
+    pub(crate) fn number_as(&mut self, was: &LoopData) {
+        let (old, new) = (was.nodes(), self.nodes());
+        let around = |l: &LoopData| crate::shapes::twice_area(l) > 0.0;
+        let closed = self.closed() && was.closed();
+        let turned = closed && around(self) != around(was);
+        // the two ends of a path that is closed are one node now, the first
+        let near = |a: [i64; 2], b: [i64; 2]| (0..2).all(|k| (a[k] - b[k]).abs() <= 1);
+        let ends_meet = self.closed() && !was.closed() && old.len() > 2;
+        let left = match (old.first(), old.last()) {
+            (Some(a), Some(b)) if ends_meet && near(*a, *b) => &old[..old.len() - 1],
+            _ => &old[..],
+        };
+        let nodes = same_places(left, &new, turned);
+        // (the area of an outline that crosses itself does not say it)
+        let there: Vec<usize> = nodes.iter().map(|x| x.1).collect();
+        let turned = runs_back(&there, new.len()).unwrap_or_else(|| match closed {
+            true => turned,
+            false => there.first() > there.last(),
+        });
+        let mut numbers = was.numbers().carried(old.len(), new.len(), nodes);
+        if turned {
+            numbers = numbers.turned();
+        }
+        self.renumber(numbers);
+    }
+
+    /// Put `numbers`, one per node, on the nodes.
+    pub(crate) fn renumber(&mut self, numbers: Numbers) {
+        match self.cv.as_mut() {
+            Some(n) => n.contour.renumber(numbers),
+            None => self.pts.renumber(numbers),
+        }
     }
 }
 

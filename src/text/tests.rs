@@ -114,7 +114,7 @@ fn overlapping_parts_become_one_outline() {
         [15_000, 15_000],
         [15_000, 5_000],
     ];
-    let m = merge_overlaps(vec![a.clone(), b]);
+    let m = merge_overlaps(vec![(0, a.clone()), (1, b)]);
     assert_eq!(m.len(), 1);
     // a hole (opposite direction) inside stays a hole
     let hole: crate::clip::Path = a
@@ -122,7 +122,7 @@ fn overlapping_parts_become_one_outline() {
         .rev()
         .map(|p| [p[0] / 2 + 2_000, p[1] / 2 + 2_000])
         .collect();
-    let m = merge_overlaps(vec![a, hole]);
+    let m = merge_overlaps(vec![(0, a), (0, hole)]);
     assert_eq!(m.len(), 2);
 }
 
@@ -188,11 +188,11 @@ fn moved_turned_scaled_and_mirrored_shapes_are_found_again() {
 fn edited_outlines_do_not_fit() {
     let src = plus();
     let mut now = src.clone();
-    now[0].pts.truncate(10); // a point less
+    now[0].pts.keep(&[0, 1, 2, 3, 4]); // a point less
     let refs: Vec<&LoopData> = now.iter().collect();
     assert!(fit_affine(&src, &refs).is_none());
     let mut now = src.clone();
-    now[1].pts[2] += 2000; // one corner pulled out by 2 mm
+    now[1].pts.moving()[2] += 2000; // one corner pulled out by 2 mm
     let refs: Vec<&LoopData> = now.iter().collect();
     assert!(fit_affine(&src, &refs).unwrap().1 > 0.1);
 }

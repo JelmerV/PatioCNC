@@ -13,7 +13,7 @@ use crate::model::native::NativeError;
 use crate::model::{LoopData, ProjectData};
 use crate::parts::lift;
 use crate::selection::Selection;
-use crate::shapes::keep::{Kept, Succession};
+use crate::shapes::keep::Succession;
 use crate::shapes::{Drawing, LiftError};
 use crate::toolpath::accuracy::Budget;
 use crate::{i18n, why};
@@ -23,7 +23,7 @@ use super::reshape::reshape;
 use super::Outcome;
 
 mod convert;
-mod nodes;
+pub(super) mod nodes;
 pub(crate) use convert::can_become_curve;
 pub use convert::{
     convert_to_curves, convert_to_paths, convert_to_polylines, set_primitive_value, Converted,
@@ -111,12 +111,11 @@ fn nodes_editable(doc: &Document, id: ObjectId) -> Result<(), CurveCommandError>
 /// Gives each shape of `sel`, those of groups included, the outline `f` makes for it, as one step called `label` or, with
 /// `began`, a frame of the open gesture that is worked out from there ([`Document::frame`]); the value is how many it made one for.
 /// `f` gets the project it looks at, where the shapes of groups are loose, and an error of it changes nothing. Manual tabs and
-/// chosen starts go along as `how` says.
+/// chosen starts go along.
 fn each(
     doc: &mut Document,
     sel: &Selection,
     label: &str,
-    how: Kept,
     began: Option<&ProjectData>,
     mut f: impl FnMut(&ProjectData, &LoopData) -> Result<Option<LoopData>, CurveCommandError>,
 ) -> Result<Outcome<usize>, CurveCommandError> {
@@ -128,7 +127,7 @@ fn each(
             done.extend(f(d, l)?);
         }
         let n = done.len();
-        let o = reshape(doc, Some(label), done, how, began)?;
+        let o = reshape(doc, Some(label), done, began.is_some())?;
         return Ok(super::outcome(doc, n, o.changed));
     }
     let from = began.unwrap_or(doc.data());
@@ -148,7 +147,7 @@ fn each(
         let mut became = Succession::default();
         for l in &mut d.loops {
             if let Some(new) = done.remove(&l.id) {
-                became.replace_as(l, new, how);
+                became.replace(l, new);
             }
         }
         became.carry(d);
@@ -209,9 +208,8 @@ fn contour_to_edit(doc: &Document, id: ObjectId) -> Result<Contour, CurveCommand
 }
 
 /// Sets the shape `id`'s contour to `c`, keeping its bound already spent: the commit of a node, handle or segment edit
-/// (`Contour::with_node`, `with_handle`, `with_kind`, `with_closed`, `split`). Its manual tabs and chosen start keep their
-/// place on the outline (`shapes::keep`): on a segment that is as it was they do not move, on one that changed they stay at
-/// the same parameter, and where the segments are others they go to the nearest place. An opened curve has no chosen start.
+/// (`Contour::with_node`, `with_handle`, `with_kind`, `with_closed`, `split`). Its manual tabs and chosen start stay on
+/// their segment (`shapes::places`). An opened curve has no chosen start.
 /// A polyline becomes a curve in the same step. A primitive becomes a plain path. A shape whose contour is as it was, or in a gesture is
 /// again as it was before, stays what it was: a primitive keeps its record and a polyline is no curve. With `continuous`, a frame of the open gesture (a drag), which `Document::end_continuous` records as one step.
 pub fn set_contour(
@@ -257,7 +255,6 @@ fn put_contour(
             rc: was.rc,
             cr: was.cr,
             el: was.el,
-            fillet: was.fillet.clone(),
             ..old.clone()
         },
         None => {
@@ -267,7 +264,7 @@ fn put_contour(
             new
         }
     };
-    let put = |doc: &mut Document| reshape(doc, Some(label), vec![new], Kept::Along, began);
+    let put = |doc: &mut Document| reshape(doc, Some(label), vec![new], began.is_some());
     Ok(doc.on_purpose(put)?)
 }
 
@@ -350,7 +347,7 @@ pub fn reverse_curves(
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     let label = i18n::tr("Reverse curve");
-    each(doc, sel, label, Kept::Nearest, None, |_, l| {
+    each(doc, sel, label, None, |_, l| {
         if !l.is_native() {
             return Ok(None);
         }

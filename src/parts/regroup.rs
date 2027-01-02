@@ -7,13 +7,13 @@
 //! drawing's coordinates, which changes nothing that is cut, and then everything moves as it is. The commands compare what is cut
 //! before and after ([`super::same`]), so a place where this does not work out is refused, never cut differently.
 use super::breaking::{on_drawing, set_along, stale};
-use super::{exact, part_of, renumber, shape_local, shape_world, tab_on, tab_place};
+use super::{part_of, renumber, shape_local, shape_world};
 use super::{to_local, to_world};
-use crate::ids::{Fresh, ObjectId, OperationId};
-use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup};
+use crate::ids::{Fresh, ObjectId};
+use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
 use crate::nesting::{self, compose, Defs};
 use crate::selection::Selection;
-use crate::shapes;
+use crate::shapes::{self, places::follow};
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Where a shape or group is: on the drawing (none), or in a group, by its definition.
@@ -247,23 +247,18 @@ pub(crate) fn take(d: &mut ProjectData, scope: Scope, ids: &Selection) -> Load {
     let mut out = Load::default();
     match scope {
         None => {
-            let at: HashMap<ObjectId, usize> = (d.loops.iter().enumerate())
-                .filter(|(_, l)| ids.contains(&l.id))
-                .map(|(k, l)| (l.id, k))
-                .collect();
             for o in &mut d.ops {
                 let Some(v) = &mut o.p.tab_pts else { continue };
                 v.retain(|t| {
-                    let Some(&k) = at.get(&t.s) else { return true };
-                    if let Some((p, _)) = tab_place(&d.loops[k], o.id, t) {
+                    let goes = ids.contains(&t.s);
+                    if goes {
                         out.tabs.push(PartTabPt {
                             op: o.id,
                             s: t.s,
-                            x: p[0],
-                            y: p[1],
+                            place: t.place,
                         });
                     }
-                    false
+                    !goes
                 });
             }
         }
@@ -376,14 +371,14 @@ pub(crate) fn put(d: &mut ProjectData, scope: Scope, mut load: Load) {
     *loops = by_age(std::mem::take(loops), load.loops);
     match scope {
         None => {
-            let own: HashMap<ObjectId, &LoopData> = d.loops.iter().map(|l| (l.id, l)).collect();
             for t in &load.tabs {
                 let op = d.ops.iter_mut().find(|o| o.id == t.op);
-                let Some(v) = op.and_then(|o| o.p.tab_pts.as_mut()) else {
-                    continue;
-                };
-                let on = own.get(&t.s).map(|l| std::slice::from_ref(*l));
-                v.extend(on.and_then(|l| shapes::tab_anchor(l, t.s, [t.x, t.y])));
+                if let Some(v) = op.and_then(|o| o.p.tab_pts.as_mut()) {
+                    v.push(TabPt {
+                        s: t.s,
+                        place: t.place,
+                    });
+                }
             }
         }
         Some(part) => {
@@ -426,9 +421,7 @@ pub(crate) fn out(
             }
         }
         set_along(&mut load.groups, &part, &load.loops);
-        for t in &mut load.tabs {
-            [t.x, t.y] = to_world(inst, [t.x, t.y]);
-        }
+        tabs_along(&mut load.tabs, &part.loops, &load.loops);
     }
     for l in &mut load.loops {
         l.hide |= inst.hide;
@@ -440,6 +433,16 @@ pub(crate) fn out(
     lost
 }
 
+/// Has `tabs`, on the shapes `was`, stay where they are on the same shapes in other coordinates, `now`.
+fn tabs_along(tabs: &mut [PartTabPt], was: &[LoopData], now: &[LoopData]) {
+    for t in tabs {
+        let find = |v: &'_ [LoopData]| v.iter().position(|l| l.id == t.s);
+        if let Some((a, b)) = find(was).zip(find(now)) {
+            t.place = shapes::places::moved(&was[a], &now[b], t.place);
+        }
+    }
+}
+
 /// Brings `load` from the coordinates around the group `inst` places into its own. False, with `load` as it was, when that would
 /// make something again that follows its settings: it is rounded where it lies.
 pub(crate) fn into(load: &mut Load, inst: &PartInstance) -> bool {
@@ -449,12 +452,9 @@ pub(crate) fn into(load: &mut Load, inst: &PartInstance) -> bool {
     if load.follows() {
         return false;
     }
-    for l in &mut load.loops {
-        *l = shape_local(inst, l);
-    }
-    for t in &mut load.tabs {
-        [t.x, t.y] = to_local(inst, [t.x, t.y]);
-    }
+    let own: Vec<LoopData> = load.loops.iter().map(|l| shape_local(inst, l)).collect();
+    tabs_along(&mut load.tabs, &load.loops, &own);
+    load.loops = own;
     for i in &mut load.instances {
         *i = relative(inst, i);
     }
@@ -477,113 +477,9 @@ fn relative(parent: &PartInstance, i: &PartInstance) -> PartInstance {
     }
 }
 
-/// Where the start points and tabs of shapes are on the stock, to keep them there.
-pub(crate) struct Points {
-    starts: HashMap<ObjectId, [f64; 2]>,
-    tabs: HashMap<(OperationId, ObjectId), Vec<On>>,
-}
-
-/// A tab: its point and the direction of the outline there, or none when it is on no outline.
-type On = Option<([f64; 2], [f64; 2])>;
-
-/// The start points and tabs of the shapes `ids` in `scope`, where they are cut first.
-pub(crate) fn points(d: &ProjectData, scope: Scope, ids: &Selection) -> Points {
-    let place = first_place(d, scope);
-    let mut out = Points {
-        starts: HashMap::new(),
-        tabs: HashMap::new(),
-    };
-    let tabs = scope.and_then(|id| d.parts.iter().find(|p| p.id == id));
-    let tabs = tabs.map_or(&[][..], |p| &p.tabs);
-    for l in loops(d, scope).iter().filter(|l| ids.contains(&l.id)) {
-        let on = scope.map(|_| shape_world(&place, l));
-        let on = on.as_ref().unwrap_or(l);
-        if let Some(p) = l.start.and(on.start) {
-            out.starts
-                .extend(shapes::point_at_fraction(on, p).map(|p| (l.id, p)));
-        }
-        let resolve = |op, t| shapes::tab_resolve(std::slice::from_ref(on), op, &t);
-        for t in tabs.iter().filter(|t| t.s == l.id) {
-            let v = out.tabs.entry((t.op, l.id)).or_default();
-            v.push(tab_on(&place, t, on).and_then(|a| resolve(t.op, a)));
-        }
-        if scope.is_none() {
-            for o in &d.ops {
-                for t in o.p.tab_pts.iter().flatten().filter(|t| t.s == l.id) {
-                    let v = out.tabs.entry((o.id, l.id)).or_default();
-                    v.push(resolve(o.id, *t));
-                }
-            }
-        }
-    }
-    out
-}
-
-/// Keeps the start points and tabs of the shapes `ids`, which are in `scope` now, at `points`, to the last bit where a value for that
-/// is found ([`exact`]).
-pub(crate) fn settle(
-    d: &mut ProjectData,
-    scope: Scope,
-    ids: &Selection,
-    points: &Points,
-    work: &mut u64,
-) {
-    let place = first_place(d, scope);
-    let Some(id) = scope else {
-        // a start that came out of a group at the drawing's origin is what it was before it went in; cut in the group it can have been
-        // a rounding error away
-        for l in d.loops.iter_mut().filter(|l| ids.contains(&l.id)) {
-            let Some(want) = points.starts.get(&l.id) else {
-                continue;
-            };
-            let at = |f: Option<f64>| f.and_then(|f| shapes::point_at_fraction(l, f));
-            let near = |p: [f64; 2]| (p[0] - want[0]).hypot(p[1] - want[1]) <= 1e-9;
-            if !at(l.start).is_some_and(near) {
-                l.start = shape_world(&place, l).start;
-            }
-        }
-        return;
-    };
-    let Some(p) = d.parts.iter_mut().find(|p| p.id == id) else {
-        return;
-    };
-    let mine = |id: &ObjectId| ids.contains(id);
-    let (loops, rest): (Vec<_>, Vec<_>) =
-        (std::mem::take(&mut p.loops).into_iter().enumerate()).partition(|(_, l)| mine(&l.id));
-    let (at, loops): (Vec<usize>, Vec<LoopData>) = loops.into_iter().unzip();
-    let (tab_at, tabs): (Vec<usize>, Vec<PartTabPt>) = (p.tabs.iter().enumerate())
-        .filter(|(_, t)| mine(&t.s))
-        .map(|(k, t)| (k, *t))
-        .unzip();
-    let mut part = PartDef {
-        loops,
-        tabs,
-        ..PartDef::default()
-    };
-    let starts: Vec<_> = (part.loops.iter())
-        .map(|l| points.starts.get(&l.id).copied())
-        .collect();
-    let mut seen: HashMap<(OperationId, ObjectId), usize> = HashMap::new();
-    let wanted: Vec<On> = (part.tabs.iter())
-        .map(|t| {
-            let n = seen.entry((t.op, t.s)).or_default();
-            *n += 1;
-            *points.tabs.get(&(t.op, t.s))?.get(*n - 1)?
-        })
-        .collect();
-    exact::settle(&place, &mut part, &starts, &wanted, false, work);
-    for (k, t) in tab_at.into_iter().zip(part.tabs) {
-        p.tabs[k] = t;
-    }
-    let mut all: Vec<(usize, LoopData)> = at.into_iter().zip(part.loops).chain(rest).collect();
-    all.sort_by_key(|(k, _)| *k);
-    p.loops = all.into_iter().map(|(_, l)| l).collect();
-}
-
 /// Gives each group of `path` (from [`path`], the outermost first) the coordinates of the drawing, so its shapes are in it as they are
-/// cut. Nothing that is cut changes, but for start points and tabs that [`settle`] finds no value for. Returns what no longer follows
-/// its settings.
-pub(crate) fn rebase(d: &mut ProjectData, path: &[ObjectId], work: &mut u64) -> Lost {
+/// cut. Nothing that is cut changes. Returns what no longer follows its settings.
+pub(crate) fn rebase(d: &mut ProjectData, path: &[ObjectId]) -> Lost {
     let mut lost = vec![];
     for &id in path {
         let Some(inst) = placed(d, id).filter(|i| !at_origin(i)).cloned() else {
@@ -593,7 +489,6 @@ pub(crate) fn rebase(d: &mut ProjectData, path: &[ObjectId], work: &mut u64) -> 
         let all: Selection = (loops(d, scope).iter().map(|l| l.id))
             .chain(instances(d, scope).iter().map(|i| i.id))
             .collect();
-        let points = points(d, scope, &all);
         let old = old_features(d, inst.part);
         let mut load = take(d, scope, &all);
         let place = PartInstance {
@@ -607,7 +502,6 @@ pub(crate) fn rebase(d: &mut ProjectData, path: &[ObjectId], work: &mut u64) -> 
         if let Some(i) = placed_mut(d, id) {
             (i.x, i.y, i.rot_deg, i.mirror) = (0.0, 0.0, 0.0, false);
         }
-        settle(d, scope, &all, &points, work);
     }
     lost
 }
@@ -732,14 +626,13 @@ pub(crate) fn bbox(d: &ProjectData, sel: &Selection) -> Option<[f64; 4]> {
 }
 
 /// Resizes the shapes `ids` in `scope`, which has the drawing's coordinates ([`rebase`]), from box `old` to box `new`, as loose shapes
-/// are resized: start points and tabs stay at the same share of the outline and of its box.
+/// are resized; their tabs and starts stay where they are on them.
 pub(crate) fn fit(
     d: &mut ProjectData,
     scope: Scope,
     ids: &Selection,
     old: [f64; 4],
     new: [f64; 4],
-    work: &mut u64,
 ) {
     let Some(part) = scope else {
         let mut all: Vec<&mut LoopData> = (d.loops.iter_mut())
@@ -750,28 +643,20 @@ pub(crate) fn fit(
     let Some(p) = d.parts.iter_mut().find(|p| p.id == part) else {
         return;
     };
-    let mut points = Points {
-        starts: HashMap::new(),
-        tabs: HashMap::new(),
-    };
-    let PartDef { loops, tabs, .. } = p;
-    for l in loops.iter_mut().filter(|l| ids.contains(&l.id)) {
-        let own = |l: &LoopData, t: &PartTabPt| {
-            shapes::tab_anchor(std::slice::from_ref(l), l.id, [t.x, t.y])
-        };
-        let mut on: Vec<_> = (tabs.iter_mut().filter(|t| t.s == l.id))
-            .filter_map(|t| Some((own(l, t)?, t)))
-            .collect();
+    for l in p.loops.iter_mut().filter(|l| ids.contains(&l.id)) {
+        let was = l.clone();
         shapes::fit_to_bbox(&mut [&mut *l], old, new);
-        for (anchor, t) in &mut on {
-            if let Some((p, _)) = tab_place(l, t.op, anchor) {
-                [t.x, t.y] = p;
-            }
-            let there = shapes::tab_resolve(std::slice::from_ref(l), t.op, anchor);
-            points.tabs.entry((t.op, l.id)).or_default().push(there);
+        if shapes::places::same_edges(&was, l) {
+            continue;
         }
-        let start = l.start.and_then(|f| shapes::point_at_fraction(l, f));
-        points.starts.extend(start.map(|p| (l.id, p)));
+        l.start = was.start.and_then(|s| follow(&was, l, s).place());
+        p.tabs.retain_mut(|t| {
+            let now = if t.s == l.id {
+                follow(&was, l, t.place).place()
+            } else {
+                Some(t.place)
+            };
+            now.map(|p| t.place = p).is_some()
+        });
     }
-    settle(d, scope, ids, &points, work);
 }

@@ -27,11 +27,11 @@ pub(super) fn shapes_cut(d: &ProjectData) -> Vec<LoopData> {
             ..l
         })
         .collect();
-    let start = |l: &LoopData| l.start.unwrap_or(-1.0);
+    let start = |l: &LoopData| l.start.map_or((0, -1.0), |s| (s.node, s.at));
     all.sort_by(|a, b| {
-        (&a.pts, &a.ops, &a.name)
-            .cmp(&(&b.pts, &b.ops, &b.name))
-            .then(start(a).total_cmp(&start(b)))
+        (&*a.pts, &a.ops, &a.name)
+            .cmp(&(&*b.pts, &b.ops, &b.name))
+            .then(start(a).partial_cmp(&start(b)).unwrap())
     });
     all
 }
@@ -291,7 +291,7 @@ fn start_points_and_manual_tabs_keep_the_program() {
             *l = shapes::new_rect([x, y], [x + w, y + h], 0.0, Some(op));
             (l.id, l.name) = (id, name);
             let middle = [x + w / 2.0, y];
-            l.start = shapes::fraction_at(l, middle).map(|(f, _)| f);
+            l.start = shapes::places::nearest(l, middle);
         }
         for i in 0..9 {
             let l = &d.loops[i];

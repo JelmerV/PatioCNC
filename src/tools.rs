@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use crate::document::Document;
+use crate::document::{places::Instead, Document};
 use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
@@ -39,6 +39,7 @@ pub mod corners;
 pub mod fingers;
 pub mod fit_joints;
 pub mod improve;
+mod joined;
 pub mod nest;
 pub mod offset;
 pub mod to_curve;
@@ -110,7 +111,7 @@ pub enum Scope {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Points<'a> {
     pub shape: ObjectId,
-    /// Its nodes as Edit points shows them, a polyline's as the curve it can become (`LoopData::points_at_nodes`).
+    /// Its nodes, in the order Edit points shows them (`LoopData::numbers_of_nodes`).
     pub picked: &'a BTreeSet<usize>,
 }
 
@@ -130,6 +131,8 @@ pub struct ToolContext<'a> {
     pub in_group: bool,
     /// The document's last lift of the shapes of groups, if there is a document.
     pub lifts: Option<&'a lift::Memo>,
+    /// The groups the shapes of `data` were taken out of, inside [`ToolContext::within`].
+    pub groups: Option<&'a Lifted>,
 }
 
 impl<'a> ToolContext<'a> {
@@ -142,6 +145,7 @@ impl<'a> ToolContext<'a> {
             sheet: ObjectId::NONE,
             in_group: false,
             lifts: Some(doc.lifts()),
+            groups: None,
         }
     }
 
@@ -204,6 +208,7 @@ impl<'a> ToolContext<'a> {
         ToolContext {
             data: &l.data,
             selection: &l.selection,
+            groups: Some(l),
             ..*self
         }
     }
@@ -277,7 +282,7 @@ impl<'a> ToolContext<'a> {
             if held.contains(&p.id) || p.loops.iter().any(|l| self.selection.contains(&l.id)) {
                 p.children.iter().for_each(|i| place(i, h));
                 for l in &p.loops {
-                    (l.id, &l.pts, l.c).hash(h);
+                    (l.id, &*l.pts, l.c).hash(h);
                 }
             }
         }
@@ -437,10 +442,12 @@ pub enum PlanEdit {
 /// What became of a shape a plan takes away: where its manual tabs and chosen start go (`shapes::keep`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Removed {
-    /// It was joined into this shape: the tabs go there.
+    /// It was joined into this shape, or was the same outline: the tabs go there, and the start if that has none.
     Into(ObjectId),
-    /// It was the same outline as this shape, which stays as it is: the tabs go there if it is linked to their operation.
+    /// It was the same outline as this shape, which may not be changed: the tabs go there if it is linked to their operation.
     CopyOf(ObjectId),
+    /// Its outline went into the shapes the plan adds that were made from it: what lies on them goes there, and the rest was cut away.
+    Joined,
     /// New shapes were made of it, which do not take them over: they are lost.
     Remade,
     /// Nothing is left of it.
@@ -559,6 +566,18 @@ impl ToolPlan {
         (after, sel)
     }
 
+    /// The shapes the plan takes away for another one or for those it adds.
+    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, Instead)> + '_ {
+        self.edits.iter().filter_map(|e| match e {
+            PlanEdit::Remove { id, to } => match to {
+                Removed::Into(to) | Removed::CopyOf(to) => Some((*id, Instead::Shape(*to))),
+                Removed::Joined => Some((*id, Instead::New)),
+                Removed::Remade | Removed::Gone => None,
+            },
+            _ => None,
+        })
+    }
+
     /// Writes the plan into `d` (a working copy) and returns the new selection ([`AfterSelect`]). Shared by
     /// [`ToolPlan::preview`] and the commit, so a preview shows exactly what Apply writes.
     pub(crate) fn apply_to(&self, d: &mut ProjectData) -> Selection {
@@ -639,10 +658,11 @@ impl ToolPlan {
             let to = match gone[&l.id] {
                 Removed::Into(id) => Became::Into(id),
                 Removed::CopyOf(id) => Became::CopyOf(id),
-                Removed::Remade | Removed::Gone => Became::Gone,
+                Removed::Joined | Removed::Remade | Removed::Gone => Became::Gone,
             };
             became.say(l.clone(), to);
         }
+        let joined = joined::Joined::of(d, &gone);
         became.carry(d);
         if !moves.is_empty() {
             let changes = crate::commands::translate_each_changes(d, &moves);
@@ -659,6 +679,7 @@ impl ToolPlan {
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
+        joined.carry(d, start, &from);
         let mut cut_op = None;
         if let Some(depth) = cut {
             let new: Selection = d.loops[start..].iter().map(|l| l.id).collect();

@@ -198,3 +198,37 @@ fn a_fill_is_started_from_a_linked_outline() {
     rig.settle();
     assert!(rig.has("Linked Fillet"));
 }
+
+/// The fields of a linked fillet take the corner that is picked in Edit points by its permanent number, which is not its place in the
+/// outline once that was mirrored, and Apply rounds that corner.
+#[test]
+fn a_fillet_takes_the_corner_that_is_picked_in_the_drawing() {
+    use patiocnc_core::shapes::linked::Feature;
+    let mut app = one_shape();
+    app.mirror_selection(true);
+    let source = app.doc.data().loops[0].id;
+    let mut rig = Rig::new(app, WIDE, 1.);
+    rig.app.open_linked_outline(true);
+    rig.settle();
+    rig.app.canvas.node_edit = Some(source);
+    rig.app.canvas.node_sel = [1].into();
+    rig.settle();
+    let l = rig.app.doc.data().loops[0].clone();
+    let (number, at) = (l.pts.numbers().at(1), [l.pts[2], l.pts[3]]);
+    assert_ne!(number, 2, "mirrored");
+    let button = (rig.texts.iter()).find(|(t, _)| t == "Use selected corners");
+    let button = button.expect("among the fields").1.center();
+    rig.click(button);
+    let Feature::Fillet { corners, .. } = rig.app.tools.tile_fill.feature() else {
+        panic!("a fillet");
+    };
+    assert_eq!(corners, Some([number].into()));
+    let apply = rig.button("Apply").center();
+    rig.click(apply);
+    let d = rig.app.doc.data();
+    let made = d.loops.iter().find(|l| l.grp.is_some()).expect("a result");
+    let left = |p: &[i64]| made.pts.chunks(2).any(|q| q == p);
+    for p in l.pts.chunks(2) {
+        assert_eq!(left(p), p != at, "{p:?}");
+    }
+}

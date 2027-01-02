@@ -108,7 +108,7 @@ type Seen = (Vec<i64>, bool, Option<f64>);
 fn seen(l: &LoopData, at: [f64; 2]) -> Seen {
     let mut l = l.clone();
     shapes::translate(&mut l, -at[0], -at[1]);
-    (l.pts.clone(), l.c != 0, l.fj.as_ref().map(|f| f.depth))
+    (l.pts.to_vec(), l.c != 0, l.fj.as_ref().map(|f| f.depth))
 }
 
 /// The drawn shapes on the second sheet or beyond it, seen from its corner.
@@ -122,7 +122,7 @@ pub(crate) fn rect(x: f64, y: f64, w: f64, h: f64) -> LoopData {
 }
 
 /// Two boards drawn for 3 mm, each with four slots from its edge, that slot into each other.
-fn slotted() -> Vec<LoopData> {
+pub(crate) fn slotted() -> Vec<LoopData> {
     let one = |x: f64| {
         let mut p = vec![[x, 100.0], [x, 40.0], [x + 160.0, 40.0], [x + 160.0, 100.0]];
         for k in (0..4).rev() {

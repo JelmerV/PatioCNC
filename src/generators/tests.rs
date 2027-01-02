@@ -209,7 +209,7 @@ fn nothing_touched_runs_nothing_and_an_up_to_date_set_changes_nothing() {
     // what the staged project does not watch is never compared: an index of stock readers ignores the drawing
     let index = DependencyIndex::build(&[&g], &d);
     let mut moved = d.clone();
-    moved.loops[0].pts[0] += 1000;
+    moved.loops[0].pts.moving()[0] += 1000;
     assert!(Touched::between(&d, &moved, &index).is_empty());
     let mut thick = d.clone();
     thick.stock.t = 9.0;
@@ -226,7 +226,7 @@ fn touched_shapes_groups_and_operations_are_found_by_id() {
     let index = DependencyIndex::build(&[&g], &d);
     let src = ObjectId::from_wire(1);
     let mut after = d.clone();
-    after.loops[0].pts[0] += 1000;
+    after.loops[0].pts.moving()[0] += 1000;
     assert_eq!(
         Touched::between(&d, &after, &index),
         Touched::of([Dependency::Shape(src)])
@@ -376,8 +376,7 @@ fn added_members_get_fresh_ids_and_removed_ones_take_their_tabs() {
     let mut op = crate::shapes::default_op_params(&tool);
     op.tab_pts = Some(vec![crate::model::TabPt {
         s: extra,
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     d.ops.push(crate::model::Operation {
         id: crate::ids::OperationId::from_wire(1).unwrap(),
@@ -467,8 +466,7 @@ fn a_refused_edit_puts_back_added_and_removed_members_with_their_tabs() {
     let mut op = crate::shapes::default_op_params(&tool);
     op.tab_pts = Some(vec![crate::model::TabPt {
         s: extra,
-        u: 0.5,
-        v: 0.0,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     d.ops.push(crate::model::Operation {
         id: crate::ids::OperationId::from_wire(1).unwrap(),

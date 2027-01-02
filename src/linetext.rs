@@ -4,6 +4,7 @@ use crate::i18n::tr;
 use crate::ids::OperationId;
 use crate::model::LoopData;
 use crate::shapes::{new_poly, S};
+use crate::text::letters::{self, Letter};
 use crate::text::{bend, Align, Flow, TextStyle};
 use std::collections::HashMap;
 use std::sync::OnceLock;
@@ -291,11 +292,11 @@ pub fn line_text_loops(
                 0.0
             }
     };
-    // a stroke: its points in mm and whether it closes on itself
-    type Stroke = (Vec<[f64; 2]>, bool);
-    let put = |ch: char, x: f64, y: f64, out: &mut Vec<Stroke>| {
+    // a stroke: its points in mm, whether it closes on itself and which of its letter it is
+    type Stroke = (Vec<[f64; 2]>, bool, Letter);
+    let put = |(ch, at): (char, u32), x: f64, y: f64, out: &mut Vec<Stroke>| {
         let Some(g) = glyph(f, ch) else { return };
-        for s in g.strokes {
+        for (s, nth) in g.strokes.iter().zip(0..) {
             let mut p: Vec<[f64; 2]> = s
                 .iter()
                 .map(|q| [x + q[0] * scale, y + q[1] * scale])
@@ -306,10 +307,20 @@ pub fn line_text_loops(
             if closed {
                 p.pop();
             }
-            out.push((p, closed));
+            let letter = Letter {
+                at,
+                nth,
+                ..Letter::default()
+            };
+            out.push((p, closed, letter));
         }
     };
-    let mk = |p: &[[f64; 2]], closed: bool| new_poly(p, closed, op);
+    let mk = |p: &[[f64; 2]], closed: bool, letter: &Letter| {
+        let l = new_poly(p, closed, op)?;
+        let letter = Some(*letter);
+        Some(LoopData { letter, ..l })
+    };
+    let lines = letters::lines(text);
     let mut strokes: Vec<Vec<LoopData>> = Vec::new();
     let mut out: Vec<LoopData> = Vec::new();
     if style.flow == Flow::Vertical {
@@ -320,25 +331,25 @@ pub fn line_text_loops(
             .map(|c| adv(c) - style.spacing_mm)
             .fold(0.0_f64, f64::max)
             + style.size_mm * 0.4;
-        for (ci, line) in text.lines().enumerate() {
+        for (ci, line) in lines.iter().enumerate() {
             let mut v: Vec<Stroke> = Vec::new();
             let cx = origin[0] + ci as f64 * col_w;
-            for (k, ch) in line.chars().enumerate() {
+            for (k, &(ch, letter)) in line.iter().enumerate() {
                 if ch == ' ' {
                     continue;
                 }
                 put(
-                    ch,
+                    (ch, letter),
                     cx - (adv(ch) - style.spacing_mm) / 2.0,
                     origin[1] - k as f64 * step,
                     &mut v,
                 );
             }
-            strokes.push(v.iter().filter_map(|(p, c)| mk(p, *c)).collect());
+            strokes.push(v.iter().filter_map(|(p, c, l)| mk(p, *c, l)).collect());
         }
     } else {
-        for (li, line) in text.lines().enumerate() {
-            let chars: Vec<char> = line.chars().collect();
+        for (li, line) in lines.iter().enumerate() {
+            let chars: Vec<char> = line.iter().map(|c| c.0).collect();
             let mut xs = Vec::with_capacity(chars.len());
             let mut run = 0.0;
             for &ch in &chars {
@@ -359,7 +370,7 @@ pub fn line_text_loops(
                 };
             let y = origin[1] - li as f64 * LINE * scale;
             let mut v: Vec<Stroke> = Vec::new();
-            for (i, &ch) in chars.iter().enumerate() {
+            for (i, &ch) in line.iter().enumerate() {
                 put(ch, x0 + xs[i], y, &mut v);
             }
             if matches!(style.flow, Flow::ArcTop | Flow::ArcBottom | Flow::Arc) {
@@ -371,7 +382,7 @@ pub fn line_text_loops(
                 };
                 strokes.push(
                     v.iter()
-                        .filter_map(|(p, c)| {
+                        .filter_map(|(p, c, l)| {
                             let q: Vec<[i64; 2]> = p
                                 .iter()
                                 .map(|a| [(a[0] * S).round() as i64, (a[1] * S).round() as i64])
@@ -381,12 +392,12 @@ pub fn line_text_loops(
                                     .iter()
                                     .map(|a| [a[0] as f64 / S, a[1] as f64 / S])
                                     .collect();
-                            mk(&b, *c)
+                            mk(&b, *c, l)
                         })
                         .collect(),
                 );
             } else {
-                strokes.push(v.iter().filter_map(|(p, c)| mk(p, *c)).collect());
+                strokes.push(v.iter().filter_map(|(p, c, l)| mk(p, *c, l)).collect());
             }
         }
     }

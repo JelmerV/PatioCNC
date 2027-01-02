@@ -268,6 +268,16 @@ impl Primitive {
         self.form
     }
 
+    /// Whether the outline of `other` has the same nodes, when it has as many: those of the same form.
+    pub fn same_nodes(&self, other: &Primitive) -> bool {
+        match (self.form, other.form) {
+            (Form::Polygon { ratio: a, .. }, Form::Polygon { ratio: b, .. }) => {
+                a.is_some() == b.is_some()
+            }
+            (a, b) => std::mem::discriminant(&a) == std::mem::discriminant(&b),
+        }
+    }
+
     pub fn centre(&self) -> Pt {
         self.centre
     }

@@ -1,6 +1,6 @@
 //! Setting the text of a group again, with other words or in another font, in its old place.
 use super::{
-    along_shape, apply_affine, fit_affine, text_loops, with_shadow, Align, Flow, TextStyle,
+    along_shape, apply_affine, fit_affine, letters, text_loops, with_shadow, Align, Flow, TextStyle,
 };
 use crate::i18n::tr;
 use crate::model::LoopData;
@@ -120,10 +120,9 @@ fn spec_style(spec: &crate::model::TextSpec) -> TextStyle {
 ///   the overshoot of round letters, for words without descenders), and they keep the old left edge, middle or right edge as the
 ///   alignment says. Other flows need `old_font`.
 ///
-/// The letters keep the group, the layer, the operations and the visibility of the old first letter. When there are as
-/// many shapes as before they also keep their ids (and with them any tabs, as "Edit text" does); else the old ones and their tabs go and
-/// the new ones get fresh ids, in the old letters' place in the drawing order. The group's name and its settings (`content`, `font`)
-/// follow. Nothing changes when an error is returned.
+/// A letter that stays is the shape it was, with its tabs and start at the same share of the way round and all else that was set on it
+/// ([`letters::again`]). The others go with what is on them, and new ones come after the last letter in the drawing order, cut and drawn
+/// as the ones that were there. The group's name and its settings (`content`, `font`) follow. Nothing changes when an error is returned.
 pub fn relay_group(
     d: &mut crate::model::ProjectData,
     gid: i64,
@@ -144,9 +143,9 @@ pub fn relay_group(
         .filter(|(_, l)| l.grp == Some(gid))
         .map(|(i, _)| i)
         .collect();
-    let first = *old
-        .first()
-        .ok_or_else(|| format!("Text group {gid} has no letters."))?;
+    if old.is_empty() {
+        return Err(format!("Text group {gid} has no letters."));
+    }
     let style = spec_style(&spec);
     let mut loops = font.lay(content, style, &spec.path, spec.outside)?;
     if loops.is_empty() {
@@ -189,34 +188,9 @@ pub fn relay_group(
         }
     }
     let label = font.label()?;
-    let src = &d.loops[first];
-    let (ops, lay, hide, lock) = (src.ops.clone(), src.lay, src.hide, src.lock);
-    for l in &mut loops {
-        l.grp = Some(gid);
-        l.ops = ops.clone();
-        l.lay = lay;
-        l.hide = hide;
-        l.lock = lock;
-    }
-    if loops.len() == old.len() {
-        // as many letters: each takes the place and the id of the old one, so tabs and order stay
-        for (&i, mut l) in old.iter().zip(loops) {
-            l.id = d.loops[i].id;
-            l.ops = d.loops[i].ops.clone();
-            d.loops[i] = l;
-        }
-    } else {
-        let gone: Vec<crate::ids::ObjectId> = old.iter().map(|&i| d.loops[i].id).collect();
-        crate::shapes::tabs_drop(&mut d.ops, &gone);
-        for &i in old.iter().rev() {
-            d.loops.remove(i);
-        }
-        for l in &mut loops {
-            l.id = crate::ids::ObjectId::NONE;
-        }
-        d.loops.splice(first..first, loops);
-    }
-    crate::ids::normalize(d);
+    let own: Vec<&LoopData> = old.iter().map(|&i| &d.loops[i]).collect();
+    let made = letters::again(&own, (&spec.content, content), loops);
+    letters::put(d, gid, made);
     let name: String = content
         .lines()
         .find(|l| !l.trim().is_empty())

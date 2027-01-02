@@ -7,13 +7,14 @@ use crate::opkind::OpKind;
 use crate::selection::Selection;
 
 use super::edit::{mirror_x, translate};
-use super::query::{bbox, bbox_many, nearest_on_loop};
+use super::places::{moved, nearest, point_at};
+use super::query::bbox_many;
 use super::S;
 
-/// Anchors a point on the shape whose id is `id` as a tab (position relative to the shape's bounding box).
+/// A tab on the shape whose id is `id`, where its outline is nearest to `p`.
 pub fn tab_anchor(loops: &[LoopData], id: ObjectId, p: [f64; 2]) -> Option<TabPt> {
-    let b = bbox(loops.iter().find(|l| l.id == id)?)?;
-    Some(super::keep::anchor(id, b, p))
+    let place = nearest(loops.iter().find(|l| l.id == id)?, p)?;
+    Some(TabPt { s: id, place })
 }
 
 /// Where a tab sits now: the point on its shape's outline (and the outline direction there).
@@ -23,31 +24,7 @@ pub fn tab_resolve(loops: &[LoopData], op: OperationId, t: &TabPt) -> Option<([f
         .iter()
         .find(|l| l.id == t.s)
         .filter(|l| l.uses_operation(op) && l.closed())?;
-    let b = bbox(l)?;
-    let target = [b[0] + t.u * (b[2] - b[0]), b[1] + t.v * (b[3] - b[1])];
-    nearest_on_loop(l, target).map(|(q, _, tang)| (q, tang))
-}
-
-/// Where the manual tabs on the shapes with the ids in `sel` sit now: (operation index, tab index, point).
-/// Take this before rotating, so the tabs can follow the shapes.
-pub fn tab_positions(
-    loops: &[LoopData],
-    ops: &[Operation],
-    sel: &Selection,
-) -> Vec<(usize, usize, [f64; 2])> {
-    let mut v = vec![];
-    for (oi, o) in ops.iter().enumerate() {
-        let Some(tp) = &o.p.tab_pts else { continue };
-        for (ti, t) in tp.iter().enumerate() {
-            if !sel.contains(&t.s) {
-                continue;
-            }
-            if let Some((p, _)) = tab_resolve(loops, o.id, t) {
-                v.push((oi, ti, p));
-            }
-        }
-    }
-    v
+    point_at(l, &t.place)
 }
 
 /// Makes every reference inside a project point at something that exists: a shape of an operation that is gone belongs to none, hidden
@@ -85,13 +62,18 @@ pub fn repair_refs(d: &mut ProjectData) {
 
 /// A shape's import or text group is one that exists, and each has an id of its own: the first keeps it, as it is the one that
 /// counted. An edit is refused while a reference dangles, so a file with one could be opened but not changed.
+/// Only a shape of a text says which letter it is.
 fn repair_shape_groups(d: &mut ProjectData) {
     let parts = (d.parts.iter_mut()).map(|p| (&mut p.loops, &mut p.groups));
     for (loops, groups) in std::iter::once((&mut d.loops, &mut d.groups)).chain(parts) {
         let mut seen = std::collections::HashSet::new();
         groups.retain(|g| seen.insert(g.id));
+        let texts = groups.iter().filter(|g| g.text.is_some());
+        let texts: std::collections::HashSet<i64> = texts.map(|g| g.id).collect();
         for l in loops.iter_mut() {
             l.grp.take_if(|g| !seen.contains(g));
+            l.letter
+                .take_if(|_| l.grp.is_none_or(|g| !texts.contains(&g)));
         }
     }
 }
@@ -220,17 +202,16 @@ pub(crate) fn keep_new_tabs(d: &ProjectData, sel: &Selection, members: bool, p: 
     }
 }
 
-/// Copies the tabs of shape `from` to its duplicate `to`.
-pub fn tabs_copy(ops: &mut [Operation], from: ObjectId, to: ObjectId) {
-    for o in ops.iter_mut() {
-        if let Some(v) = o.p.tab_pts.as_mut() {
-            let extra: Vec<TabPt> = v
-                .iter()
-                .filter(|t| t.s == from)
-                .map(|t| TabPt { s: to, ..*t })
-                .collect();
-            v.extend(extra);
-        }
+/// Copies the tabs of shape `from` to `to`, which is a copy of it as it is, moved, turned, sized or mirrored.
+pub fn tabs_to_copy(ops: &mut [Operation], from: &LoopData, to: &LoopData) {
+    for v in ops.iter_mut().filter_map(|o| o.p.tab_pts.as_mut()) {
+        let own = v.iter().filter(|t| t.s == from.id);
+        let copy = |t: &TabPt| TabPt {
+            s: to.id,
+            place: moved(from, to, t.place),
+        };
+        let copies: Vec<TabPt> = own.map(copy).collect();
+        v.extend(copies);
     }
 }
 

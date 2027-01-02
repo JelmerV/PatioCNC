@@ -139,7 +139,7 @@ fn every_edit_of_the_outline_itself_drops_the_record_and_its_values_rebuild_it()
 
         // points another part of the program changed are no primitive any more
         let mut moved = l.clone();
-        moved.pts[0] += 1;
+        moved.pts.moving()[0] += 1;
         assert!(moved.primitive().is_none());
 
         let p = l.primitive().unwrap().with(PrimitiveValue::Width(31.0));

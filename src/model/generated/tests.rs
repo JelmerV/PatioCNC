@@ -224,6 +224,7 @@ fn fitted(ids: &[u64]) -> Generated {
             .map(|id| FittedShape {
                 id: ObjectId::from_wire(*id),
                 pts: vec![0, 0, 10_100, 0, 10_100, 10_000, 0, 10_000],
+                of: vec![],
             })
             .collect(),
     })

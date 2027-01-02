@@ -8,6 +8,7 @@ use std::collections::{HashMap, HashSet};
 use super::divided::{self, Home, Homes};
 use super::effects::{taken_in, Cuts, Effects, Standings};
 use super::{all, check, keep_size, plugs, sized, um, Places, SheetError, MAX_MM, MAX_SHEETS};
+use crate::document::Remade;
 use crate::generators::relief;
 use crate::ids::{self, ObjectId, OperationId};
 use crate::model::{
@@ -686,13 +687,22 @@ fn undisturbed(d: &ProjectData, after: &ProjectData, k: usize) -> Result<(), She
     }
 }
 
+/// What [`restock`] did.
+#[derive(Default)]
+pub(crate) struct Restocked {
+    pub effects: Effects,
+    pub note: Option<String>,
+    /// What was made again, for `Document::remaking`.
+    pub remade: Remade,
+}
+
 /// [`set_stock`], and what is generated for the thickness of what it lies on follows on this sheet, and on no other: the note says what
 /// does not fit. The project is left alone when it is refused.
 pub(crate) fn restock(
     d: &mut ProjectData,
     k: usize,
     stock: Stock,
-) -> Result<(Effects, Option<String>), SheetError> {
+) -> Result<Restocked, SheetError> {
     let was = all(d).get(k).ok_or(SheetError::Missing)?.stock;
     let (t, size) = (was.t, [was.w, was.h]);
     if size != [stock.w, stock.h] && keep_size(d) {
@@ -700,16 +710,25 @@ pub(crate) fn restock(
     }
     let mut w = d.clone();
     if d.sheets.is_empty() {
-        let note = stock_following(&mut w, stock);
+        let (note, remade) = stock_following(&mut w, stock);
         *d = w;
-        return Ok((Effects::default(), note));
+        return Ok(Restocked {
+            note,
+            remade,
+            ..Restocked::default()
+        });
     }
     set_stock(&mut w, k, stock.clone())?;
-    let mut note = None;
+    let (mut note, mut remade) = (None, Remade::default());
     if (stock.t - t).abs() > 1e-12 {
         match crate::generators::follow_sheet(crate::generators::REGISTRY, &mut w, k) {
-            Ok(done) => note = done.note(),
-            Err(e) => return Ok((Effects::default(), Some(e.to_string()))),
+            Ok(done) => (note, remade) = (done.note(), done.remade),
+            Err(e) => {
+                return Ok(Restocked {
+                    note: Some(e.to_string()),
+                    ..Restocked::default()
+                })
+            }
         }
     }
     let effects = match size == [stock.w, stock.h] {
@@ -717,7 +736,11 @@ pub(crate) fn restock(
         false => Standings::of(d).effects(&Standings::of(&w), Some),
     };
     *d = w;
-    Ok((effects, note))
+    Ok(Restocked {
+        effects,
+        note,
+        remade,
+    })
 }
 
 /// What a new board of `d` has to say: what the sheet takes in, and what does not fit it.
@@ -737,14 +760,15 @@ pub(crate) fn set_size(
 ) -> Result<Effects, SheetError> {
     let k = super::index_of(d, id).ok_or(SheetError::Missing)?;
     let now = all(d).get(k).ok_or(SheetError::Missing)?.stock.clone();
-    Ok(restock(d, k, Stock { w, h, ..now })?.0)
+    Ok(restock(d, k, Stock { w, h, ..now })?.effects)
 }
 
-/// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know.
-pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> Option<String> {
+/// The first sheet becomes `stock`: with others beside it as [`restock`], so that they make room. Returns what the person should know, and
+/// [`Restocked::remade`].
+pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> (Option<String>, Remade) {
     match restock(d, 0, stock) {
-        Ok((e, note)) => said(d, &e, note),
-        Err(e) => Some(e.to_string()),
+        Ok(done) => (said(d, &done.effects, done.note), done.remade),
+        Err(e) => (Some(e.to_string()), Remade::default()),
     }
 }
 
@@ -753,8 +777,8 @@ pub(crate) fn set_first_stock(d: &mut ProjectData, stock: Stock) -> Option<Strin
 /// note when a set does not fit the new stock (it keeps its shapes). When the generators refuse the change as a whole, the
 /// stock stays as it was and the note says why: nothing changes. Only the thickness is followed: no registered generator
 /// reads the stock's size, and the stock card sets a new size directly (`panel::Intent::changes`); a generator that reads
-/// it needs both to follow it.
-pub(crate) fn stock_following(d: &mut ProjectData, stock: Stock) -> Option<String> {
+/// it needs both to follow it. With the note comes what was made again, for `Document::remaking`.
+pub(crate) fn stock_following(d: &mut ProjectData, stock: Stock) -> (Option<String>, Remade) {
     use crate::generators::{follow, Dependency, Limits, Touched, REGISTRY};
     let old = std::mem::replace(&mut d.stock, stock);
     let mut touched = Vec::new();
@@ -770,10 +794,10 @@ pub(crate) fn stock_following(d: &mut ProjectData, stock: Stock) -> Option<Strin
         &never,
         Limits::default(),
     ) {
-        Ok(done) => done.note(),
+        Ok(done) => (done.note(), done.remade),
         Err(e) => {
             d.stock = old;
-            Some(e.to_string())
+            (Some(e.to_string()), Remade::default())
         }
     }
 }

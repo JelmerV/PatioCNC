@@ -6,7 +6,6 @@ use crate::ids::{Fresh, ObjectId};
 use crate::model::{LoopData, PartDef, PartInstance, PartTabPt, ProjectData, ShapeGroup, TabPt};
 use crate::parts::regroup::{self, Scope};
 use crate::parts::same::same_cut;
-use crate::parts::SEARCH_WORK;
 use crate::selection::{Selection, Units};
 use crate::shapes::linked;
 use crate::why::groups as reasons;
@@ -58,7 +57,6 @@ struct Making {
     empty: ProjectData,
     /// Where each Part is on the stock.
     places: HashMap<ObjectId, PartInstance>,
-    work: u64,
     /// The definitions of the new groups.
     made: Vec<PartDef>,
 }
@@ -144,7 +142,6 @@ impl Making {
             named: 0,
             empty,
             places: regroup::first_places(d, &parts),
-            work: SEARCH_WORK,
             made: vec![],
         }
     }
@@ -231,7 +228,7 @@ impl Making {
                 part: self.ids.next(w),
                 placed: self.ids.next(w),
             };
-            let made = gather(&mut own, scope, &sel, [0.0; 2], new, &mut self.work);
+            let made = gather(&mut own, scope, &sel, new);
             let inst = made.and_then(|(id, _)| regroup::placed(&own, id).cloned());
             let (Some(mut inst), Some(part)) = (inst, own.parts.pop()) else {
                 loose += 1;

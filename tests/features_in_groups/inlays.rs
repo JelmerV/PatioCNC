@@ -414,7 +414,7 @@ fn a_chosen_corner_stays_the_same_corner_after_breaking_a_turned_group() {
                 });
             }
             let points = |d: &ProjectData| -> Vec<[i64; 2]> {
-                let all = shapes_cut(d).into_iter().flat_map(|l| l.pts);
+                let all = shapes_cut(d).into_iter().flat_map(|l| l.pts.to_vec());
                 let all: Vec<i64> = all.collect();
                 all.chunks(2).map(|p| [p[0], p[1]]).collect()
             };

@@ -10,15 +10,16 @@ type P = [f64; 2];
 fn poly(pts: &[P]) -> LoopData {
     LoopData {
         c: 1,
-        pts: pts
-            .iter()
-            .flat_map(|p| {
-                [
-                    (p[0] * 1000.0).round() as i64,
-                    (p[1] * 1000.0).round() as i64,
-                ]
-            })
-            .collect(),
+        pts: crate::model::Points::new(
+            pts.iter()
+                .flat_map(|p| {
+                    [
+                        (p[0] * 1000.0).round() as i64,
+                        (p[1] * 1000.0).round() as i64,
+                    ]
+                })
+                .collect(),
+        ),
         ..LoopData::default()
     }
 }
@@ -330,7 +331,7 @@ fn the_best_cluster_is_the_first_group_others_above_the_ratio_are_groups_and_the
 /// Every point turned a quarter turn `k` times about the origin, then moved by `d` (µm, exact).
 fn turned(l: &LoopData, k: u8, d: [i64; 2]) -> LoopData {
     let mut out = l.clone();
-    for c in out.pts.chunks_exact_mut(2) {
+    for c in out.pts.moving().chunks_exact_mut(2) {
         let mut p = [c[0], c[1]];
         for _ in 0..k {
             p = [-p[1], p[0]];
@@ -391,7 +392,7 @@ fn keys_survive_a_move_a_quarter_turn_and_a_copy() {
                 let map = |q: [i64; 2]| {
                     let l = turned(
                         &LoopData {
-                            pts: vec![q[0], q[1]],
+                            pts: crate::model::Points::new(vec![q[0], q[1]]),
                             ..LoopData::default()
                         },
                         k,

@@ -118,14 +118,14 @@ fn moving_rotating_and_uniform_scaling_keep_the_contour_exact() {
 #[test]
 fn a_mirror_keeps_the_direction_of_a_closed_shape_and_its_start() {
     let mut l = native(slot());
-    l.start = Some(0.25);
-    let before = shapes::point_at_fraction(&l, 0.25).expect("start");
+    l.start = shapes::places::round(&l, 0.25);
+    let before = shapes::places::point_round(&l, 0.25).expect("start");
     let area = slot().signed_area();
     shapes::mirror_x(&mut l, 50.0);
     let n = l.native().expect("native");
     assert!(n.contour().signed_area() * area > 0.0, "same direction");
     assert_eq!(l.pts, derive_pts(n.contour()).expect("derives"));
-    let after = shapes::point_at_fraction(&l, l.start.expect("start")).expect("start");
+    let after = shapes::places::start_point(&l).expect("start");
     assert!((after[0] - (100.0 - before[0])).abs() < 0.01 && (after[1] - before[1]).abs() < 0.01);
 
     let mut t = native(slot());

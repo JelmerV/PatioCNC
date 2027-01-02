@@ -90,11 +90,34 @@ impl LoopData {
     }
 
     /// Make this the native shape that `p` builds, with `p` as its record. Everything else about the shape stays. Nothing changes on
-    /// an error.
+    /// an error. The nodes keep their numbers when they still are the same ones, of another size or place. A polygon or star with other
+    /// corners keeps only that of the first: what is on it goes to the same share of the way round from there. Else all are new.
     pub fn set_primitive(&mut self, p: Primitive) -> Result<(), NativeError> {
-        let (c, ce) = p
+        let (mut c, ce) = p
             .build()
             .map_err(|e| NativeError::Geometry(e.to_string()))?;
+        if let Some(n) = self.native() {
+            let was = n.contour();
+            let (before, after) = (was.node_count(), c.node_count());
+            let is = |p: &Primitive| matches!(p.form(), Form::Polygon { .. });
+            let turned = (n.primitive()).is_some_and(|q| q.place().reversed != p.place().reversed);
+            let to = |k: usize| if turned { (after - k) % after } else { k };
+            c.renumber(match n.primitive() {
+                Some(q) if q.same_nodes(&p) && before == after => {
+                    let kept =
+                        (was.numbers()).carried(before, after, (0..after).map(|k| (k, to(k))));
+                    if turned {
+                        kept.turned()
+                    } else {
+                        kept
+                    }
+                }
+                Some(q) if is(q) && is(&p) => {
+                    (was.numbers()).made_again(before, after, [(0, 0)], turned)
+                }
+                _ => was.numbers().resized(before, after),
+            });
+        }
         self.set_native(c, ce)?;
         self.keep_record(p);
         Ok(())

@@ -2,6 +2,8 @@
 //! instance they are seen on. An instance is always the top-level one; the Part can be nested in the one it places, also more than
 //! once, and then the placement nearest to the pointer counts.
 use super::*;
+use crate::model::{Place, TabPt};
+use crate::shapes::places;
 
 /// The Part shapes an operation edit reaches: the Part shapes in `sel`, and every shape of the Part of an instance in `sel`,
 /// those of the groups nested in it included.
@@ -185,16 +187,16 @@ pub fn feature_instance(
 }
 
 /// Where the start point of Part shape `shape` goes when the pointer `w` (mm) meets it on instance `inst`: the Part and
-/// the fraction of the outline, the point brought into the Part's coordinates. `None` when it is there already.
+/// the place on its outline. `None` when it is there already.
 pub fn feature_start_at(
     d: &ProjectData,
     shape: ObjectId,
     inst: ObjectId,
     w: [f64; 2],
-) -> Option<(ObjectId, f64)> {
+) -> Option<(ObjectId, Place)> {
     let (place, p, l) = placement_near(d, shape, inst, w)?;
-    let (f, _) = shapes::fraction_at(l, to_local(&place, w))?;
-    (!l.start.is_some_and(|s| (s - f).abs() < 1e-6)).then_some((p.id, f))
+    let at = places::nearest(l, to_local(&place, w)).filter(|_| l.closed())?;
+    (l.start != Some(at)).then_some((p.id, at))
 }
 
 /// Sets the start point of Part shape `shape` where the pointer `w` (mm) meets it on instance `inst`
@@ -205,7 +207,7 @@ pub fn set_feature_start(
     inst: ObjectId,
     w: [f64; 2],
 ) -> bool {
-    let Some((part, f)) = feature_start_at(d, shape, inst, w) else {
+    let Some((part, at)) = feature_start_at(d, shape, inst, w) else {
         return false;
     };
     for l in d
@@ -215,7 +217,7 @@ pub fn set_feature_start(
         .flat_map(|p| p.loops.iter_mut())
         .filter(|l| l.id == shape)
     {
-        l.start = Some(f);
+        l.start = Some(at);
     }
     true
 }
@@ -254,14 +256,12 @@ pub fn placed_tabs(d: &ProjectData, op: OperationId) -> Vec<PlacedTab> {
                 else {
                     continue;
                 };
-                let at = to_world(&level.place, [t.x, t.y]);
-                if let Some((q, _, _)) = shapes::nearest_on_loop(&shape_world(&level.place, l), at)
-                {
+                if let Some((q, _)) = places::point_at(l, &t.place) {
                     out.push(PlacedTab {
                         part: p.id,
                         index,
                         instance: i.id,
-                        at: q,
+                        at: to_world(&level.place, q),
                     });
                 }
             }
@@ -297,15 +297,15 @@ pub fn nearest_feature(
     best
 }
 
-/// The local point of Part shape `shape`, seen on instance `inst`, nearest to world point `w`.
+/// The place on Part shape `shape`, seen on instance `inst`, nearest to world point `w`.
 fn local_on(
     d: &ProjectData,
     shape: ObjectId,
     inst: ObjectId,
     w: [f64; 2],
-) -> Option<(ObjectId, [f64; 2])> {
+) -> Option<(ObjectId, Place)> {
     let (place, p, l) = placement_near(d, shape, inst, w)?;
-    shapes::nearest_on_loop(l, to_local(&place, w)).map(|(q, _, _)| (p.id, q))
+    places::nearest(l, to_local(&place, w)).map(|at| (p.id, at))
 }
 
 /// Adds a manual tab of operation `op` on Part shape `shape` where `w` meets it on instance `inst`: every instance gets it.
@@ -316,7 +316,7 @@ pub fn add_part_tab(
     inst: ObjectId,
     w: [f64; 2],
 ) -> bool {
-    let Some((part, q)) = local_on(d, shape, inst, w) else {
+    let Some((part, place)) = local_on(d, shape, inst, w) else {
         return false;
     };
     let Some(p) = d.parts.iter_mut().find(|p| p.id == part) else {
@@ -325,8 +325,7 @@ pub fn add_part_tab(
     p.tabs.push(PartTabPt {
         op,
         s: shape,
-        x: q[0],
-        y: q[1],
+        place,
     });
     true
 }
@@ -340,7 +339,7 @@ pub fn move_part_tab(
     inst: ObjectId,
     w: [f64; 2],
 ) -> bool {
-    let Some((p_id, q)) = local_on(d, shape, inst, w) else {
+    let Some((p_id, place)) = local_on(d, shape, inst, w) else {
         return false;
     };
     if p_id != part {
@@ -354,14 +353,13 @@ pub fn move_part_tab(
     else {
         return false;
     };
-    if (t.x - q[0]).abs() < 1e-9 && (t.y - q[1]).abs() < 1e-9 && t.s == shape {
+    if t.place == place && t.s == shape {
         return false;
     }
     *t = PartTabPt {
         op: t.op,
         s: shape,
-        x: q[0],
-        y: q[1],
+        place,
     };
     true
 }
@@ -397,14 +395,9 @@ pub fn seed_part_tabs(d: &mut ProjectData, op: OperationId, n: usize) -> bool {
             .iter()
             .filter(|l| l.uses_operation(op) && l.closed() && l.pt.is_none())
             .flat_map(|l| {
-                shapes::auto_tab_points(std::slice::from_ref(l), op, n)
+                shapes::auto_tabs(std::slice::from_ref(l), op, n)
                     .into_iter()
-                    .map(move |q| PartTabPt {
-                        op,
-                        s: l.id,
-                        x: q[0],
-                        y: q[1],
-                    })
+                    .map(move |TabPt { s, place }| PartTabPt { op, s, place })
             })
             .collect();
         changed |= !new.is_empty();

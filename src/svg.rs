@@ -7,7 +7,7 @@
 use crate::i18n::{tr, tr_f, tr_nf};
 use crate::ids::LayerId;
 use crate::model::native::MAX_LOAD_POINTS;
-use crate::model::LoopData;
+use crate::model::{LoopData, Points};
 use usvg::tiny_skia_path::{PathSegment, Point};
 
 mod native;
@@ -295,10 +295,11 @@ pub(crate) fn add_path(
             grp: None,
             lay: None,
             fj: None,
-            pts: pts
-                .iter()
-                .flat_map(|p| [(p[0] * S).round() as i64, (p[1] * S).round() as i64])
-                .collect(),
+            pts: Points::new(
+                pts.iter()
+                    .flat_map(|p| [(p[0] * S).round() as i64, (p[1] * S).round() as i64])
+                    .collect(),
+            ),
             ..Default::default()
         });
     };

@@ -267,9 +267,13 @@ fn an_undo_leaves_no_tool_on_shapes_that_are_gone() {
     let mut rig = Rig::with(&offset::OFFSET, WIDE, 1.);
     let ids = rig.app.doc.selection().clone();
     rig.app.edit(Some("Move"), |d| {
-        d.loops
-            .iter_mut()
-            .for_each(|l| l.pts.iter_mut().step_by(2).for_each(|x| *x += 20 * 1000))
+        d.loops.iter_mut().for_each(|l| {
+            l.pts
+                .moving()
+                .iter_mut()
+                .step_by(2)
+                .for_each(|x| *x += 20 * 1000)
+        })
     });
     rig.app.doc.set_selection(ids.clone());
     rig.settle();
@@ -285,7 +289,7 @@ fn an_undo_leaves_no_tool_on_shapes_that_are_gone() {
     let apply = twin.button("Apply").center();
     twin.click(apply);
     assert_eq!(wrote, points(&twin.app));
-    assert!(moved.iter().all(|l| !wrote.contains(&l.pts)));
+    assert!(moved.iter().all(|l| !wrote.contains(&l.pts.to_vec())));
 }
 
 /// Another project ends the tool, and nothing that was chosen for the shapes of the one before is there for shapes of the new

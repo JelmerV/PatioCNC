@@ -1823,9 +1823,9 @@ mod matrix {
             });
         }
         let mut r1 = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, OperationId::from_wire(1));
-        r1.start = Some(0.3);
+        r1.start = shapes::places::round(&r1, 0.3);
         let mut r2 = shapes::new_rect([55.0, 10.0], [90.0, 45.0], 0.0, OperationId::from_wire(2));
-        r2.start = Some(0.65);
+        r2.start = shapes::places::round(&r2, 0.65);
         d.loops.push(r1);
         d.loops.push(r2);
         d.oid = 2;
@@ -2183,15 +2183,14 @@ mod matrix {
             p,
         });
         let mut r = shapes::new_rect([10.0, 10.0], [40.0, 40.0], 0.0, OperationId::from_wire(1));
-        r.start = Some(0.2);
+        r.start = shapes::places::round(&r, 0.2);
         d.loops.push(r);
         let sel: patiocnc_core::selection::Selection = [d.loops[0].id].into_iter().collect();
         assert!(shapes::mirror_selection(
             &mut d.loops,
             &mut d.ops,
             &sel,
-            true,
-            &[]
+            true
         ));
         d.oid = 1;
         d.act = OperationId::from_wire(1);
@@ -2233,7 +2232,7 @@ mod matrix {
         });
         let mut r = shapes::new_rect([10.0, 10.0], [50.0, 40.0], 0.0, OperationId::from_wire(1));
         r.add_operation(OperationId::from_wire(2).unwrap());
-        r.start = Some(0.1);
+        r.start = shapes::places::round(&r, 0.1);
         d.loops.push(r);
         patiocnc_core::arrays::create(
             &mut d,

@@ -56,13 +56,11 @@ fn resolved_inputs_project() -> ProjectData {
     o.tab_pts = Some(vec![
         TabPt {
             s: ObjectId::from_wire(3),
-            u: 0.5,
-            v: 0.0,
+            place: patiocnc_core::model::Place::new(1, 0.5),
         },
         TabPt {
             s: ObjectId::from_wire(3),
-            u: 0.5,
-            v: 1.0,
+            place: patiocnc_core::model::Place::new(3, 0.5),
         },
     ]);
     d.ops.push(Operation {
@@ -79,7 +77,7 @@ fn resolved_inputs_project() -> ProjectData {
         l.id = ObjectId::from_wire(id);
         d.loops.push(l);
     }
-    d.loops[2].start = Some(0.1);
+    d.loops[2].start = shapes::places::round(&d.loops[2], 0.1);
     d.sid = 3;
     d.oid = 4;
     f.data
@@ -190,10 +188,13 @@ fn cached_matches_uncached_when_each_resolved_input_changes() {
             "shape moved",
             Box::new(|d| shapes::translate(&mut d.loops[0], 2.0, 1.0)),
         ),
-        ("start point", Box::new(|d| d.loops[2].start = Some(0.6))),
+        (
+            "start point",
+            Box::new(|d| d.loops[2].start = shapes::places::round(&d.loops[2], 0.6)),
+        ),
         (
             "manual tab moved",
-            Box::new(|d| d.ops[2].p.tab_pts.as_mut().unwrap()[0].u = 0.25),
+            Box::new(|d| d.ops[2].p.tab_pts.as_mut().unwrap()[0].place.at = 0.25),
         ),
         (
             "manual tabs removed (manual, none placed)",

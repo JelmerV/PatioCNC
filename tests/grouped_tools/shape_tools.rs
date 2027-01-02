@@ -163,8 +163,10 @@ fn subtract_starts_from_the_shape_drawn_first_after_regrouping() {
 #[test]
 fn combine_puts_one_shape_in_the_group_around_its_sources() {
     let mut d = squares();
-    let at = d.loops[1].pts.clone();
-    d.loops[1].pts = (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect();
+    let at = d.loops[1].pts.to_vec();
+    d.loops[1].pts = patiocnc_core::model::Points::new(
+        (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect(),
+    );
     for how in [
         combine::UNION,
         combine::SUBTRACT,
@@ -345,7 +347,7 @@ fn a_changed_set_in_a_group_is_fitted_afresh_there() {
     scripted::run(&mut doc, None, |d| {
         let p = d.parts.iter_mut().find(|p| p.id == part_id).unwrap();
         // a corner moved by hand
-        p.loops[0].pts[0] += 3_000;
+        p.loops[0].pts.moving()[0] += 3_000;
     })
     .unwrap();
     let marks = fj::found_at(&ToolContext::of(&doc), None);
@@ -378,8 +380,8 @@ fn click(doc: &mut Document, id: ObjectId, at: [f64; 2], extend: bool) {
         let plan = patiocnc_core::trim::plan_extend(&view, t, at).unwrap();
         trim::extend(doc, id, patiocnc_core::trim::extended_shape(&l, &plan)).unwrap();
     } else {
-        let plan = patiocnc_core::trim::plan_trim(&view, t, at).unwrap();
-        trim::trim(doc, id, patiocnc_core::trim::trimmed_shapes(&l, &plan)).unwrap();
+        let plan = patiocnc_core::trim::plan_trim(&l, &view, t, at).unwrap();
+        trim::trim(doc, id, plan).unwrap();
     }
 }
 
@@ -424,7 +426,10 @@ fn trim_and_extend_change_only_the_clicked_shape_up_to_shapes_of_other_groups() 
     let why = trim::from_group(&doc, n(1)).unwrap().unwrap_err();
     assert!(why.contains("linked copies"));
     let before = doc.data().clone();
-    trim::trim(&mut doc, n(1), vec![]).unwrap();
+    let view = trim::in_view(&doc).to_vec();
+    let t = view.iter().position(|l| l.id == n(1)).unwrap();
+    let plan = patiocnc_core::trim::plan_trim(&view[t], &view, t, [10.0, 50.0]).unwrap();
+    trim::trim(&mut doc, n(1), plan).unwrap();
     assert!(same(&before, doc.data()));
     assert_eq!(trim::in_view(&doc).len(), 8);
     assert!(!std::sync::Arc::ptr_eq(&first, &kept(&doc)));
@@ -790,10 +795,11 @@ fn a_tool_on_one_group_leaves_what_is_not_selected() {
     patiocnc_core::commands::join::join_paths(&mut loose).unwrap();
     patiocnc_core::commands::join::join_paths(&mut doc).unwrap();
     same_ones(&mut loose, &mut doc, "join paths");
-    // Trim takes away a shape that nothing crosses
+    // Trim takes away a shape up to its ends when only the next one meets it
     let (mut loose, mut doc, _) = two_groups_of_six(true);
-    trim::trim(&mut loose, n(3), vec![]).unwrap();
-    trim::trim(&mut doc, n(3), vec![]).unwrap();
+    for d in [&mut loose, &mut doc] {
+        click(d, n(3), [105.0, 210.0], false);
+    }
     assert_eq!(cut(loose.data()), [1, 2, 4, 5, 6]);
     same_ones(&mut loose, &mut doc, "trim");
 }

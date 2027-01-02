@@ -1,16 +1,18 @@
 //! A shape as a project file and a recovery copy hold it: every read and write of a [`LoopData`] goes through here, so the
 //! checks are made in one place. What each field means: the [module above](super).
-use super::super::{is_false, operation_ids, Fillet, FingerSpec, LoopData};
+use super::super::{is_false, operation_ids, FingerSpec, LoopData, Place, Points};
+use super::fillet::{FilletWire, FilletWireRef};
 use super::record::WireRecord;
 use super::{Native, NativeError};
-use crate::curve::{Contour, NodeType, Seg};
+use crate::curve::{Contour, NodeType, Numbers, Seg};
 use crate::ids::{LayerId, ObjectId, OperationId};
+use crate::text::Letter;
 use serde::de::{self, SeqAccess, Visitor};
 use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// A segment on the wire: `["L",x,y]`, `["A",x,y,bulge]` or `["C",x1,y1,x2,y2,x,y]`.
-struct WireSeg(Seg);
+pub(super) struct WireSeg(Seg);
 
 fn serialize_seg<S: Serializer>(seg: &Seg, s: S) -> Result<S::Ok, S::Error> {
     let (tag, nums): (&str, &[f64]) = match seg {
@@ -26,7 +28,7 @@ fn serialize_seg<S: Serializer>(seg: &Seg, s: S) -> Result<S::Ok, S::Error> {
     seq.end()
 }
 
-fn serialize_segs<S: Serializer>(segs: &[Seg], s: S) -> Result<S::Ok, S::Error> {
+pub(super) fn serialize_segs<S: Serializer>(segs: &[Seg], s: S) -> Result<S::Ok, S::Error> {
     struct One<'a>(&'a Seg);
     impl Serialize for One<'_> {
         fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
@@ -109,25 +111,25 @@ fn node_types(n: &str) -> Option<Vec<NodeType>> {
 
 /// A contour on the wire: start `s`, segments `g` and, when it has them, node types `n`. Closure is the shape's `c`.
 #[derive(Deserialize)]
-struct WireContour {
-    s: [f64; 2],
-    g: Vec<WireSeg>,
+pub(super) struct WireContour {
+    pub(super) s: [f64; 2],
+    pub(super) g: Vec<WireSeg>,
     #[serde(default)]
-    n: Option<String>,
+    pub(super) n: Option<String>,
 }
 
 /// [`WireContour`] as it is written, borrowed from the shape.
 #[derive(Serialize)]
-struct WireContourRef<'a> {
-    s: [f64; 2],
+pub(super) struct WireContourRef<'a> {
+    pub(super) s: [f64; 2],
     #[serde(serialize_with = "serialize_segs")]
-    g: &'a [Seg],
+    pub(super) g: &'a [Seg],
     #[serde(skip_serializing_if = "Option::is_none")]
-    n: Option<String>,
+    pub(super) n: Option<String>,
 }
 
 impl<'a> WireContourRef<'a> {
-    fn of(c: &'a Contour) -> Self {
+    pub(super) fn of(c: &'a Contour) -> Self {
         let types = c.types();
         WireContourRef {
             s: c.start,
@@ -150,6 +152,21 @@ pub fn wire(c: &Contour) -> impl Serialize + '_ {
         s: c.start,
         g: &c.segs,
     }
+}
+
+/// The chosen start. A PutiaCNC file has the part of the way round the outline, which is kept as a place on no node until the loader
+/// puts it on one (`persistence::compat`).
+fn start<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Place>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Start {
+        Round(f64),
+        Place(Place),
+    }
+    Ok(Option::deserialize(d)?.map(|s| match s {
+        Start::Round(at) => Place { node: 0, at },
+        Start::Place(p) => p,
+    }))
 }
 
 /// `LoopData` as it is read. The field order is the one it was always written in, so a legacy shape's bytes do not change.
@@ -177,23 +194,32 @@ pub(in crate::model) struct LoopWire {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     fj: Option<FingerSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    fillet: Option<Box<Fillet>>,
+    fillet: Option<FilletWire>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     name: String,
     #[serde(default, skip_serializing_if = "is_false")]
     hide: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     lock: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    start: Option<f64>,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "start"
+    )]
+    start: Option<Place>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     arr: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    letter: Option<Letter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cv: Option<WireContour>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ce: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pr: Option<WireRecord>,
+    /// The numbers of the nodes, as runs ([`Numbers::runs`]); none for 1, 2, 3….
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ids: Option<Vec<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pts: Option<Vec<i64>>,
 }
@@ -222,7 +248,7 @@ struct LoopWireRef<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     fj: Option<&'a FingerSpec>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    fillet: Option<&'a Fillet>,
+    fillet: Option<FilletWireRef<'a>>,
     #[serde(skip_serializing_if = "str::is_empty")]
     name: &'a str,
     #[serde(skip_serializing_if = "is_false")]
@@ -230,15 +256,19 @@ struct LoopWireRef<'a> {
     #[serde(skip_serializing_if = "is_false")]
     lock: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    start: Option<f64>,
+    start: Option<Place>,
     #[serde(skip_serializing_if = "Option::is_none")]
     arr: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    letter: Option<Letter>,
     #[serde(skip_serializing_if = "Option::is_none")]
     cv: Option<WireContourRef<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     ce: Option<f64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pr: Option<WireRecord>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    ids: Vec<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pts: Option<&'a [i64]>,
 }
@@ -259,12 +289,12 @@ impl Serialize for LoopData {
             grp,
             lay,
             fj,
-            fillet,
             name,
             hide,
             lock,
             start,
             arr,
+            letter,
             pts,
             cv: _,
         } = self;
@@ -279,18 +309,54 @@ impl Serialize for LoopData {
             grp: *grp,
             lay: *lay,
             fj: fj.as_ref(),
-            fillet: fillet.as_deref(),
+            fillet: self.fillet().map(FilletWireRef::of),
             name,
             hide: *hide,
             lock: *lock,
             start: *start,
             arr: *arr,
+            letter: *letter,
             cv: native.map(|n| WireContourRef::of(n.contour())),
             ce: native.and_then(Native::error_bound),
             pr: native.and_then(Native::primitive).map(WireRecord::of),
-            pts: native.is_none().then_some(pts.as_slice()),
+            ids: native
+                .map_or(pts.numbers(), |n| n.contour().numbers())
+                .runs(),
+            pts: native.is_none().then_some(pts),
         }
         .serialize(s)
+    }
+}
+
+/// The contour of a file, checked, without its numbers.
+pub(super) fn read_contour(cv: WireContour, closed: bool) -> Result<Contour, NativeError> {
+    let mut contour = Contour::new(cv.s);
+    contour.segs = cv.g.into_iter().map(|s| s.0).collect();
+    if closed {
+        // a closed contour ends exactly at its start: anything else is not the contour that was saved
+        if contour.end() != contour.start {
+            return Err(NativeError::Closure);
+        }
+        contour.closed = true;
+    }
+    contour
+        .validate()
+        .map_err(|e| NativeError::Geometry(e.to_string()))?;
+    match &cv.n {
+        Some(n) => node_types(n)
+            .filter(|t| t.len() == contour.node_count())
+            .and_then(|t| contour.with_types(t).ok())
+            .ok_or(NativeError::NodeTypes),
+        None => Ok(contour),
+    }
+}
+
+/// The numbers of `count` nodes from the runs `ids` of a file.
+pub(super) fn read_numbers(ids: Option<Vec<u32>>, count: usize) -> Result<Numbers, NativeError> {
+    match ids {
+        Some(runs) if runs.is_empty() => Err(NativeError::NodeNumbers),
+        Some(runs) => Numbers::from_runs(&runs, count).ok_or(NativeError::NodeNumbers),
+        None => Ok(Numbers::default()),
     }
 }
 
@@ -308,23 +374,24 @@ impl TryFrom<LoopWire> for LoopData {
             grp: w.grp,
             lay: w.lay,
             fj: w.fj,
-            fillet: w.fillet,
             name: w.name,
             hide: w.hide,
             lock: w.lock,
             start: w.start,
             arr: w.arr,
-            pts: Vec::new(),
+            letter: w.letter,
+            pts: Points::default(),
             cv: None,
         };
         let Some(cv) = w.cv else {
             if w.ce.is_some() {
                 return Err(NativeError::BadErrorBound);
             }
-            if w.pr.is_some() {
+            if w.pr.is_some() || w.fillet.is_some() {
                 return Err(NativeError::BadRecord);
             }
-            l.pts = w.pts.ok_or(NativeError::NoGeometry)?;
+            l.pts = crate::model::Points::new(w.pts.ok_or(NativeError::NoGeometry)?);
+            l.pts.renumber(read_numbers(w.ids, l.pts.count())?);
             return Ok(l);
         };
         if w.pts.is_some() {
@@ -345,27 +412,17 @@ impl TryFrom<LoopWire> for LoopData {
             1 => true,
             _ => return Err(NativeError::Closure),
         };
-        let mut contour = Contour::new(cv.s);
-        contour.segs = cv.g.into_iter().map(|s| s.0).collect();
-        if closed {
-            // a closed contour ends exactly at its start: anything else is not the contour that was saved
-            if contour.end() != contour.start {
-                return Err(NativeError::Closure);
-            }
-            contour.closed = true;
-        }
-        contour
-            .validate()
-            .map_err(|e| NativeError::Geometry(e.to_string()))?;
-        if let Some(n) = &cv.n {
-            contour = node_types(n)
-                .filter(|t| t.len() == contour.node_count())
-                .and_then(|t| contour.with_types(t).ok())
-                .ok_or(NativeError::NodeTypes)?;
-        }
+        let mut contour = read_contour(cv, closed)?;
+        contour.renumber(read_numbers(w.ids, contour.node_count())?);
         l.set_native(contour, w.ce)?;
         if let Some(pr) = w.pr {
             l.attach_primitive(pr.read()?)?;
+        }
+        if let Some(f) = w.fillet {
+            if l.primitive().is_some() {
+                return Err(NativeError::BadRecord);
+            }
+            l.attach_fillet(f.read(closed)?)?;
         }
         Ok(l)
     }

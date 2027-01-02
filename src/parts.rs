@@ -23,7 +23,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod breaking;
 pub mod even_tabs;
-mod exact;
 mod features;
 pub mod lift;
 mod live;
@@ -35,10 +34,9 @@ mod together;
 pub use breaking::break_into_shapes;
 use breaking::set_along;
 pub(crate) use breaking::{break_all, break_all_refused};
-pub(crate) use exact::SEARCH_WORK;
 pub use features::*;
 pub use make::make_part;
-pub(crate) use make::{make_part_noting, tab_place};
+pub(crate) use make::make_part_noting;
 pub(crate) use together::{arrayed_inlay, split};
 
 fn to_i(v: f64) -> i64 {
@@ -95,16 +93,8 @@ pub fn mirror_placement(inst: &mut PartInstance, left_right: bool, c: f64) {
     }
 }
 
-#[inline]
-fn reverse_pairs_in_place(pts: &mut Vec<i64>) {
-    let n = pts.len() / 2;
-    pts.truncate(n * 2);
-    pts.as_chunks_mut::<2>().0.reverse();
-}
-
 /// A shape of a Part as the instance places it on the stock; a native shape keeps its contour (CV2a). A mirrored instance reverses the point order of every closed shape
-/// (as `shapes::mirror_x` does), so climb and conventional milling stay physically right; open paths keep their order. The start
-/// point is measured again on the placed shape. Circles and drill points stay what they are; rectangles and ellipses only under a
+/// (as `shapes::mirror_x` does), so climb and conventional milling stay physically right; open paths keep their order. Circles and drill points stay what they are; rectangles and ellipses only under a
 /// whole number of quarter turns. The id, groups and live array are the caller's to set.
 pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
     let (s, c) = inst.rot_deg.to_radians().sin_cos();
@@ -112,25 +102,20 @@ pub fn shape_world(inst: &PartInstance, l: &LoopData) -> LoopData {
         let x = if inst.mirror { -p[0] } else { p[0] };
         [inst.x + x * c - p[1] * s, inst.y + x * s + p[1] * c]
     };
-    let start = l
-        .start
-        .and_then(|f| shapes::point_at_fraction(l, f))
-        .map(to_w);
     let mut o = l.clone();
     // a native shape (CV2a) places its contour and derives its points again
     if !o.transform_native(&placement(inst), true) {
-        for pt in o.pts.chunks_exact_mut(2) {
+        o.drop_native();
+        for pt in o.pts.moving().chunks_exact_mut(2) {
             let w = to_w([pt[0] as f64 / S, pt[1] as f64 / S]);
             pt[0] = to_i(w[0]);
             pt[1] = to_i(w[1]);
         }
         if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-            reverse_pairs_in_place(&mut o.pts);
+            o.pts.reverse();
         }
     }
-    if let Some(p) = start {
-        o.start = shapes::fraction_at(&o, p).map(|(f, _)| f).or(o.start);
-    }
+    o.start = l.start.map(|p| shapes::places::moved(l, &o, p));
     if !quarter_turn(inst.rot_deg) {
         o.rc = None;
         o.el = None;
@@ -562,9 +547,13 @@ pub fn inlay_refused(d: &ProjectData, sel: &Selection) -> Option<&'static str> {
     ))
 }
 
-/// The manual tab of a Part as an ordinary tab on an expanded shape `l` (whose id it takes) of instance `inst`.
-pub fn tab_on(inst: &PartInstance, t: &PartTabPt, l: &LoopData) -> Option<TabPt> {
-    shapes::tab_anchor(std::slice::from_ref(l), l.id, to_world(inst, [t.x, t.y]))
+/// The manual tab `t` of a Part, on its shape `own`, as an ordinary tab on `l`: that shape where an instance places it (whose id it
+/// takes).
+pub fn tab_on(t: &PartTabPt, own: &LoopData, l: &LoopData) -> TabPt {
+    TabPt {
+        s: l.id,
+        place: shapes::places::moved(own, l, t.place),
+    }
 }
 
 // ---------- instances in the Design step ----------
@@ -666,10 +655,6 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
         let y = -dx * s + dy * c;
         [if inst.mirror { -x } else { x }, y]
     };
-    let start = l
-        .start
-        .and_then(|f| shapes::point_at_fraction(l, f))
-        .map(to_l);
     let mut o = l.clone();
     let mx = if inst.mirror { -1.0 } else { 1.0 };
     let m = Affine {
@@ -681,18 +666,17 @@ pub fn shape_local(inst: &PartInstance, l: &LoopData) -> LoopData {
         f: s * inst.x - c * inst.y,
     };
     if !o.transform_native(&m, true) {
-        for pt in o.pts.chunks_exact_mut(2) {
+        o.drop_native();
+        for pt in o.pts.moving().chunks_exact_mut(2) {
             let w = to_l([pt[0] as f64 / S, pt[1] as f64 / S]);
             pt[0] = to_i(w[0]);
             pt[1] = to_i(w[1]);
         }
         if inst.mirror && o.closed() && o.pts.len() / 2 > 2 {
-            reverse_pairs_in_place(&mut o.pts);
+            o.pts.reverse();
         }
     }
-    if let Some(p) = start {
-        o.start = shapes::fraction_at(&o, p).map(|(f, _)| f).or(o.start);
-    }
+    o.start = l.start.map(|p| shapes::places::moved(l, &o, p));
     if !quarter_turn(inst.rot_deg) {
         o.rc = None;
         o.el = None;
@@ -727,11 +711,9 @@ pub fn edit_session(d: &ProjectData, inst: ObjectId) -> Option<ProjectData> {
         };
         v.clear();
         for t in p.tabs.iter().filter(|t| t.op == o.id) {
-            if let Some(l) = s.loops.iter().find(|l| l.id == t.s) {
-                if let Some(a) = tab_on(&i, t, l) {
-                    v.push(a);
-                }
-            }
+            let of = |l: &&LoopData| l.id == t.s;
+            let both = p.loops.iter().find(of).zip(s.loops.iter().find(of));
+            v.extend(both.map(|(own, l)| tab_on(t, own, l)));
         }
     }
     s.arrays.clear();
@@ -746,7 +728,7 @@ pub fn commit_session(d: &mut ProjectData, inst: ObjectId, sub: &ProjectData) ->
     if instance(d, inst).is_none() {
         return false;
     }
-    crate::sheets::plugs::boards_from_session(d, sub);
+    let _ = crate::sheets::plugs::boards_from_session(d, sub);
     write_back(d, inst, sub, Tabs::Find(&Cancel::never())).is_some()
 }
 
@@ -803,39 +785,22 @@ pub(crate) fn write_back(
     for g in groups.iter_mut() {
         let own = opened.groups.iter().position(|was| was.id == g.id);
         let own = own.map(|k| (&opened.groups[k], k));
-        if shapes::numbers::relisted(g, &d.parts[k].loops, &loops) {
-            continue;
-        }
         if own.is_some_and(|(was, _)| sub.groups.iter().any(|now| now == was)) {
             if let Some((_, at)) = own {
                 g.clone_from(&d.parts[k].groups[at]);
             }
         }
     }
-    let left_alone = |op, t: &TabPt| {
-        let of = |l: &&LoopData| l.id == t.s;
-        opened.loops.iter().find(of) == sub.loops.iter().find(of)
-            && (opened.ops.iter().filter(|o| o.id == op))
-                .any(|o| o.p.tab_pts.iter().flatten().any(|p| p == t))
-    };
     let mut tabs = Vec::new();
     for o in &sub.ops {
         for t in o.p.tab_pts.iter().flatten() {
-            if let Some((w, _)) = shapes::tab_resolve(&sub.loops, o.id, t) {
-                let q = to_local(&i, w);
-                let made = PartTabPt {
-                    op: o.id,
-                    s: t.s,
-                    x: q[0],
-                    y: q[1],
-                };
-                // one left as it was keeps its values too: the nearest to where it came back
-                let far = |p: &&PartTabPt| (p.x - made.x).hypot(p.y - made.y);
-                let own = (d.parts[k].tabs.iter())
-                    .filter(|p| p.op == o.id && p.s == t.s && left_alone(o.id, t))
-                    .min_by(|a, b| far(a).total_cmp(&far(b)));
-                tabs.push(own.cloned().unwrap_or(made));
-            }
+            let of = |l: &&LoopData| l.id == t.s && l.uses_operation(o.id);
+            let both = sub.loops.iter().find(of).zip(loops.iter().find(of));
+            tabs.extend(both.map(|(l, own)| PartTabPt {
+                op: o.id,
+                s: t.s,
+                place: shapes::places::moved(l, own, t.place),
+            }));
         }
     }
     // tabs of an operation without a list of them are not in the session: they stay, and go on holding what they are on

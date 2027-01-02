@@ -55,11 +55,10 @@ fn tab_project(tabs: Option<Vec<TabPt>>) -> ProjectData {
     d
 }
 
-fn tab(u: f64, v: f64) -> TabPt {
+fn tab(node: u32, at: f64) -> TabPt {
     TabPt {
         s: crate::ids::ObjectId::from_wire(1),
-        u,
-        v,
+        place: crate::model::Place::new(node, at),
     }
 }
 
@@ -87,8 +86,9 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
     // shape's optional primitive record `pr`, hashed as a skipped field, changes the part holding the shapes, and the operation key
     // below is unchanged; sheets: the stock's optional `name`, hashed as a skipped field, changes the part holding the stock, and no
     // operation key; a plug's sheet in place of its piece, hashed as a skipped field, changes the part holding the operations; a sheet's optional
-    // `nestLock` like the name)
-    assert_eq!(fingerprints, (13350326858604077934, 1810339384328182609));
+    // `nestLock` like the name; curves everywhere AC2b: the numbers of a shape's nodes `ids` and the `letter` an outline of a text is, hashed
+    // as skipped fields, change the part holding the shapes)
+    assert_eq!(fingerprints, (7068918231400405143, 1810339384328182609));
     // re-pinned when the key's content changes on purpose (Ext 7c: a ported kind is keyed by its resolved settings; slice 8.4:
     // the operation environment has no air-cut switch)
     assert_eq!(
@@ -99,7 +99,7 @@ fn typed_id_migration_preserves_fixture_fingerprints() {
 
 #[test]
 fn op_key_is_id_and_order_invariant_with_manual_tabs() {
-    let base = tab_project(Some(vec![tab(0.25, 0.5)]));
+    let base = tab_project(Some(vec![tab(1, 0.5)]));
     let k = key(&base);
 
     let mut reordered = base.clone();
@@ -139,15 +139,15 @@ fn op_key_is_id_and_order_invariant_with_manual_tabs() {
 
 #[test]
 fn op_key_tracks_the_operations_manual_tabs() {
-    let base = tab_project(Some(vec![tab(0.25, 0.5), tab(0.75, 0.5)]));
+    let base = tab_project(Some(vec![tab(1, 0.5), tab(2, 0.5)]));
     let k = key(&base);
 
     let mut moved = base.clone();
-    moved.ops[0].p.tab_pts.as_mut().unwrap()[0].u = 0.3;
+    moved.ops[0].p.tab_pts.as_mut().unwrap()[0].place.at = 0.3;
     assert_ne!(key(&moved), k, "moving a tab");
 
     let mut added = base.clone();
-    added.ops[0].p.tab_pts.as_mut().unwrap().push(tab(0.5, 0.0));
+    added.ops[0].p.tab_pts.as_mut().unwrap().push(tab(3, 0.0));
     assert_ne!(key(&added), k, "adding a tab");
 
     let mut removed = base.clone();
@@ -189,13 +189,11 @@ fn two_op_manual_tab_project(tabs_first: bool) -> ProjectData {
     p_tabs.tab_pts = Some(vec![
         TabPt {
             s: crate::ids::ObjectId::from_wire(2),
-            u: 0.5,
-            v: 0.0,
+            place: crate::model::Place::new(1, 0.5),
         },
         TabPt {
             s: crate::ids::ObjectId::from_wire(2),
-            u: 0.5,
-            v: 1.0,
+            place: crate::model::Place::new(3, 0.5),
         },
     ]);
     if tabs_first {
@@ -592,7 +590,7 @@ fn every_resolved_input_changes_the_key() {
         ),
         (
             "start point",
-            Box::new(|d| d.loops[1].start = Some(0.25)),
+            Box::new(|d| d.loops[1].start = crate::shapes::places::round(&d.loops[1], 0.25)),
             [false, true],
         ),
         // the flat end mill is the V-carve's clearing tool and the pocket's tool

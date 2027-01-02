@@ -103,14 +103,16 @@ impl Contour {
             (0..=n).map(|k| n - k).collect()
         };
         let mut out = Contour::of(self.end(), segs, self.closed);
-        self.carry_types(&mut out, nodes.iter().copied().enumerate());
+        self.carry(&mut out, nodes.iter().copied().enumerate());
+        out.numbers = out.numbers.turned();
         (out, Remap { nodes })
     }
 
     /// Split segment `i` at parameter `t` (0 < t < 1) into two of the same kind. The new node is
     /// `i + 1`; later nodes move up by one. The geometry is unchanged (de Casteljau for cubics,
     /// the same circle for arcs). The handles beside a split get shorter, so a symmetric node there
-    /// is a smooth one afterwards.
+    /// is a smooth one afterwards. A bit of an arc too flat to be one ([`MIN_BULGE`]) is a line: they are far less than a
+    /// nanometre apart.
     pub fn split(&self, i: usize, t: f64) -> Result<(Contour, Remap), CurveError> {
         self.validate()?;
         let seg = *self.segs.get(i).ok_or(CurveError::NoSuchSeg)?;
@@ -118,6 +120,10 @@ impl Contour {
             return Err(CurveError::BadParam);
         }
         let (s0, s1) = split_seg(self.seg_from(i), &seg, t);
+        let [s0, s1] = [s0, s1].map(|s| match s {
+            Seg::Arc { to, bulge } if bulge.abs() <= MIN_BULGE => Seg::Line { to },
+            s => s,
+        });
         let mut segs = self.segs.clone();
         segs[i] = s0;
         segs.insert(i + 1, s1);
@@ -125,7 +131,7 @@ impl Contour {
             .map(|k| if k <= i { k } else { k + 1 })
             .collect();
         let mut out = Contour::of(self.start, segs, self.closed);
-        self.carry_types(&mut out, nodes.iter().copied().enumerate());
+        self.carry(&mut out, nodes.iter().copied().enumerate());
         // A split too near an end leaves a degenerate piece: refused, not returned invalid.
         out.validate()?;
         Ok((out, Remap { nodes }))
@@ -208,7 +214,7 @@ impl Contour {
         }
         // any affine map keeps handles collinear and their lengths' ratio, so smooth and symmetric
         // nodes stay so; where rounding or a strong stretch says otherwise, the geometry decides
-        self.carry_types(&mut contour, nodes.iter().copied().enumerate());
+        self.carry(&mut contour, nodes.iter().copied().enumerate());
         // A large scale can leave the range; refused rather than returned invalid.
         contour.validate()?;
         Ok((

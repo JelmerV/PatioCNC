@@ -226,6 +226,8 @@ impl DynGenerator for Square {
             Some((first, rest)) => {
                 want.id = first.id;
                 want.ops = first.ops.clone();
+                let xy = want.pts.to_vec();
+                want.pts = first.pts.made_again(xy, (0..4).map(|k| (k, k)), false);
                 if **first != want {
                     plan.members.push(Member::Replace(want));
                 }

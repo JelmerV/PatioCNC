@@ -18,8 +18,7 @@ fn example(kind: OpKind) -> (Document, OperationId) {
     p.tabs = true;
     p.tab_pts = Some(vec![TabPt {
         s: outline.id,
-        u: 0.5,
-        v: 0.,
+        place: crate::model::Place::new(1, 0.5),
     }]);
     let mut by_layer = shapes::new_circle([30., 30.], 4., None);
     by_layer.id = ObjectId::from_wire(2);
@@ -32,8 +31,7 @@ fn example(kind: OpKind) -> (Document, OperationId) {
         tabs: vec![PartTabPt {
             op: id,
             s: feature.id,
-            x: 5.,
-            y: 0.,
+            place: crate::model::Place::new(1, 0.0),
         }],
         loops: vec![feature],
         ..Default::default()

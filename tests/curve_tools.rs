@@ -3,7 +3,7 @@
 //! makes a polyline and names it afterwards with Undo as the way back (CVD4 as amended on 19 December 2026), with the
 //! polyline's accuracy measured, or refuses with a reason. The table is in the archived log, `git show 01a5ea8:docs/devlog/sprint-native-curves/cv4a.md`.
 use patiocnc_core::commands::{self, curves, tools::commit};
-use patiocnc_core::curve::{Affine, Contour, Seg, QUANT_ERR_MM};
+use patiocnc_core::curve::{arc_geom, Affine, Contour, Seg, QUANT_ERR_MM};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::ObjectId;
@@ -408,9 +408,10 @@ fn offset_inward_past_a_circles_radius_leaves_it() {
     assert_eq!(note(&mut d), "", "nothing became a polyline");
 }
 
-/// Dogbone on a curved shape: the reliefs make a polyline, named afterwards; Undo brings the curve back (#259 review).
+/// Dogbone on a curved shape: it stays one, with arcs of the cutter in its corners. Shapes that lie over each other become
+/// polylines, and are named afterwards; Undo brings the curves back (#259 review).
 #[test]
-fn dogbones_name_the_curve_they_make_a_polyline_of() {
+fn dogbones_keep_a_curve_or_name_it() {
     // a square with one side bowed out by an arc: four corners a 6 mm cutter cannot reach inside it
     let bowed = Contour::new([0.0, 0.0])
         .line([40.0, 0.0])
@@ -419,8 +420,16 @@ fn dogbones_name_the_curve_they_make_a_polyline_of() {
         .line([0.0, 0.0])
         .close()
         .expect("a bowed square");
-    let (mut d, ids) = doc_with(vec![bowed.clone()]);
-    d.set_selection(sel(&ids));
+    let over = bowed
+        .transformed(
+            &Affine {
+                e: 20.0,
+                ..Affine::IDENTITY
+            },
+            0.001,
+        )
+        .expect("moved");
+    let (mut d, ids) = doc_with(vec![bowed.clone(), over.0.contour]);
     let ctx = FieldContext::default();
     let mut v = Values::defaults(tools::corners::DESCRIPTOR.fields);
     for (k, c) in [
@@ -433,18 +442,31 @@ fn dogbones_name_the_curve_they_make_a_polyline_of() {
     }
     v.set(tools::corners::DIAMETER, FieldValue::Length(6.0), &ctx)
         .expect("a diameter");
-    let plan = tools::corners::CORNERS_TOOL
-        .plan(&ToolContext::of(&d), &v)
-        .expect("plans");
-    commit(&mut d, &plan).expect("cuts the reliefs");
-    // the shape with its reliefs replaces the curve: one polyline
-    let after = &d.data().loops;
-    assert_eq!(after.len(), 1);
-    assert!(!after[0].is_native());
-    let said = note(&mut d);
-    assert!(said.contains("became a polyline"), "{said}");
-    d.undo(Scope::All).expect("undo");
-    assert_eq!(contour(&d, ids[0]), bowed);
+    let mut cut = |of: &[ObjectId]| {
+        d.set_selection(sel(of));
+        let plan = tools::corners::CORNERS_TOOL
+            .plan(&ToolContext::of(&d), &v)
+            .expect("plans");
+        commit(&mut d, &plan).expect("cuts the reliefs");
+        let after = d.data().loops.clone();
+        let said = note(&mut d);
+        d.undo(Scope::All).expect("undo");
+        assert_eq!(contour(&d, ids[0]), bowed);
+        (after, said)
+    };
+    let (alone, said) = cut(&ids[..1]);
+    assert_eq!((alone.len(), alone[0].id), (2, ids[0]));
+    let c = alone[0].native().expect("a curve").contour();
+    // (a hair wider than the cutter, so that it gets in)
+    let round = (0..c.segs.len()).filter(|&i| match c.segs[i] {
+        Seg::Arc { to, bulge } => (arc_geom(c.seg_from(i), to, bulge).radius - 3.03).abs() < 1e-9,
+        _ => false,
+    });
+    assert!(round.count() >= 4, "{c:?}");
+    assert_eq!(said, "");
+    let (both, said) = cut(&ids);
+    assert!(both.iter().all(|l| !l.is_native()));
+    assert!(said.contains("2 curved shapes became polylines"), "{said}");
 }
 
 /// Combine: the result is a polyline within the derived points' bound of the exact union; the curves it was made of are
@@ -475,10 +497,10 @@ fn combine_names_the_curves_it_makes_a_polyline_of() {
     assert_eq!((contour(&d, ids[0]), contour(&d, ids[1])), (a, b));
 }
 
-/// Corners: a circle has none (refused with the reason); a curve's corners are rounded into a polyline, with its
-/// fillet arcs within the edit's tolerance and its other points on the curve.
+/// Corners: a circle has none (refused with the reason); a curve's corners are rounded on true arcs, and it stays a
+/// curve with its other points where they were.
 #[test]
-fn corners_round_a_curve_into_a_polyline() {
+fn corners_round_a_curve_on_true_arcs() {
     let circle = Contour::circle_of([100.0, 10.0], 10.0).expect("a circle");
     let (mut d, ids) = doc_with(vec![circle, triangle()]);
     d.set_selection(sel(&ids[..1]));
@@ -494,7 +516,9 @@ fn corners_round_a_curve_into_a_polyline() {
         .expect("plans");
     commit(&mut d, &plan).expect("rounds");
     let l = shape(&d, ids[1]);
-    assert!(!l.is_native());
+    let c = l.native().expect("a curve").contour();
+    let arcs = c.segs.iter().filter(|s| matches!(s, Seg::Arc { .. }));
+    assert_eq!((c.segs.len(), arcs.count()), (6, 3));
     // the fillets of radius 2: centres on each corner's bisector, 2 / sin(half the corner's angle) from it
     let t = triangle();
     let corners: Vec<P> = (0..3).filter_map(|n| t.node(n)).collect();
@@ -523,8 +547,8 @@ fn corners_round_a_curve_into_a_polyline() {
             .fold(f64::INFINITY, f64::min);
         edge.min(arc)
     });
-    assert!(w <= CURVE_EDIT_TOL_MM + QUANT_ERR_MM, "{w}");
-    assert_eq!(note(&mut d), "", "it had no curve to lose");
+    assert!(w <= DERIVED, "{w}");
+    assert_eq!(note(&mut d), "");
     d.undo(Scope::All).expect("undo");
     assert_eq!(contour(&d, ids[1]), triangle());
 }
@@ -559,23 +583,48 @@ fn clean_up_simplify_leaves_curves_as_drawn() {
     assert_eq!((contour(&d, ids[0]), contour(&d, ids[1])), (path(), slot()));
 }
 
-/// Trim: the pieces of a trimmed curve are polylines of its points, named, and Undo brings the curve back.
+/// Trim: the pieces of a trimmed curve are curves with its own segments, which end on both shapes. Nothing is named, and Undo brings the
+/// curve back.
 #[test]
-fn trim_makes_named_polyline_pieces() {
-    let (mut d, ids) = doc_with(vec![path()]);
-    let cross = shapes::new_poly(&[[40.0, 50.0], [40.0, 100.0]], false, None).expect("a line");
-    commands::add_shapes(&mut d, None, vec![cross]).expect("adds");
-    // click on the line part of the path, left of the crossing
-    let plan = patiocnc_core::trim::plan_trim(&d.data().loops, 0, [10.0, 60.0]).expect("a plan");
-    let pieces = patiocnc_core::trim::trimmed_shapes(&d.data().loops[0], &plan);
-    commands::trim::trim(&mut d, ids[0], pieces).expect("trims");
-    let l = shape(&d, ids[0]);
-    assert!(!l.is_native());
-    let w = worst(l, |q| to_contour(&path(), q));
-    assert!(w <= DERIVED, "{w}");
-    assert!(note(&mut d).contains("became a polyline"));
-    d.undo(Scope::All).expect("undo");
-    assert_eq!(contour(&d, ids[0]), path());
+fn trim_keeps_the_curve() {
+    let circle = Contour::circle_of([40.0, 50.0], 20.0).expect("a circle");
+    for (c, at) in [
+        (path(), [10.0, 60.0]),
+        (path(), [88.0, 78.0]),
+        (slot(), [0.0, 20.0]),
+        (circle, [20.0, 50.0]),
+    ] {
+        let (mut d, ids) = doc_with(vec![c.clone()]);
+        let cross = shapes::new_poly(&[[39.0, -50.0], [41.3, 100.0]], false, None);
+        commands::add_shapes(&mut d, None, vec![cross.expect("a line")]).expect("adds");
+        let loops = &d.data().loops;
+        let plan = patiocnc_core::trim::plan_trim(&loops[0], loops, 0, at).expect("a plan");
+        commands::trim::trim(&mut d, ids[0], plan).expect("trims");
+        let now = contour(&d, ids[0]);
+        assert!(!now.closed && now != c);
+        // on the line, which is not a curve shape, and on the curve it was
+        let wall = d.data().loops[1].outline().expect("the line");
+        let off = |c: &Contour, p: P| c.nearest(p).expect("a point").dist;
+        let cuts = [now.start, now.end()]
+            .into_iter()
+            .filter(|p| ![c.start, c.end()].contains(p) || c.closed);
+        for p in cuts {
+            assert!(off(&c, p) < 1e-6 && off(&wall, p) < 1e-6, "{p:?}");
+        }
+        for (i, t) in (0..now.segs.len()).flat_map(|i| [0.3, 0.8].map(|t| (i, t))) {
+            assert!(off(&c, now.eval(i, t).expect("a point")) < 1e-9);
+        }
+        let kinds = |c: &Contour| {
+            c.segs
+                .iter()
+                .filter(|s| matches!(s, Seg::Line { .. }))
+                .count()
+        };
+        assert!(kinds(&now) <= kinds(&c) + 1);
+        assert_eq!(note(&mut d), "");
+        d.undo(Scope::All).expect("undo");
+        assert_eq!(contour(&d, ids[0]), c);
+    }
 }
 
 /// Extend: a curve stays a curve; its end goes on along its exact tangent (a line after the cubic) to the shape it
@@ -660,7 +709,6 @@ fn linked_features_leave_curves_as_they_are() {
         source,
         radius_mm: 2.0,
         corners: None,
-        point_count: None,
     };
     let refused = commands::linked::put(&mut d, None, fillet(ids[0]), None).expect("runs");
     assert!(refused.value.is_err() && !refused.changed.drawing);

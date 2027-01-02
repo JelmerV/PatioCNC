@@ -224,7 +224,7 @@ fn a_shape_drawn_twice_is_nested_and_stays_in_the_way() {
     f.data
         .loops
         .iter_mut()
-        .for_each(|l| l.pts.iter_mut().for_each(|v| *v += 500_000));
+        .for_each(|l| l.pts.moving().iter_mut().for_each(|v| *v += 500_000));
     sel.push(add(&mut f, rect([200.0, 0.0, 240.0, 40.0]), OUTSIDE, None));
     let (d, notes) = nested(f, &sel, &[]);
     assert!(notes.is_empty(), "both fit: {notes:?}");
@@ -410,7 +410,7 @@ fn a_hole_counts_as_it_is_cut() {
     for (from, goes_in) in [(0, true), (1, false)] {
         let (goes, _) = goes_into_the_hole(|f| {
             let mut again = f.data.loops[1].clone();
-            again.pts.rotate_left(2 * from);
+            again.pts.start_at(from);
             add(f, again, OUTSIDE, Some(1));
         });
         assert_eq!(goes, goes_in, "from corner {from}");

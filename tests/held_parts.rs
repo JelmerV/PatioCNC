@@ -26,10 +26,10 @@ fn profile(outlines: Vec<LoopData>, tabs: Option<&[(usize, f64, f64)]>) -> Proje
     ids::normalize(&mut d);
     let all = all(&d);
     shapes::add_operation(&mut d, &all, OpKind::Outside);
-    let on = |&(k, u, v): &(usize, f64, f64)| TabPt {
-        s: d.loops[k].id,
-        u,
-        v,
+    let on = |&(k, u, v): &(usize, f64, f64)| {
+        let b = shapes::bbox(&d.loops[k]).unwrap();
+        let at = [b[0] + u * (b[2] - b[0]), b[1] + v * (b[3] - b[1])];
+        shapes::tab_anchor(&d.loops, d.loops[k].id, at).unwrap()
     };
     let placed = tabs.map(|t| t.iter().map(on).collect());
     let p = &mut d.ops[0].p;

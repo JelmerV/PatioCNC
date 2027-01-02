@@ -5,7 +5,7 @@ use super::*;
 
 fn moved(raw: u64, by: f64) -> LoopData {
     let mut s = shape(raw);
-    for p in s.pts.chunks_mut(2) {
+    for p in s.pts.moving().chunks_mut(2) {
         p[0] += (by * 1000.0) as i64;
     }
     s

@@ -68,14 +68,10 @@ fn list_bytes<Id, T>(edit: &ListEdit<Id, T>, heap_bytes: impl FnOnce(&T) -> usiz
 }
 
 fn shape_bytes(shape: &LoopData) -> usize {
-    buffer_bytes(&shape.pts)
+    shape.pts.heap_bytes()
         + buffer_bytes(&shape.ops)
         + shape.name.capacity()
-        + shape.fillet.as_ref().map_or(0, |f| {
-            std::mem::size_of_val(&**f)
-                + buffer_bytes(&f.source)
-                + f.corners.as_ref().map_or(0, buffer_bytes)
-        })
+        + shape.fillet().map_or(0, crate::model::Fillet::heap_bytes)
 }
 
 fn group_bytes(group: &ShapeGroup) -> usize {
@@ -129,7 +125,7 @@ fn linked_bytes(feature: &Feature) -> usize {
         Feature::Offset { .. } => 0,
         Feature::Fillet { corners, .. } => corners
             .as_ref()
-            .map_or(0, |corners| corners.len() * size_of::<usize>()),
+            .map_or(0, |corners| corners.len() * size_of::<u32>()),
     }
 }
 

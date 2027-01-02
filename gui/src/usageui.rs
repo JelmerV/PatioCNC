@@ -247,6 +247,8 @@ mod tests {
         }
         let ctx = egui::Context::default();
         let mut a = App::new(None);
+        // the first frame of the app saves its settings, and that waits until the disk has the 50 MB written above
+        let _ = crate::headless::run_ui(&ctx, egui::RawInput::default(), |ui| a.ui_frame(ui));
         let mut slowest = std::time::Duration::ZERO;
         let mut t = 0.0;
         a.ui.usage.open(&ctx);

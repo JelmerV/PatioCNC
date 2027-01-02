@@ -10,6 +10,7 @@
 use crate::backdrop::Backdrop;
 use crate::document::edit::{Change, EditError, ListEdit};
 use crate::document::Document;
+use crate::document::Remade;
 use crate::i18n::tr_f;
 use crate::ids::{LayerId, ObjectId, OperationId};
 use crate::model::{Clamp, Layer, Operation, ProjectData, Relief, Stock};
@@ -19,7 +20,7 @@ use crate::opkind::OpKind;
 use crate::selection::Selection;
 use crate::shapes::{self, Membership};
 
-use super::{outcome, run_continuous, update_operations, Outcome};
+use super::{outcome, update_operations, Outcome};
 
 /// What a card of the project panel asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -152,11 +153,22 @@ impl Intent {
     /// edit are the caller's. This is what [`apply`] runs on the working copy for an intent it has no typed batch for,
     /// and what the typed batches are tested against.
     pub fn apply_to(&self, d: &mut ProjectData) -> Option<Note> {
+        self.making(d).0
+    }
+
+    /// [`Intent::apply_to`], with what was made again, for `Document::remaking`.
+    fn making(&self, d: &mut ProjectData) -> (Option<Note>, Remade) {
         match self {
-            Intent::Stock(s) => {
-                return Self::reboard(d, ObjectId::NONE, s);
-            }
-            Intent::Sheet(id, s) => return Self::reboard(d, *id, s),
+            Intent::Stock(s) => Self::reboard(d, ObjectId::NONE, s),
+            Intent::Sheet(id, s) => Self::reboard(d, *id, s),
+            _ => (self.carry_out(d), Remade::default()),
+        }
+    }
+
+    fn carry_out(&self, d: &mut ProjectData) -> Option<Note> {
+        match self {
+            // (`making`)
+            Intent::Stock(_) | Intent::Sheet(..) => {}
             Intent::Clamps(id, v) => {
                 let own = (d.sheets.iter_mut()).find(|s| id.is_real() && s.id == *id);
                 match own {
@@ -278,9 +290,13 @@ impl Intent {
         None
     }
 
-    fn reboard(d: &mut ProjectData, id: ObjectId, stock: &Stock) -> Option<Note> {
+    fn reboard(d: &mut ProjectData, id: ObjectId, stock: &Stock) -> (Option<Note>, Remade) {
         let several = !d.sheets.is_empty();
-        match super::sheets::restock(d, id, stock.clone()) {
+        let (done, remade) = match super::sheets::restock(d, id, stock.clone()) {
+            Ok((done, remade)) => (Ok(done), remade),
+            Err(e) => (Err(e), Remade::default()),
+        };
+        let note = match done {
             // what is made for its thickness could not follow, so it stays as it was
             Ok(done) if several && crate::sheets::or_first(d, id).stock.t != stock.t => {
                 done.note.map(Note::Sheet)
@@ -288,7 +304,8 @@ impl Intent {
             Ok(done) if several => Some(Note::Reboard(done)),
             Ok(done) => done.note.map(Note::Fingers),
             Err(e) => Some(Note::Sheet(e.to_string())),
-        }
+        };
+        (note, remade)
     }
 
     /// The typed batch that makes the intent on `d`, with its note, for the intents that have one: those that set a value
@@ -425,7 +442,6 @@ pub fn apply(doc: &mut Document, intent: &Intent) -> Result<Outcome<Option<Note>
             };
             Ok(outcome(doc, note, changed))
         }
-        None if gesture => run_continuous(doc, None, |d| intent.apply_to(d)),
-        None => super::run(doc, None, |d| intent.apply_to(d)),
+        None => super::on_working_copy(doc, None, gesture, |d| intent.making(d)),
     }
 }

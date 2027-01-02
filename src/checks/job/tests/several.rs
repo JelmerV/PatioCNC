@@ -195,7 +195,7 @@ fn every_reason_has_its_line() {
     // two outlines that cancel each other, and an open one
     let mut twice = slot(60., 20., 0);
     let mid = [80_000, 45_000];
-    twice.pts.splice(4..4, mid);
+    twice.pts.insert(2, mid);
     let d = with(
         job_of(&[(OpKind::Pocket, 3.)]),
         vec![slot(60., 20., 0), twice, line_at(20., 0)],
@@ -231,7 +231,7 @@ fn outlines_that_cancel_each_other_are_only_a_reason() {
     use OpKind::{Chamfer, Inlay, Inside, Outside, Pocket, VCarve};
     let twice = |wide: f64| {
         let mut l = slot(60., wide, 0);
-        l.pts.splice(4..4, [80_000, 45_000]);
+        l.pts.insert(2, [80_000, 45_000]);
         l
     };
     for kind in [Pocket, Inside, Outside, VCarve, Chamfer, Inlay] {

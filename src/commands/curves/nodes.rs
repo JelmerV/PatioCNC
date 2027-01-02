@@ -20,7 +20,7 @@ use crate::document::{Changed, Document};
 use crate::ids::ObjectId;
 use crate::model::{LoopData, ProjectData};
 use crate::selection::Selection;
-use crate::shapes::keep::{Became, Succession};
+use crate::shapes::keep::{Became, Carried, Succession};
 use crate::{i18n, shapes, why};
 use std::collections::BTreeSet;
 
@@ -140,8 +140,12 @@ pub fn join_nodes(
     new.ops.extend(more);
     new.ops.sort_unstable();
     let mut became = Succession::default();
-    for (old, moves) in [(sa, j.first), (sb, j.second)] {
-        became.say(old.clone(), Became::Moved(vec![first.0], moves));
+    for (id, moves) in [(first.0, j.first), (second.0, j.second)] {
+        // as it is in the project, whose tabs are on it: an older shape is a curve only from now on
+        let old = d.loops.iter().find(|l| l.id == id);
+        if let Some(old) = old {
+            became.say(old.clone(), Became::Moved(vec![first.0], moves));
+        }
     }
     let join = |doc: &mut Document| {
         run_selecting(
@@ -187,22 +191,22 @@ fn take_apart(
         run_selecting(
             doc,
             Some(label),
-            |d| put_pieces(d, old, made, moves),
+            |d| put_pieces(d, old, made, moves).0,
             |ids| Some(ids.iter().copied().collect()),
         )
     };
     Ok(doc.on_purpose(put)?)
 }
 
-/// [`take_apart`] on the project: the ids of the pieces.
-fn put_pieces(
+/// [`take_apart`] on the project: the ids of the pieces, and what became of the tabs.
+pub(in crate::commands) fn put_pieces(
     d: &mut ProjectData,
     old: LoopData,
     made: Vec<LoopData>,
     moves: Moves,
-) -> Vec<ObjectId> {
+) -> (Vec<ObjectId>, Carried) {
     let Some(at) = d.loops.iter().position(|l| l.id == old.id) else {
-        return vec![];
+        return Default::default();
     };
     // the pieces after the first share its id until they get their own, so that a flute's flip is copied to them
     let places: Vec<usize> = std::iter::once(at)
@@ -217,14 +221,14 @@ fn put_pieces(
             grp: l.grp.filter(|_| set.is_none()),
             ..l
         }));
-    d.loops[at] = made[0].clone();
+    let was = std::mem::replace(&mut d.loops[at], made[0].clone());
     crate::flute::normalize_ids(d);
     if let Some(g) = set {
         d.groups[g].generated = record;
     }
     let ids: Vec<ObjectId> = places.iter().map(|&i| d.loops[i].id).collect();
     let mut became = Succession::default();
-    became.say(old, Became::Moved(ids.clone(), moves));
-    became.carry(d);
-    ids
+    became.say(was, Became::Moved(ids.clone(), moves));
+    let carried = became.carry(d);
+    (ids, carried)
 }

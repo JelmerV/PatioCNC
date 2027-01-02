@@ -321,3 +321,229 @@ fn an_untouched_curve_in_a_moved_set_stays_a_curve() {
         }
     }
 }
+
+type P = [f64; 2];
+
+/// Gives every shape of the set a tab at a third of each edge and a chosen start on the second, and says where the tabs are.
+fn with_tabs(s: &mut Set) {
+    use crate::model::{Place, TabPt};
+    commands::add_operation(&mut s.doc, &s.all, crate::opkind::OpKind::Outside).unwrap();
+    commands::run(&mut s.doc, None, |d| {
+        let ends = |l: &LoopData| (0..l.nodes().len()).map(|k| l.numbers().at(k)).collect();
+        let mut tabs = vec![];
+        for l in &mut d.loops {
+            let nodes: Vec<u32> = ends(l);
+            tabs.extend(nodes.iter().map(|n| TabPt {
+                s: l.id,
+                place: Place::new(*n, 1.0 / 3.0),
+            }));
+            l.start = Some(Place::new(nodes[1], 0.25));
+        }
+        let p = &mut d.ops.last_mut().unwrap().p;
+        (p.tabs, p.tab_pts) = (true, Some(tabs));
+    })
+    .unwrap();
+}
+
+/// Where the tabs and the start of each shape of the set are.
+fn places(s: &Set) -> Vec<(ObjectId, Vec<P>)> {
+    use crate::shapes::places::point_at;
+    let d = s.doc.data();
+    let at = |l: &LoopData| {
+        let tabs = d.ops.last().unwrap().p.tab_pts.iter().flatten();
+        let tabs = tabs.filter(|t| t.s == l.id).map(|t| t.place);
+        let all = tabs.chain(l.start);
+        all.map(|p| point_at(l, &p).unwrap().0).collect()
+    };
+    d.loops.iter().map(|l| (l.id, at(l))).collect()
+}
+
+fn assert_places(a: &[(ObjectId, Vec<P>)], b: &[(ObjectId, Vec<P>)], what: &str) {
+    for ((id, a), (_, b)) in a.iter().zip(b) {
+        assert_eq!(a.len(), b.len(), "{what}: {id:?}");
+        for p in a {
+            let off = |q: &P| (p[0] - q[0]).hypot(p[1] - q[1]);
+            let off = b.iter().map(off).fold(f64::INFINITY, f64::min);
+            assert!(off < 0.005, "{what}: {id:?}: {p:?} is {off} mm off");
+        }
+    }
+}
+
+/// Fitting and moving a set can be done in either order: every tab and start comes to the same place.
+#[test]
+fn tabs_and_starts_stay_on_their_edge_of_a_set_that_was_mirrored_or_turned() {
+    type Move = fn(&mut Set);
+    let moves: [(&str, Move); 4] = [
+        ("moved", |s| s.shift([12.0, 7.5])),
+        ("mirrored", |s| {
+            modify::mirror(&mut s.doc, &s.all, true).unwrap();
+        }),
+        ("turned", |s| {
+            modify::rotate(&mut s.doc, &s.all, [10.0, 20.0], 90.0).unwrap();
+        }),
+        ("mirrored and turned", |s| {
+            modify::mirror(&mut s.doc, &s.all, false).unwrap();
+            modify::rotate(&mut s.doc, &s.all, [10.0, 20.0], 180.0).unwrap();
+        }),
+    ];
+    for lifted in [false, true] {
+        for (what, moved) in moves {
+            let mut a = set(0.0, lifted, false);
+            with_tabs(&mut a);
+            let was = places(&a);
+            let mut b = set(0.0, lifted, false);
+            with_tabs(&mut b);
+            a.thick(8.0);
+            moved(&mut a);
+            moved(&mut b);
+            b.thick(8.0);
+            assert_eq!(b.doc.take_follow_note(), None, "{what}");
+            assert_places(&places(&a), &places(&b), what);
+            a.thick(6.0);
+            b.thick(6.0);
+            assert_places(&places(&a), &places(&b), what);
+            assert_ne!(was, places(&a), "{what}");
+        }
+    }
+}
+
+/// A plate that is its own mirror image lies where it did when it is mirrored about its own middle, whatever its points say.
+#[test]
+fn a_symmetric_plate_mirrored_or_turned_about_its_own_middle_stays_in_its_set() {
+    for lifted in [false, true] {
+        for how in 0..3 {
+            let mut s = set(0.0, lifted, false);
+            with_tabs(&mut s);
+            // (a wall has fingers at its lower side only)
+            for k in 0..if how == 0 { 2 } else { 1 } {
+                let plate = s.doc.data().loops[k].id;
+                let one: Selection = [plate].into();
+                let b = shapes::bbox(s.shape(plate)).unwrap();
+                let middle = [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0];
+                match how {
+                    0 => modify::mirror(&mut s.doc, &one, true).unwrap(),
+                    1 => modify::mirror(&mut s.doc, &one, false).unwrap(),
+                    _ => modify::rotate(&mut s.doc, &one, middle, 180.0).unwrap(),
+                };
+            }
+            let was = places(&s);
+            s.thick(8.0);
+            assert_eq!(s.doc.take_follow_note(), None);
+            s.thick(6.0);
+            assert_places(&was, &places(&s), &format!("{how}, {lifted}"));
+        }
+    }
+}
+
+/// A polyline moves by whole µm and a curve by what it is moved: after many small moves they are apart, which nobody did by hand.
+#[test]
+fn a_set_of_polylines_and_curves_is_one_after_many_small_moves() {
+    let mut s = set(0.0, false, false);
+    for _ in 0..150 {
+        s.shift([0.0004, 0.0]);
+    }
+    let ids = [s.doc.data().loops[0].id, s.plate];
+    let of = |s: &Set| ids.map(|id| shapes::bbox(s.shape(id)).unwrap()[0]);
+    assert_eq!(of(&s), [0.0, 600.06]);
+    s.thick(8.0);
+    s.is_upright("moved often");
+    // the polylines are put where they were moved to
+    assert_eq!(of(&s), [0.06, 600.06]);
+    // what is moved by hand is not that
+    let one: Selection = [s.plate].into();
+    commands::translate_selection(&mut s.doc, &one, 0.5, 0.0).unwrap();
+    let mut stock = s.doc.data().stock.clone();
+    stock.t = 9.0;
+    let note = set_stock(&mut s.doc, stock, false).unwrap().value;
+    assert!(note.is_some_and(|n| n.contains("was changed")));
+}
+
+/// A project with two plates whose finger edges fit, one of them with a corner of radius 2 beside its first finger, fitted for 3 mm.
+fn rounded_fingers() -> Set {
+    let edge = |y: f64, out: bool| -> Vec<P> {
+        // from right to left in pieces of 12 mm, 3 mm further out by turns
+        let at = |k: usize| {
+            if k.is_multiple_of(2) == out {
+                y + 3.0
+            } else {
+                y
+            }
+        };
+        let x = |k: usize| 60.0 - 12.0 * k as f64;
+        (0..5)
+            .flat_map(|k| [[x(k), at(k)], [x(k + 1), at(k)]])
+            .collect()
+    };
+    let mut rounded = vec![[0.0, 0.0], [60.0, 0.0]];
+    rounded.extend(edge(37.0, false));
+    rounded.pop();
+    let turn = |k: u32| std::f64::consts::FRAC_PI_2 * (1.0 + f64::from(k) / 9.0);
+    rounded.extend((0..=9).map(|k| [2.0 + 2.0 * turn(k).cos(), 35.0 + 2.0 * turn(k).sin()]));
+    let mut other = vec![[0.0, 60.0], [60.0, 60.0]];
+    other.extend(edge(97.0, true));
+    let mut f = shapes::blank_project();
+    let shape = |v: &Vec<P>| shapes::new_poly(v, true, None).unwrap();
+    f.data.loops = vec![shape(&rounded), shape(&other)];
+    f.data.stock.t = 3.0;
+    crate::ids::normalize(&mut f.data);
+    let [a, b] = [0, 1].map(|k| f.data.loops[k].id);
+    let mut doc = Document::new(f, String::new());
+    let all: Selection = [a, b].into();
+    // (switched on: they are no whole joint)
+    let on = crate::fit_joints::Override {
+        on: true,
+        ..Default::default()
+    };
+    let found = crate::fit_joints::detect(&doc.data().loops, &Default::default());
+    let params = FitParams {
+        overrides: found.features.iter().map(|f| (f.key, on.clone())).collect(),
+        ..FitParams::default()
+    };
+    let fit = fit_selection(&mut doc, &all, &params);
+    fit.unwrap().value.expect("fits");
+    Set {
+        doc,
+        all,
+        plate: a,
+        mortise: b,
+        tab: b,
+    }
+}
+
+/// Points of a round corner go when the edge beside it moves past them, and come back.
+#[test]
+fn a_fit_that_leaves_out_points_keeps_the_tabs_between_the_others() {
+    let left_out = |s: &Set| {
+        let mut made = s
+            .doc
+            .data()
+            .groups
+            .iter()
+            .filter_map(|g| g.generated.as_ref());
+        made.any(|g| match g {
+            crate::model::Generated::FitJoints(r) => r.last.iter().any(|l| !l.of.is_empty()),
+            _ => false,
+        })
+    };
+    let (mut a, mut b) = (rounded_fingers(), rounded_fingers());
+    with_tabs(&mut a);
+    with_tabs(&mut b);
+    let was = places(&a);
+    for t in [4.0, 3.5, 4.2, 3.0] {
+        a.thick(t);
+        assert_eq!(left_out(&a), t > 3.0, "{t}");
+        modify::mirror(&mut b.doc, &b.all, true).unwrap();
+        b.thick(t);
+        modify::mirror(&mut b.doc, &b.all, true).unwrap();
+        assert_eq!(a.doc.take_follow_note(), None);
+        assert_places(&places(&a), &places(&b), &format!("{t}"));
+        assert_eq!(places(&a)[0].1.len(), was[0].1.len(), "{t}");
+    }
+    // all but those on the corner are where they were
+    let corner = |p: &&P| p[0] < 2.5 && p[1] > 34.5;
+    let now = &places(&a)[0].1;
+    for p in was[0].1.iter().filter(|p| !corner(p)) {
+        let there = |q: &P| (p[0] - q[0]).hypot(p[1] - q[1]) < 0.005;
+        assert!(now.iter().any(there), "{p:?}");
+    }
+}

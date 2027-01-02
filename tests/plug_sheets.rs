@@ -4,7 +4,7 @@ use patiocnc_core::commands::{self, scripted, sheets as cmd};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
-use patiocnc_core::model::{Clamp, FingerSpec, ProjectData, ProjectFile, Stock};
+use patiocnc_core::model::{Clamp, FingerSpec, ProjectData, Stock};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::persistence::Note;
 use patiocnc_core::selection::Selection;
@@ -69,12 +69,7 @@ fn piece(x: f64, y: f64) -> Value {
 /// The file of `d` as PutiaCNC wrote it, with `piece` on its plug operations in turn.
 fn old_file(d: &ProjectData, pieces: &[Value]) -> String {
     assert!(d.sheets.is_empty());
-    let file = ProjectFile {
-        data: d.clone(),
-        ..shapes::blank_project()
-    };
-    let mut v: Value = serde_json::from_str(&save_project(&file).unwrap()).unwrap();
-    (v["app"], v["v"]) = (json!("putia-cnc"), json!(2));
+    let mut v = crate::common::putia::written(d);
     let ops = v["data"]["ops"].as_array_mut().unwrap();
     let plugs = ops.iter_mut().filter(|o| o["p"]["type"] == "plug");
     for (o, p) in plugs.zip(pieces) {
@@ -251,9 +246,31 @@ fn a_shape_the_plug_shares_is_cut_from_both() {
     d.loops[0].add_operation(plug);
     let p = json!({"x": 0.0, "y": 0.0, "w": 180.0, "h": 120.0, "t": 8.0, "zr": "ll"});
     let (want, _) = cut_before(&d, plug, &p);
-    let (new, notes) = open(&d, &[p]);
+    let (new, notes) = open(&d, std::slice::from_ref(&p));
     assert_eq!(notes, []);
     assert_eq!(now(&new), [(1, main_before(&d)), (2, want)]);
+
+    // the plug's manual tab is on the plug's own shape then, where it was on the edge, and the pocket's on the pocket
+    let tab = |at: f64| patiocnc_core::model::TabPt {
+        s: d.loops[0].id,
+        place: patiocnc_core::model::Place { node: 3, at },
+    };
+    let mut held = d.clone();
+    for o in &mut held.ops {
+        o.p.tab_pts = Some(vec![tab(if o.id == plug { 0.25 } else { 0.5 })]);
+    }
+    let (new, notes) = open(&held, &[p]);
+    assert_eq!(notes, []);
+    let on = |cut: OperationId| {
+        let l = new.loops.iter().find(|l| l.uses_operation(cut));
+        l.unwrap().id
+    };
+    for o in &new.ops {
+        let t = o.p.tab_pts.as_ref().unwrap()[0];
+        let at = if o.id == plug { 0.25 } else { 0.5 };
+        assert_eq!(t.s, on(o.id));
+        assert_eq!((t.place.node, t.place.at), (3, at));
+    }
 }
 
 #[test]
@@ -373,11 +390,11 @@ fn a_shape_shared_in_a_group_is_cut_from_both() {
     let main = main_before(&d);
     parts::make_part(&mut d, &sel, "G").unwrap();
     let shape = d.parts[0].loops[0].id;
+    let place = patiocnc_core::model::Place { node: 2, at: 0.25 };
     d.parts[0].tabs.push(patiocnc_core::model::PartTabPt {
         op: plug,
         s: shape,
-        x: 0.0,
-        y: 0.0,
+        place,
     });
     let (new, notes) = open(&d, &[p]);
     assert_eq!(notes, []);
@@ -386,7 +403,8 @@ fn a_shape_shared_in_a_group_is_cut_from_both() {
         panic!("the shape and the plug's copy");
     };
     assert!(b.uses_operation(plug) && !a.uses_operation(plug));
-    assert_eq!(new.parts[0].tabs[0].s, b.id);
+    let tabs = &new.parts[0].tabs;
+    assert_eq!((tabs[0].s, tabs[0].place), (b.id, place));
 }
 
 /// A piece that cannot be read says nothing about what is cut from it: the file is refused, as with any other part of it.

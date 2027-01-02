@@ -57,7 +57,7 @@ fn drawing(rng: &mut Rng, kind: OpKind) -> ProjectData {
                 1 => shapes::new_circle([x + 8.0, y + 8.0], 9.0 + e, None),
                 _ => shapes::new_rect([x, y], [x + 18.0 + e, y + 17.0 - e], 0.0, None),
             };
-            l.start = (rng.below(2) == 0).then_some(0.3);
+            l.start = shapes::places::round(&l, 0.3).filter(|_| rng.below(2) == 0);
             l
         })
         .collect();
@@ -252,8 +252,8 @@ fn remove(rng: &mut Rng, doc: &mut Document) -> &'static str {
             if let Some(l) = d.loops.get(rng.below(d.loops.len().max(1))) {
                 let at = [0, 1].map(|k| l.pts[k] as f64 / shapes::S + rng.below(12) as f64);
                 let t = d.loops.iter().position(|q| q.id == l.id).unwrap();
-                if let Some(p) = trim::plan_trim(&d.loops, t, at) {
-                    let _ = commands::trim::trim(doc, l.id, trim::trimmed_shapes(l, &p));
+                if let Ok(p) = trim::plan_trim(l, &d.loops, t, at) {
+                    let _ = commands::trim::trim(doc, l.id, p);
                 }
             }
             "trim"

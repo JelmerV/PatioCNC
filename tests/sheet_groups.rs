@@ -6,7 +6,7 @@ use patiocnc_core::commands::{sheets as cmd, tools::commit};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{self, ObjectId, OperationId};
-use patiocnc_core::model::{GridArray, Operation, PartInstance, ProjectData, Sheet};
+use patiocnc_core::model::{GridArray, Operation, PartInstance, Points, ProjectData, Sheet};
 use patiocnc_core::opkind::OpKind;
 use patiocnc_core::selection::Selection;
 use patiocnc_core::settings::Values;
@@ -385,7 +385,7 @@ fn a_frame_round_everything_holds_nothing() {
         part(&mut d, -200.0, 20.0, 100.0, 100.0);
         let mut frame = shapes::new_rect([-300.0, -300.0], [1000.0, 600.0], 0.0, None);
         if line {
-            frame.pts = vec![-300_000, 50_000, 1_000_000, 50_000];
+            frame.pts = Points::new(vec![-300_000, 50_000, 1_000_000, 50_000]);
             frame.c = 0;
         }
         d.loops.push(frame);

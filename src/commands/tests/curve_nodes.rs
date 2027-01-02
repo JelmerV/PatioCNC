@@ -66,12 +66,12 @@ pub(super) fn put_tabs(d: &mut Document, k: usize, id: ObjectId, at: &[[f64; 2]]
     .expect("tabs");
 }
 
-/// Where the tabs on shape `id` are, by the box of the shape.
+/// Where the tabs on shape `id` are.
 pub(super) fn tab_places(d: &Document, k: usize, id: ObjectId) -> Vec<[f64; 2]> {
-    let b = shapes::bbox(shape(d, id)).expect("a box");
+    let l = shape(d, id);
     let tabs = d.data().ops[k].p.tab_pts.iter().flatten();
     tabs.filter(|t| t.s == id)
-        .map(|t| [b[0] + t.u * (b[2] - b[0]), b[1] + t.v * (b[3] - b[1])])
+        .map(|t| shapes::places::point_at(l, &t.place).expect("a place").0)
         .collect()
 }
 
@@ -153,7 +153,7 @@ fn deleted_nodes_leave_the_tabs_and_the_start_where_they_were() {
     put_tabs(&mut d, 0, id, &[[20.0, 0.0], [40.0, 15.0]]);
     crate::commands::run(&mut d, None, |d| {
         let l = d.loops.iter_mut().find(|l| l.id == id).expect("there");
-        l.start = shapes::fraction_at(l, [40.0, 10.0]).map(|f| f.0);
+        l.start = shapes::places::nearest(l, [40.0, 10.0]);
     })
     .expect("start");
     let new = BTreeSet::from([3]);
@@ -174,7 +174,7 @@ fn deleted_nodes_leave_the_tabs_and_the_start_where_they_were() {
     let places = tab_places(&d, 0, id);
     assert!(at(places[1], [40.0, 15.0]), "{places:?}");
     let l = shape(&d, id);
-    let start = shapes::point_at_fraction(l, l.start.expect("a start")).expect("a point");
+    let start = shapes::places::start_point(l).expect("a point");
     assert!(at(start, [40.0, 10.0]), "{start:?}");
     let all = BTreeSet::from([0, 1]);
     let e = refused(&mut d, |d| curves::delete_nodes(d, id, &all, true));
@@ -257,6 +257,58 @@ fn a_closed_curve_broken_at_a_node_and_joined_again_is_the_same_curve() {
     let c = contour(&d, id);
     assert!(c.closed && c.segs.len() == 4);
     assert!(at(tab_places(&d, 0, id)[0], [20.0, 0.0]));
+}
+
+/// Opened at its second node it begins with that one, and still runs the same way round.
+#[test]
+fn half_a_disc_broken_at_either_node_and_joined_again_keeps_its_tabs() {
+    let mut half = Contour::new([0.0, 0.0]);
+    half.segs.push(Seg::Arc {
+        to: [40.0, 0.0],
+        bulge: -1.0,
+    });
+    let half = half.line([0.0, 0.0]).close().expect("closes");
+    let on = [[20.0, 20.0], [12.0, 0.0]];
+    for node in [0, 1] {
+        let (mut d, id) = with(half.clone());
+        put_tabs(&mut d, 0, id, &on);
+        one_step(&mut d, |d| {
+            curves::break_at_node(d, id, node).expect("breaks")
+        });
+        one_step(&mut d, |d| {
+            curves::join_nodes(d, (id, 0), (id, 2), JoinEnds::Line).expect("closes")
+        });
+        let places = tab_places(&d, 0, id);
+        assert!(at(places[0], on[0]) && at(places[1], on[1]), "{places:?}");
+    }
+}
+
+/// The last node of a path that was closed where it began can lie on the first one in whole micrometres, and is drawn once.
+#[test]
+fn tabs_stay_on_a_curve_whose_last_node_lies_on_its_first() {
+    let c = Contour::new([0.0, 0.0])
+        .line([40.0, 0.0])
+        .line([40.0, 20.0])
+        .line([0.0, 20.0])
+        .line([0.0003, 0.0])
+        .line([0.0, 0.0])
+        .close()
+        .expect("closes");
+    let on = [[0.0, 7.0], [40.0, 7.0], [30.0, 0.0]];
+    let (mut d, id) = with(c);
+    put_tabs(&mut d, 0, id, &on);
+    let places = tab_places(&d, 0, id);
+    assert!((0..3).all(|k| at(places[k], on[k])), "{places:?}");
+    // on the side that the fourth node begins, not on the last one, which is 0.0003 mm
+    let tabs = d.data().ops[0].p.tab_pts.as_ref().expect("tabs");
+    let first = tabs.iter().find(|t| t.s == id).expect("a tab");
+    assert_eq!(first.place.node, 4);
+    // and when another node goes
+    one_step(&mut d, |d| {
+        curves::delete_nodes(d, id, &BTreeSet::from([2]), false).expect("deletes")
+    });
+    let places = tab_places(&d, 0, id);
+    assert!(at(places[0], on[0]) && at(places[2], on[2]), "{places:?}");
 }
 
 #[test]
@@ -428,7 +480,7 @@ fn opening_a_curve_drops_its_chosen_start() {
     for delete in [true, false] {
         let (mut d, id) = with(outline());
         edit_shapes(&mut d, None, &Selection::from([id]), false, |l| {
-            l.start = Some(0.4)
+            l.start = shapes::places::round(l, 0.4)
         })
         .expect("start");
         one_step(&mut d, |d| match delete {

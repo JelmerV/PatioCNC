@@ -26,7 +26,7 @@ fn sources(d: &ProjectData) -> Vec<ObjectId> {
 
 fn sorted(d: &ProjectData) -> Vec<(Vec<patiocnc_core::ids::OperationId>, Vec<i64>)> {
     let mut v: Vec<_> = (shapes_cut(d).into_iter())
-        .map(|l| (l.ops, l.pts))
+        .map(|l| (l.ops, l.pts.to_vec()))
         .collect();
     v.sort();
     v

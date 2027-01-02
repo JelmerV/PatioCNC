@@ -87,7 +87,7 @@ fn apply(doc: &mut Document, (t, v): &(&'static dyn ShapeTool, Values)) -> Vec<S
     // in any order: a preview shows none
     let drawn = |d: &ProjectData| {
         let mut v = shapes_cut(d);
-        v.sort_by(|a, b| (&a.pts, &a.name).cmp(&(&b.pts, &b.name)));
+        v.sort_by(|a, b| (&*a.pts, &a.name).cmp(&(&*b.pts, &b.name)));
         v
     };
     let (a, b) = (drawn(&shown), drawn(doc.data()));
@@ -252,8 +252,9 @@ fn new_shapes_go_where_their_sources_are() {
 fn shapes_of_several_groups_make_one_in_the_group_around_them() {
     let mut d = squares();
     // 1 and 2 overlap, so their dogbones are cut as one outline
-    let at = d.loops[1].pts.clone();
-    d.loops[1].pts = (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect();
+    let at = d.loops[1].pts.to_vec();
+    d.loops[1].pts =
+        Points::new((at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect());
     let mut doc = document(d);
     let a = group(&mut doc, &[n(1), n(7)]);
     let b = group(&mut doc, &[n(2), n(8)]);
@@ -281,8 +282,9 @@ fn shapes_of_several_groups_make_one_in_the_group_around_them() {
 #[test]
 fn a_group_left_empty_goes_and_is_named() {
     let mut d = squares();
-    let at = d.loops[1].pts.clone();
-    d.loops[1].pts = (at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect();
+    let at = d.loops[1].pts.to_vec();
+    d.loops[1].pts =
+        Points::new((at.chunks(2).flat_map(|p| [p[0] - 40_000, p[1] + 5_000])).collect());
     let mut doc = document(d);
     let a = group(&mut doc, &[n(1), n(7)]);
     select(&mut doc, &[a, n(2), n(8)]);
@@ -377,7 +379,7 @@ fn a_curve_in_a_group_stays_a_curve_or_is_named() {
     let now = part(doc.data(), g).loops.iter().filter(|l| l.is_native());
     assert_eq!(now.count(), 1);
     assert_eq!(doc.take_follow_note(), None);
-    // a curve with a corner becomes a polyline, which is said as for a loose one
+    // one that becomes a polyline is named as a loose one is
     let leaf = patiocnc_core::curve::Contour::new([5.0, 5.0])
         .cubic([5.0, 15.0], [12.0, 12.0], [15.0, 5.0])
         .line([10.0, 2.0])
@@ -393,6 +395,8 @@ fn a_curve_in_a_group_stays_a_curve_or_is_named() {
     doc.take_follow_note();
     select(&mut doc, &[n(2)]);
     apply(&mut doc, &chamfer(0.5));
+    assert_eq!(doc.take_follow_note(), None, "a chamfer keeps it");
+    apply(&mut doc, &grow(0.5, false, false));
     let note = doc.take_follow_note().unwrap();
     assert!(note.contains("Leaf"), "{note}");
 }

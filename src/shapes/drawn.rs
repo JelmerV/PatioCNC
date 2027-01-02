@@ -155,22 +155,36 @@ pub(crate) fn line_nodes(l: &LoopData) -> Option<Vec<Pt>> {
 pub(crate) fn set_line_nodes(l: &mut LoopData, points: &[Pt]) -> bool {
     let bound = l.native().and_then(|n| n.error_bound());
     let c = lines(points, l.closed()).filter(|c| c.closed == l.closed());
-    c.is_some_and(|c| l.set_native(c, bound).is_ok())
+    let was = l.clone();
+    let done = c.is_some_and(|c| l.set_native(c, bound).is_ok());
+    if done {
+        l.number_as(&was);
+    }
+    done
+}
+
+/// Which of `points` are nodes of [`lines`], and how many points there are before those at the end that only repeat the first one.
+pub(super) fn nodes_of_lines(points: &[Pt], closed: bool) -> (Vec<usize>, usize) {
+    let one = |a: usize, b: usize| dist(points[a], points[b]) < 0.999 * MIN_SIZE_MM;
+    let mut v: Vec<usize> = Vec::with_capacity(points.len());
+    for k in 0..points.len() {
+        if v.last().is_none_or(|q| !one(*q, k)) {
+            v.push(k);
+        }
+    }
+    let mut end = points.len();
+    while closed && v.len() > 3 && one(v[0], v[v.len() - 1]) {
+        end = v.pop().unwrap_or(end);
+    }
+    (v, end)
 }
 
 /// The contour of straight lines through `points`, without those a step of the grid or less from the one before; closed when it is
 /// asked for and there are three points. `None` with fewer than two.
 pub(super) fn lines(points: &[Pt], closed: bool) -> Option<Contour> {
-    let mut v: Vec<Pt> = Vec::with_capacity(points.len());
-    for &p in points {
-        if v.last().is_none_or(|q| dist(*q, p) >= 0.999 * MIN_SIZE_MM) {
-            v.push(p);
-        }
-    }
-    let closed = closed && v.len() > 2;
-    while closed && v.len() > 3 && dist(v[0], v[v.len() - 1]) < 0.999 * MIN_SIZE_MM {
-        v.pop();
-    }
+    let (nodes, _) = nodes_of_lines(points, closed);
+    let closed = closed && nodes.len() > 2;
+    let v: Vec<Pt> = nodes.into_iter().map(|k| points[k]).collect();
     let (first, rest) = v.split_first()?;
     if rest.is_empty() {
         return None;

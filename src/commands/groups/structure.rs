@@ -4,13 +4,13 @@ use crate::document::Document;
 use crate::i18n::{n_, tr, tr_f};
 use crate::ids::{Fresh, ObjectId};
 use crate::model::{PartDef, PartInstance, ProjectData};
+use crate::parts;
 use crate::parts::regroup::{
-    copy_definitions, instances, into, loops, old_features, out, path, placed, placed_mut, points,
-    put, rebase, scope_of, settle, take, Load, Scope,
+    copy_definitions, instances, into, loops, old_features, out, path, placed, placed_mut, put,
+    rebase, scope_of, take, Load, Scope,
 };
-use crate::parts::{self, SEARCH_WORK};
 use crate::selection::Selection;
-use crate::shapes::{self, linked::Memo};
+use crate::shapes::linked::Memo;
 use crate::svg::Imported;
 use crate::why::groups as reasons;
 
@@ -39,49 +39,13 @@ pub(super) fn grouped(before: &ProjectData, sel: &Selection, memo: &Memo) -> Res
     ask(reasons::group(before, sel))?;
     let scope = reasons::scope(before, sel).map_err(why)?;
     let all = reasons::whole(before, scope, sel);
-    for origin in origins(before, scope, &all) {
-        match grouped_at(before, scope, &all, origin, memo) {
-            Some(Ok(plan)) => return Ok(plan),
-            // from another origin the start points and tabs may come out right
-            Some(Err(Miss::Cut)) => {}
-            Some(Err(miss)) => return Err(miss.into()),
-            None => {}
-        }
-    }
-    Err(Miss::Cut.into())
-}
-
-/// The places to try for the new group's own origin: the one it lies in, where nothing has to be measured again but the start points
-/// and tabs; for those also some near its shapes, on the 1/1000 mm grid, where the numbers are finer.
-fn origins(d: &ProjectData, scope: Scope, all: &Selection) -> Vec<[f64; 2]> {
-    let mut out = vec![[0.0; 2]];
-    let boxes = shapes::bbox_many(loops(d, scope).iter().filter(|l| all.contains(&l.id)));
-    if let (None, Some(b)) = (scope, boxes) {
-        let grid = |v: f64| (v * shapes::S).round() / shapes::S;
-        let (w, h) = (b[2] - b[0], b[3] - b[1]);
-        for (x, y) in [(0.5, 0.5), (0.0, 0.0), (1.0, 1.0)] {
-            out.push([grid(b[0] + x * w), grid(b[1] + y * h)]);
-        }
-    }
-    out
-}
-
-/// Groups `all` with the group's origin at `at`; none when that is no place for them.
-fn grouped_at(
-    before: &ProjectData,
-    scope: Scope,
-    all: &Selection,
-    at: [f64; 2],
-    memo: &Memo,
-) -> Option<Result<Plan, Miss>> {
     let mut w = before.clone();
     let new = New::group(&mut w);
-    let (id, locked) = gather(&mut w, scope, all, at, new, &mut { SEARCH_WORK })?;
-    crate::arrays::prune(&mut w);
-    let lost = match only_regrouped(before, &mut w, memo) {
-        Ok(lost) => lost,
-        Err(miss) => return Some(Err(miss)),
+    let Some((id, locked)) = gather(&mut w, scope, &all, new) else {
+        return Err(Miss::Cut.into());
     };
+    crate::arrays::prune(&mut w);
+    let lost = only_regrouped(before, &mut w, memo)?;
     let mut done = Done {
         selection: [id].into(),
         ..Done::default()
@@ -90,7 +54,7 @@ fn grouped_at(
         done.notices.push(tr("The group is locked, because something in it was. Unlock it in the object list to move or change it.").into());
     }
     lost_notice(before, &mut w, &lost, &mut done.notices);
-    Some(Ok(Plan { data: w, done }))
+    Ok(Plan { data: w, done })
 }
 
 /// What a new group is, besides what is in it.
@@ -121,21 +85,16 @@ impl New {
     }
 }
 
-/// Puts `all` in the group `new` in `scope` with its origin at `at`. Returns its id and whether it is locked; none, with nothing done, when
-/// that is no place for them. `work` is what may be spent on start points and tabs ([`SEARCH_WORK`]).
+/// Puts `all` in the group `new` in `scope`, with the same origin, so that nothing in it is measured again. Returns its id and whether it is locked; none, with nothing done, when
+/// that is no place for them.
 pub(super) fn gather(
     w: &mut ProjectData,
     scope: Scope,
     all: &Selection,
-    at: [f64; 2],
     new: New,
-    work: &mut u64,
 ) -> Option<(ObjectId, bool)> {
     let locked = reasons::any_locked(w, scope, all);
-    let points = points(w, scope, all);
     let mut inst = PartInstance {
-        x: at[0],
-        y: at[1],
         lock: locked,
         ..PartInstance::default()
     };
@@ -178,7 +137,6 @@ pub(super) fn gather(
         },
     );
     put(w, Some(part), load);
-    settle(w, Some(part), all, &points, work);
     Some((id, locked))
 }
 
@@ -367,7 +325,6 @@ fn brought(
     straight: bool,
 ) -> Result<Moved, Miss> {
     let mut w = own.clone();
-    let mut work = SEARCH_WORK;
     // the way out and in; that of a group in linked copies is only the step out of it
     let (up, down) = match (path(&w, from), path(&w, to)) {
         (Ok(up), Ok(down)) => (up, down),
@@ -376,13 +333,12 @@ fn brought(
     };
     if straight {
         for way in [&up, &down] {
-            if let Some((name, _)) = rebase(&mut w, way, &mut work).into_iter().next() {
+            if let Some((name, _)) = rebase(&mut w, way).into_iter().next() {
                 return Err(Miss::Why(tr_f("{name} is made again from its settings, which does not come out exactly the same here because a group around it is turned, mirrored or moved by part of 1/1000 mm. Turn, mirror or move that group back first.", &[("name", &name)])));
             }
         }
     }
     let same = up.iter().zip(&down).take_while(|(a, b)| a == b).count();
-    let points = points(&w, from, all);
     let mut load = take(&mut w, from, all);
     let mut lost = vec![];
     for (n, id) in up[same..].iter().rev().enumerate() {
@@ -415,7 +371,6 @@ fn brought(
     }
     let ids = load.ids();
     put(&mut w, to, load);
-    settle(&mut w, to, all, &points, &mut work);
     for id in up.iter().rev() {
         drop_empty(&mut w, *id);
     }
@@ -473,7 +428,7 @@ pub fn import(doc: &mut Document, drawing: Imported, name: &str, by: [f64; 2]) -
         };
         let mut w = loose.clone();
         let new = New::called(&mut w, title, false);
-        let made = gather(&mut w, None, &all, [0.0; 2], new, &mut { SEARCH_WORK });
+        let made = gather(&mut w, None, &all, new);
         let kept = only_regrouped(&loose, &mut w, memo);
         Ok(match (made, kept) {
             (Some((id, _)), Ok(_)) => {

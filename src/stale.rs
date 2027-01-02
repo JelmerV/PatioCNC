@@ -124,7 +124,7 @@ mod tests {
             "a name or a lock does not change what is cut"
         );
         let mut b = a.clone();
-        b.loops[first].start = Some(0.5);
+        b.loops[first].start = shapes::places::round(&b.loops[first], 0.5);
         assert_eq!(stale_ops(&a, &b), [0].into());
         let mut b = a.clone();
         b.stock.t += 1.0;

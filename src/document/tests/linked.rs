@@ -26,7 +26,7 @@ fn outlines(d: &ProjectData, group: i64) -> Vec<Vec<i64>> {
     d.loops
         .iter()
         .filter(|l| l.grp == Some(group))
-        .map(|l| l.pts.clone())
+        .map(|l| l.pts.to_vec())
         .collect()
 }
 
@@ -634,4 +634,75 @@ fn a_random_walk_with_scoped_steps_keeps_every_result_settled_and_the_history_wh
     for seed in 0..24 {
         walk(seed, 100);
     }
+}
+
+/// An outline that was broken at a corner is closed again by *Join paths*: the corner is the node the path began at, and round again.
+#[test]
+fn a_fillet_keeps_the_corner_where_a_path_is_closed() {
+    let mut file = shapes::blank_project();
+    let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None);
+    l.lift_native().expect("a curve");
+    l.id = crate::ids::fresh(&mut file.data);
+    let id = l.id;
+    file.data.loops.push(l);
+    let mut doc = Document::new(file, String::new());
+    let fillet = Feature::Fillet {
+        source: id,
+        radius_mm: 3.0,
+        corners: Some([1, 3].into()),
+    };
+    let made = commands::linked::put(&mut doc, None, fillet, None).unwrap();
+    assert_eq!(made.value.map(|_| ()), Ok(()));
+    commands::curves::break_at_node(&mut doc, id, 0).unwrap();
+    doc.take_follow_note();
+    doc.set_selection([id].into_iter().collect());
+    commands::join::join_paths(&mut doc).unwrap();
+    assert_eq!(doc.take_follow_note(), None);
+    let made = doc.data().loops.iter().find(|l| l.id != id).unwrap();
+    assert!(made.closed());
+    let sharp = |p: [f64; 2]| shapes::points(made).contains(&p);
+    let sharp = [[0.0, 0.0], [40.0, 0.0], [40.0, 30.0], [0.0, 30.0]].map(sharp);
+    assert_eq!(sharp, [false, true, false, true]);
+}
+
+/// An outline that replaces another has the same numbers for other nodes: the picked corners of its fillet are gone, and the document
+/// says so rather than round others.
+#[test]
+fn a_fillet_lets_go_of_the_corners_of_an_outline_that_was_replaced() {
+    let mut file = shapes::blank_project();
+    let mut l = new_rect([0.0, 0.0], [40.0, 30.0], 0.0, None);
+    l.id = crate::ids::fresh(&mut file.data);
+    let id = l.id;
+    file.data.loops.push(l.clone());
+    let mut doc = Document::new(file, String::new());
+    let fillet = Feature::Fillet {
+        source: id,
+        radius_mm: 3.0,
+        corners: Some([2].into()),
+    };
+    let made = commands::linked::put(&mut doc, None, fillet, None).unwrap();
+    assert!(made.value.is_ok());
+    doc.take_follow_note();
+    let drawn = |from: usize| {
+        let v = [[0.0, 0.0], [70.0, 5.0], [60.0, 50.0], [-10.0, 30.0]];
+        let v: Vec<_> = (0..4).map(|k| v[(k + from) % 4]).collect();
+        shapes::new_poly(&v, true, None).expect("a shape").pts
+    };
+    // moved nodes are the same nodes
+    let mut moved = l.clone();
+    moved.rc = None;
+    moved.pts.edited(drawn(0).to_vec(), (0..4).map(|k| (k, k)));
+    commands::drawing::replace_shape(&mut doc, moved).unwrap();
+    assert_eq!(doc.data().groups.len(), 1);
+    assert_eq!(doc.take_follow_note(), None);
+    doc.undo(Scope::All);
+    let anew = LoopData {
+        rc: None,
+        pts: drawn(1),
+        ..l
+    };
+    commands::drawing::replace_shape(&mut doc, anew).unwrap();
+    assert!(doc.data().groups.iter().all(|g| g.linked.is_none()));
+    let note = doc.take_follow_note().expect("a note");
+    assert!(note.contains("Linked Fillet"), "{note}");
 }

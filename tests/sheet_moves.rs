@@ -125,7 +125,7 @@ fn sets(d: &ProjectData) -> usize {
 /// Moves one point of one shape of `of` by hand.
 fn change_by_hand(doc: &mut Document, of: &Selection) {
     let one: Selection = [*of.iter().next().unwrap()].into();
-    commands::edit_shapes(doc, None, &one, false, |l| l.pts[0] += 700).unwrap();
+    commands::edit_shapes(doc, None, &one, false, |l| l.pts.moving()[0] += 700).unwrap();
 }
 
 #[test]

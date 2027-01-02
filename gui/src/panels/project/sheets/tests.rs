@@ -1,7 +1,7 @@
 //! What the rows of the list hold, and how the findings are counted per sheet.
 use super::*;
 use patiocnc_core::ids::{self, OperationId};
-use patiocnc_core::model::{Operation, Sheet};
+use patiocnc_core::model::{Operation, Points, Sheet};
 
 /// Two sheets of 200 × 100 mm, 250 mm apart: two shapes on the first and one, without an operation, on the second.
 fn project() -> ProjectData {
@@ -69,10 +69,8 @@ fn a_picture_leaves_out_what_is_hidden_and_keeps_to_a_few_points() {
         let t = i as f64 / 5000.0 * std::f64::consts::TAU;
         [(320.0 + 40.0 * t.cos()) * S, (50.0 + 40.0 * t.sin()) * S]
     };
-    d.loops[2].pts = (0..5000)
-        .flat_map(round)
-        .map(|v| v.round() as i64)
-        .collect();
+    let pts = (0..5000).flat_map(round).map(|v| v.round() as i64);
+    d.loops[2].pts = Points::new(pts.collect());
     let rows = rows(&d);
     assert_eq!(rows[0].outlines.len(), 1);
     assert!(rows[1].outlines[0].len() <= POINTS + 1);

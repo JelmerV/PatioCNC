@@ -736,6 +736,19 @@ fn count_lost(told: &mut Told, was: &[[f64; 2]], now: &[[f64; 2]], lost: usize) 
     told.merged += lost - gone;
 }
 
+/// Where the tab at `place` of `old` is on `new`, when one of `now` is there, and else where it was.
+fn became(
+    old: &LoopData,
+    new: Option<&LoopData>,
+    place: &Place,
+    now: &[[f64; 2]],
+) -> Option<[f64; 2]> {
+    let to =
+        new.and_then(|l| Some(places::point_at(l, &places::follow(old, l, *place).place()?)?.0));
+    to.filter(|p| now.iter().any(|q| near(p, q)))
+        .or_else(|| places::point_at(old, place).map(|p| p.0))
+}
+
 fn on(tabs: &[TabPt], id: ObjectId) -> Vec<Place> {
     let own = tabs.iter().filter(|t| t.s == id);
     own.map(|t| t.place).collect()
@@ -918,16 +931,7 @@ fn lost(
         let fewer = fewer.min(was.iter().filter(away).count());
         if fewer > 0 {
             let now: Vec<[f64; 2]> = now.iter().filter_map(point).collect();
-            // where it is now, when that is known and a tab is there, and else where it was
-            let old = |t: &TabPt| {
-                let (old, new) = (olds.get(&t.s)?, made.get(&t.s));
-                let to = new.and_then(|l| {
-                    let to = places::follow(old, l, t.place).place()?;
-                    point(&TabPt { place: to, ..*t })
-                });
-                let to = to.filter(|p| now.iter().any(|q| near(p, q)));
-                to.or_else(|| places::point_at(old, &t.place).map(|p| p.0))
-            };
+            let old = |t: &TabPt| became(olds.get(&t.s)?, made.get(&t.s).copied(), &t.place, &now);
             let away: Vec<[f64; 2]> = was.iter().filter(away).filter_map(old).collect();
             count_lost(told, &away, &now, fewer);
         }
@@ -1015,23 +1019,21 @@ fn lost_in_part(old: &PartDef, new: &PartDef, copies: &Copies, copied: &Copied, 
     if copies.carried.is_some() {
         return;
     }
-    let points = |loops: &[LoopData], tabs: &mut dyn Iterator<Item = &PartTabPt>| {
-        let at = |t: &PartTabPt| {
-            let l = loops.iter().find(|l| l.id == t.s)?;
-            Some(places::point_at(l, &t.place)?.0)
-        };
-        tabs.filter_map(at).collect::<Vec<_>>()
-    };
     let ops: std::collections::BTreeSet<OperationId> = old.tabs.iter().map(|t| t.op).collect();
     for op in ops {
         let away = |id: ObjectId| gone.iter().chain(&changed).any(|l| l.id == id);
         let away = (old.tabs.iter()).filter(|t| t.op == op && away(t.s));
-        let away = points(&old.loops, &mut away.into_iter());
         let count = |p: &PartDef| p.tabs.iter().filter(|t| t.op == op).count();
         let fewer = copied.lost(old.id, op, count(old), count(new));
-        let fewer = fewer.min(away.len());
+        let fewer = fewer.min(away.clone().count());
         if fewer > 0 {
-            let now = points(&new.loops, &mut new.tabs.iter().filter(|t| t.op == op));
+            let on = |id: ObjectId| new.loops.iter().find(|l| l.id == id);
+            let now = new.tabs.iter().filter(|t| t.op == op);
+            let now = now.filter_map(|t| Some(places::point_at(on(t.s)?, &t.place)?.0));
+            let now: Vec<[f64; 2]> = now.collect();
+            let was =
+                |t: &PartTabPt| became(&old.loops[of(&old.loops, t.s)?], on(t.s), &t.place, &now);
+            let away: Vec<[f64; 2]> = away.filter_map(was).collect();
             count_lost(told, &away, &now, fewer);
         }
     }

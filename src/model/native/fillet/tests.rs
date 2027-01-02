@@ -160,6 +160,24 @@ fn a_fillet_goes_along_with_every_move() {
     assert!(l.is_native() && l.fillet().is_none());
 }
 
+/// Between two corners a step of the grid apart the arcs are so short that both their ends lie where the outline begins.
+#[test]
+fn so_does_one_with_arcs_shorter_than_it_is_compared_with() {
+    let mut l = LoopData::default();
+    let c = Contour::new([15.0006, 37.5001]).line([-55.0, -27.5]);
+    let c = c.line([55.0, -37.5]).line([14.9998, 37.4995]);
+    let c = c.line([15.0006, 37.5001]);
+    (l.set_native(c.close().expect("closes"), None)).expect("valid");
+    let (mut l, done, limited) = round_corners(&l, CornerKind::Fillet, 4.0).expect("corners");
+    assert_eq!((done, limited), (4, 2));
+    for _ in 0..3 {
+        l.reverse_native().expect("turned round");
+        holds(&l);
+        shapes::rotate_about(&mut l, 30.0, 20.0, 33.0);
+        holds(&l);
+    }
+}
+
 #[test]
 fn an_edit_of_the_outline_lets_go_of_the_record() {
     let mut l = rounded();

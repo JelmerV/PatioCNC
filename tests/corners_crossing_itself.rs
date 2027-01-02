@@ -13,11 +13,11 @@ use patiocnc_core::shapes::{self, places};
 use patiocnc_core::tools::{corners, ShapeTool, ToolContext};
 
 /// How far (mm) a tab is at most from where it was: outlines are drawn with points within 0.005 mm of the curve.
-const DERIVED: f64 = 0.012;
+pub(crate) const DERIVED: f64 = 0.012;
 /// And where an area made the relief of a corner that it was on: an arc of a few lines.
 const ROUND: f64 = 0.1;
 
-fn far(a: Pt, b: Pt) -> f64 {
+pub(crate) fn far(a: Pt, b: Pt) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
@@ -206,7 +206,7 @@ fn seen(doc: &Document) -> Tabs {
 }
 
 /// Whether the tool had anything to do.
-fn corner(doc: &mut Document, how: &'static str, size: f64, around: bool) -> bool {
+pub(crate) fn corner(doc: &mut Document, how: &'static str, size: f64, around: bool) -> bool {
     let mut v = Values::defaults(corners::DESCRIPTOR.fields);
     let key = match how {
         corners::FILLET => corners::RADIUS,

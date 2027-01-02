@@ -6,7 +6,8 @@ use super::Stage;
 use patiocnc_core::commands::{self, modify, scripted};
 use patiocnc_core::curve::Contour;
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::{LoopData, Place, Points, TabPt};
+use patiocnc_core::model::{LoopData, PartDef, Place, Points, TabPt};
+use patiocnc_core::selection::Selection;
 
 /// Adds one cubic with a loop in it or two that cross as a figure of eight, closed or not, as a curve or as a polyline, loose or in a
 /// group that was turned and mirrored. It has tabs on the loop and on the legs, and a start when it is closed.
@@ -116,4 +117,13 @@ fn tabs(s: &mut Stage, id: ObjectId) {
         }
     })
     .expect("tabs");
+}
+
+/// What is selected for shape `id`: itself, or the group it is in.
+pub fn holder(s: &Stage, id: ObjectId) -> Selection {
+    let d = s.doc.data();
+    let within = |p: &&PartDef| p.loops.iter().any(|l| l.id == id);
+    let part = d.parts.iter().find(within).map(|p| p.id);
+    let group = part.and_then(|part| d.instances.iter().find(|i| i.part == part));
+    [group.map_or(id, |i| i.id)].into()
 }

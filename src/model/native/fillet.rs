@@ -80,25 +80,24 @@ impl Fillet {
     pub(crate) fn built_as(&self, c: &Contour) -> Option<Cornered> {
         let made = self.build()?;
         let count = made.contour.node_count();
-        // turned round, an outline that begins in a corner begins at the other end of its arc
-        let first = (0..count).find(|&k| {
-            let here = |k: usize| {
-                made.contour
-                    .node(k)
-                    .map_or(f64::INFINITY, |p| dist(p, c.start))
-            };
-            here(k) <= SAME_MM && (k == 0 || c.closed)
-        })?;
-        let made = made.begun_at(first);
-        let b = &made.contour;
-        let same = b.closed == c.closed && b.segs.len() == c.segs.len();
-        let (mut p, mut q) = (b.start, c.start);
-        let near = (b.segs.iter().zip(&c.segs)).all(|(s, t)| {
-            let same = same_seg(p, s, q, t);
-            (p, q) = (s.to(), t.to());
-            same
-        });
-        (same && near).then_some(made)
+        if made.contour.closed != c.closed || made.contour.segs.len() != c.segs.len() {
+            return None;
+        }
+        // turned round, an outline that begins in a corner begins at the other end of its arc; more than one node can lie there
+        let here = |k: &usize| {
+            let p = made.contour.node(*k);
+            p.is_some_and(|p| dist(p, c.start) <= SAME_MM) && (*k == 0 || c.closed)
+        };
+        let mut begun = (0..count).filter(here).map(|k| made.clone().begun_at(k));
+        begun.find(|made| {
+            let b = &made.contour;
+            let (mut p, mut q) = (b.start, c.start);
+            (b.segs.iter().zip(&c.segs)).all(|(s, t)| {
+                let same = same_seg(p, s, q, t);
+                (p, q) = (s.to(), t.to());
+                same
+            })
+        })
     }
 
     /// The record after the map `m`, when its arcs stay arcs. `reverse`: run through the other way.

@@ -78,6 +78,11 @@ pub(super) fn on_curve(old: &LoopData, curve: &LoopData, place: Place) -> Option
     } else {
         (0, 0.0)
     };
+    // (at the end of an open one no edge begins)
+    let (node, at) = match !curve.closed() && node + 1 == points.len() {
+        true => (node.checked_sub(1)?, 1.0),
+        false => (node, at),
+    };
     Some(Place::new(curve.numbers().at(node), at))
 }
 

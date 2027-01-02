@@ -277,7 +277,13 @@ pub fn replaced(s: &mut Stage) -> Option<Did> {
 }
 
 fn corner_tool(s: &mut Stage, corner: &'static str) -> Option<bool> {
-    let sel = s.some();
+    let sel = if s.r.chance(5) {
+        let id = loops::closing_twice(s)?;
+        s.settled();
+        loops::holder(s, id)
+    } else {
+        s.some()
+    };
     let mm = FieldValue::Length(s.r.from(0.5, 3.0));
     let set = [
         (corners::CORNER, FieldValue::Choice(corner)),

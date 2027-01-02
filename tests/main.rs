@@ -40,6 +40,7 @@ mod copies_of_groups;
 mod corner_relief;
 mod corner_slow;
 mod corners_crossing_itself;
+mod corners_repeated_point;
 mod curve_baseline;
 mod curve_cleanup;
 mod curve_corners;

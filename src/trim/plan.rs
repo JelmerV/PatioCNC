@@ -108,13 +108,6 @@ fn places(c: &Contour, other: &Contour, met: &[crate::curve::Crossing]) -> Vec<(
     parts.map(|m| (m.0, m.1)).collect()
 }
 
-/// The shape as the curve that is cut. What it still says it was made with (a fillet, a finger joint) ends with the cut.
-fn curve_of(l: &LoopData) -> Option<LoopData> {
-    let mut l = l.clone();
-    (l.fj, l.fillet) = (None, None);
-    l.lifted().ok()
-}
-
 /// The two ends of an open contour: where, and the place.
 fn ends(c: &Contour) -> Vec<(Pt, Along)> {
     let last = c.segs.len() - 1;
@@ -277,7 +270,7 @@ pub fn plan_trim(
     if target.pt.is_some() || target.pts.len() < 4 {
         return Err(none);
     }
-    let old = curve_of(target).ok_or_else(|| {
+    let old = target.curve_to_change().ok_or_else(|| {
         match target.closed() && twice_area(target).abs() < 1e-6 {
             true => NoTrim::Refused(NO_AREA),
             false => refused,

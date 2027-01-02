@@ -31,6 +31,9 @@ fn cut(d: &mut Document, c: Contour) -> ObjectId {
     id
 }
 
+/// How far (mm) a place, which is on the outline as it is drawn, may be from its curve.
+const DRAWN: f64 = 0.006;
+
 /// The place on the outline of `l` nearest to `p`.
 fn on(l: &LoopData, p: Pt) -> Pt {
     match l.native() {
@@ -107,7 +110,7 @@ fn a_tab_on_a_panel_that_touches_another_stays_on_its_own() {
             assert_eq!(after.len(), 1, "polylines {polylines}, simplify {simplify}");
             let moved = apart(after[0], tab);
             assert!(moved > 0.1 && moved < 2.0, "{after:?}");
-            assert!(apart(on(shape(&d, a), after[0]), after[0]) < 1e-3);
+            assert!(apart(on(shape(&d, a), after[0]), after[0]) < DRAWN);
             assert_eq!(tab_places(&d, 0, b), Vec::<Pt>::new());
         }
     }
@@ -204,7 +207,7 @@ fn touching_panels_in_a_group_keep_their_own_tabs_too() {
     let at = shapes::places::point_at(l, &part.tabs[0].place)
         .expect("a place")
         .0;
-    assert!(apart(on(l, at), at) < 1e-3, "{at:?} is on its outline");
+    assert!(apart(on(l, at), at) < DRAWN, "{at:?} is on its outline");
 }
 
 fn layer(n: i64) -> Layer {

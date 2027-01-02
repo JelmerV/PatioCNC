@@ -306,9 +306,9 @@ fn an_older_shape_becomes_a_curve() {
     let l = new_rect([0.0, 0.0], [60.0, 50.0], 0.0, None);
     let kind = crate::shapes::CornerKind::Fillet;
     let l = crate::shapes::round_corners(&l, kind, 5.0).unwrap().0;
-    assert!(l.fillet.is_some());
+    assert!(l.fillet().is_some());
     let p = plan(&[l, wall], 0, [0.0, 25.0]).unwrap();
-    assert!(p.pieces[0].is_native() && p.pieces[0].fillet.is_none());
+    assert!(p.pieces[0].is_native() && p.pieces[0].fillet().is_none());
 }
 
 /// The last or the first stretch of an open shape can be too short to click on: the one beside it goes, never the one at the other end.

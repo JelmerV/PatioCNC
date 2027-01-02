@@ -175,7 +175,7 @@ mod tests {
     use crate::model::LoopData;
     use crate::selection::Selection;
     use crate::settings::{FieldContext, FieldValue};
-    use crate::shapes::{self, CornerKind};
+    use crate::shapes;
     use crate::tools::{NoteLevel, ShapeTool, ToolPlan};
 
     fn doc(shapes: Vec<LoopData>) -> Document {
@@ -236,8 +236,16 @@ mod tests {
 
     #[test]
     fn a_refused_shape_is_named_with_its_reason_and_the_others_go_on() {
-        let sharp = shapes::new_rect([80.0, 0.0], [120.0, 20.0], 0.0, None);
-        let (mut round, ..) = shapes::round_corners(&sharp, CornerKind::Fillet, 3.0).unwrap();
+        let mut round = shapes::new_rect([80.0, 0.0], [120.0, 20.0], 0.0, None);
+        round.fj = Some(crate::model::FingerSpec {
+            id: 1,
+            edges: [1; 4],
+            width: 9.0,
+            clearance: 0.1,
+            depth: 6.0,
+            dog: None,
+            undercut: None,
+        });
         round.name = "Lid".into();
         let mut d = doc(vec![slot(), round.clone()]);
         let p = plan(&d, None);
@@ -245,7 +253,7 @@ mod tests {
         assert_eq!(p.notes[1].level, NoteLevel::Warning);
         let m = &p.notes[1].text;
         assert!(
-            m.starts_with("Lid stays as it is. Its fillet can still"),
+            m.starts_with("Lid stays as it is. Its finger joint can still"),
             "{m}"
         );
         crate::commands::tools::commit(&mut d, &p).unwrap();

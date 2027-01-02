@@ -1,7 +1,7 @@
 //! The edits that change the outline of a shape, each at a random place of a random shape.
 use super::cut::Cut;
+use super::did::Did;
 use super::drawing::{self, closed, nodes, sharp, values, Rng};
-use super::judge::Did;
 use super::loops;
 use super::made;
 use super::seen::{self, far, shape, Line, Seen, P};
@@ -270,14 +270,20 @@ pub fn replaced(s: &mut Stage) -> Option<Did> {
     let n = if l.pts.len() == 18 { 10 } else { 9 };
     let v = drawing::corners(&mut s.r, [b[2] + 90.0, b[3] + 90.0], n);
     l.drop_native();
-    (l.rc, l.cr, l.el, l.fj, l.fillet) = (None, None, None, None, None);
+    (l.rc, l.cr, l.el, l.fj) = (None, None, None, None);
     l.pts = shapes::new_poly(&v, true, None)?.pts;
     points::replace_shape(&mut s.doc, l).ok()?;
     Some(Did::edit().again([id].into(), made::round).moves())
 }
 
 fn corner_tool(s: &mut Stage, corner: &'static str) -> Option<bool> {
-    let sel = s.some();
+    let sel = if s.r.chance(5) {
+        let id = loops::closing_twice(s)?;
+        s.settled();
+        loops::holder(s, id)
+    } else {
+        s.some()
+    };
     let mm = FieldValue::Length(s.r.from(0.5, 3.0));
     let set = [
         (corners::CORNER, FieldValue::Choice(corner)),
@@ -295,17 +301,25 @@ fn corner_tool(s: &mut Stage, corner: &'static str) -> Option<bool> {
 
 pub fn fillet(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::FILLET)?;
-    Some(Did::edit().sized().named("tool corners (fillet)"))
+    Some(Did::edit().sized().recut().named("tool corners (fillet)"))
 }
 
 pub fn chamfer(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::CHAMFER)?;
-    Some(Did::edit().sized().named("tool corners (chamfer)"))
+    Some(Did::edit().sized().recut().named("tool corners (chamfer)"))
 }
 
 pub fn dogbone(s: &mut Stage) -> Option<Did> {
     corner_tool(s, corners::DOGBONE)?;
-    Some(Did::edit().named("tool corners (dogbone)"))
+    // how many there are is not about tabs and starts
+    s.said = false;
+    let gone = s.gone();
+    Some(
+        Did::edit()
+            .joined(gone)
+            .recut()
+            .named("tool corners (dogbone)"),
+    )
 }
 
 /// Fillet of the points picked in Edit points.
@@ -326,7 +340,7 @@ pub fn fillet_points(s: &mut Stage) -> Option<Did> {
     let plan = t.plan(&ctx, &values(t, &set)).ok()?;
     s.said |= !plan.notes.is_empty();
     tools::commit_at(&mut s.doc, &plan, Some(at)).ok()?;
-    Some(Did::edit())
+    Some(Did::edit().recut())
 }
 
 pub fn offsets(s: &mut Stage) -> Option<Did> {

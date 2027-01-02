@@ -5,6 +5,7 @@ use crate::selection::Selection;
 
 use super::{edit_shapes, run, run_selecting, Outcome};
 use crate::document::edit::{Change, EditError, ListEdit};
+use crate::document::places::Instead;
 use crate::document::Document;
 use crate::i18n::tr;
 use crate::ids::LayerId;
@@ -50,7 +51,7 @@ pub fn place_text(
     }
     let stays: HashSet<ObjectId> = loops.iter().map(|l| l.id).collect();
     let gone = old.iter().map(|l| l.id).filter(|id| !stays.contains(id));
-    let gone: Vec<_> = gone.map(|id| (id, ObjectId::NONE)).collect();
+    let gone: Vec<_> = gone.map(|id| (id, Instead::Nothing)).collect();
     let set = |d: &mut ProjectData| -> Selection {
         let Some(gid) = edit else {
             return new_text(d, loops, spec, name, layer);

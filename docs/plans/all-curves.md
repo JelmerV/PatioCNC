@@ -1,6 +1,6 @@
 # Curves everywhere: one geometry model, curve-keeping tools and node editing
 
-**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). Part 1 is on `main` (#356): AC1b (#357), AC2a (#360, #366) and the first increment of AC4a (#372). Part 2 started on 31 December 2026; [AC2b](#7-node-ids-and-places) (#397, #398) and AC3a are built. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
+**Status:** approved by the maintainer on 23 December 2026: decisions AD1–AD8 as recommended ([recorded decisions](#recorded-decisions)). AC0 and AC1a are on `main` (#300). AC1b to AC6 are a sprint, authorized on 25 December 2026 and [delivered in parts](#delivery-in-parts). Part 1 is on `main` (#356): AC1b (#357), AC2a (#360, #366) and the first increment of AC4a (#372). Part 2 started on 31 December 2026; [AC2b](#7-node-ids-and-places) (#397, #398) AC3a and AC3b are built. This is the successor to the [native curves sprint](native-curves.md) (CV0–CV4b, on `main` with #226): that sprint made exact line, arc and cubic Bézier contours a shape can hold and the CAM can cut within the job accuracy. This plan makes them what every shape is, and what every tool keeps.
 
 ## Outcomes and scope
 
@@ -51,7 +51,7 @@ All eight were approved as recommended on 23 December 2026 and are not reopened.
 
 ### 1. One shape model
 
-- A shape is either a curve shape (its contour is authoritative, its points derived) or a legacy polyline. This plan adds no third kind and keeps `LoopData::native`, `set_native` and `drop_native` as the only doors. A polyline is lifted with a new `LoopData::lift_native`: a contour of one line per point pair, the same closure, no point moved, `ce` absent. It refuses a drill point and a shape with a `fillet` or `fj` record it cannot carry over, with the reason. As built in AC2a: a drawn legacy rectangle, ellipse or circle becomes its primitive when that lies within 0.01 mm of its points ([rules](../architecture/document.md)).
+- A shape is either a curve shape (its contour is authoritative, its points derived) or a legacy polyline. This plan adds no third kind and keeps `LoopData::native`, `set_native` and `drop_native` as the only doors. A polyline is lifted with a new `LoopData::lift_native`: a contour of one line per point pair, the same closure, no point moved, `ce` absent. It refuses a drill point and a shape with an `fj` record it cannot carry over, with the reason. As built in AC2a: a drawn legacy rectangle, ellipse or circle becomes its primitive when that lies within 0.01 mm of its points ([rules](../architecture/document.md)).
 - Decisions stay in core with tests; the GUI draws the core's answer. Every write is a named command through `Document`, one undo step per gesture.
 - The CVD4 amendment stays: a tool that still cannot keep a curve runs, a notice names the shapes that became polylines and Undo restores them. A shape of straight lines alone is not named: it has no curve to lose. Each increment of AC3 shortens that list and updates the tool's help text and `tests/curve_tools.rs`.
 - The point budget stays: an edit that would take the project past `MAX_LOAD_POINTS` is refused.
@@ -122,7 +122,7 @@ Built in AC2b, which the maintainer asked for on 26 December 2026: the ids, the 
 
 **What is kept** (these rules replace rules 3 and 4 of contract 6)
 
-1. An edge that is gone while its shape lives on: its places move along the old outline to the nearest edge that survived, to the end of it that is reached first; at equal distances, forwards. No edge survived: the same share of the way round. One message says how many tabs moved and on which shape, and whether two became one or the start moved; also where an outline lies on itself and two parts would do.
+1. An edge that is gone while its shape lives on: its places move along the old outline to the nearest edge that survived, to the end of it that is reached first; at equal distances, forwards. No edge survived: the same share of the way round. Where only corners were cut: the nearest place. One message says how many tabs moved and on which shape, and whether two became one or the start moved; also where an outline lies on itself and two parts would do.
 2. A stretch that was cut away (Trim, Combine, Delete segment) or a shape that is gone: its tabs go, and the start is automatic again, with a message. So does the start of an outline that is opened.
 3. A corner of a linked fillet that no longer exists goes. The fillet goes on with its other corners, and is unlinked when none is left, with a message.
 4. A plate of a box or with finger joints, made or made again (`joints::sides`): with as many points, the ids stay in the order the tool makes them in. Otherwise that holds for each side that has as many, and on the others a place keeps its share of the side. The sides begin at the corners of the rectangle the tool cut, not at corners found in the outline. A change there and back is exact, in steps and in a drag; steps through two other thicknesses added up to 19 mm in the worst box measured. A slot is made in the place of the nearest one. One that is not made any more takes its tabs along, with the message, also at the end of a drag of the thickness. The points of a fitted joint keep the numbers of the design, in a mirrored set too; one that is cut away falls under rule 1.
@@ -135,7 +135,6 @@ Every commit checks that all places exist. In tests a place that does not is a f
 
 | Until | What | Today |
 |---|---|---|
-| AC3b | Dogbones | tabs and start are lost |
 | AC3c | Offset without the originals, an unlinked plug made again | tabs and start are lost |
 | AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round (an offset turned to another sheet: up to 80 mm off) |
 | AC3d | Combine | tabs and start are lost |

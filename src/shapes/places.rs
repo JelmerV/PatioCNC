@@ -15,6 +15,7 @@ use std::collections::HashMap;
 
 mod carried;
 mod near;
+mod rounded;
 mod same;
 pub(crate) use carried::{as_curve_of, cut, moved_to, one_pass};
 use same::Same;
@@ -26,6 +27,13 @@ type P = [f64; 2];
 const ON_MM: f64 = 0.007;
 /// A node this near (mm) to where it was did not move: two roundings.
 const STILL_MM: f64 = 0.003;
+/// How far (mm) a place may be from the outline of an area that its shape went into; farther from it, its part was cut away. One that is
+/// a polyline lies within 0.01 mm of the curves it was made from.
+pub(crate) const REACH_MM: f64 = 0.1;
+/// How far (mm) the outline of an area is at most from the part of a shape that it has: both are drawn within 0.005 mm of a curve.
+const LAID_MM: f64 = 0.012;
+/// How many steps the end of what an area does not have of an outline is looked for.
+const MOST_STEPS: usize = 5_000;
 /// An outline without any node of the old one that has less than this part of it, where it was or at another size, is another one.
 const SAME_OUTLINE: f64 = 0.2;
 /// Shorter than this (mm), a stretch has no length.
@@ -232,7 +240,12 @@ impl Now {
 /// Whether every edge of `old` is the edge with the same name of `new`, both shapes of a document: nothing to follow.
 pub(crate) fn same_edges(old: &LoopData, new: &LoopData) -> bool {
     let ((n, a), (m, b)) = (held(old), held(new));
-    old.c == new.c && n == m && a == b && !b.turned_from(a) && b.same_outline(a)
+    let made_alike = || match (&old.cv, &new.cv) {
+        (Some(a), Some(b)) => a.rounded_as(b),
+        _ => true,
+    };
+    let same = old.c == new.c && n == m && a == b && !b.turned_from(a) && b.same_outline(a);
+    same && made_alike()
 }
 
 /// Where the place of `old` is on `new`, which an edit made of it.
@@ -249,11 +262,18 @@ pub(crate) fn following<R>(
     if same_edges(old, new) {
         return each(&Now::At);
     }
+    if let Some(now) = rounded::follow(old, new) {
+        return each(&now);
+    }
     let found = OnceCell::new();
     let on = |place| {
         let found: &Option<Stretches> = found.get_or_init(|| Stretches::new(old, new));
         found.as_ref().map_or(Now::Gone, |s| s.now(place))
     };
+    let (was, now) = (held(old).1, held(new).1);
+    if let Some(by) = now.area_from(was).filter(|_| now.same_outline(was)) {
+        return each(&|place| laid(old, new, place, on(place), by));
+    }
     // the curve of an older shape comes first, and the edit is one of that
     let Some(curve) = as_curve(old, new) else {
         return each(&on);
@@ -263,6 +283,70 @@ pub(crate) fn following<R>(
         Some(Now::At(p)) => then.as_ref().map_or(Now::Gone, |s| s.now(p)),
         _ => on(place),
     })
+}
+
+/// Where `place` of `old` is on `new`, the outline of an area that was made of it and has reliefs at corners, each no wider than `by`.
+/// The order of the nodes says it (`now`), but not where the outline meets itself: an area has no such order, so there it is looked for.
+/// What was beside a corner goes to the nearest of its relief, and from a part that the area does not have it is moved along.
+fn laid(old: &LoopData, new: &LoopData, place: Place, now: Now, by: f64) -> Now {
+    let (Some(line), Some(edges)) = (Line::of(old, false), Edges::of(new)) else {
+        return now;
+    };
+    let Some(s) = line.along(place, false) else {
+        return now;
+    };
+    let p = line.at(s);
+    let near = |p: P, most: f64| edges.nearest(p).filter(|n| n.2 <= most).map(|n| n.0);
+    if let Some(near) = near(p, LAID_MM) {
+        let on = now.place().and_then(|now| point_at(new, &now));
+        return match on.is_some_and(|q| far(p, q.0) <= 2.0 * LAID_MM) {
+            true => now,
+            false => Now::At(near),
+        };
+    }
+    if let Some(near) = near(p, REACH_MM) {
+        return Now::At(near);
+    }
+    // the ends of what is gone, along the old outline: as far on as the new one is away, it has none of it
+    let end = |way: f64| {
+        let near = |k: f64| near(line.at(s + way * k), LAID_MM);
+        let (mut before, mut gone) = (0.0, 0.0);
+        for _ in 0..MOST_STEPS {
+            let (_, _, off) = edges.nearest(line.at(s + way * gone))?;
+            if off <= LAID_MM {
+                // the same one from wherever it is looked for
+                for _ in 0..40 {
+                    let mid = (before + gone) / 2.0;
+                    *(if near(mid).is_some() {
+                        &mut gone
+                    } else {
+                        &mut before
+                    }) = mid;
+                }
+                return Some((gone, near(gone)?));
+            }
+            before = gone;
+            gone += off - LAID_MM / 2.0;
+            let left = if way > 0.0 { line.len - s } else { s };
+            if gone > if line.closed() { line.len } else { left } {
+                break;
+            }
+        }
+        None
+    };
+    // (a few reliefs can be one)
+    let on = |q| point_at(new, &q).is_some_and(|q| far(p, q.0) <= by);
+    let beside = matches!(now, Now::At(q) if on(q));
+    match (end(1.0), end(-1.0)) {
+        (Some(a), Some(b)) if a.0 + b.0 <= by * if beside { 6.0 } else { 2.0 } + 4.0 * LAID_MM => {
+            // (when nothing is left of its edge it has moved)
+            let near = near(p, by).filter(|_| !matches!(now, Now::Moved(_)));
+            near.map_or(Now::Moved(a.1), Now::At)
+        }
+        (Some(a), Some(b)) if b.0 < a.0 => Now::Moved(b.1),
+        (Some(x), _) | (None, Some(x)) => Now::Moved(x.1),
+        (None, None) => now.place().map_or(Now::Gone, Now::Moved),
+    }
 }
 
 /// The curve that the first edit of the circle, ellipse or rounded rectangle `old` of an older project began with, when `new` was made
@@ -324,25 +408,6 @@ pub fn points_of(l: &LoopData, of: impl IntoIterator<Item = u32>) -> Vec<usize> 
         Some(e.first.map_or(k, |v| v[k] % l.pts.count()))
     };
     of.into_iter().filter_map(point).collect()
-}
-
-/// What each point of `l` is: the numbers of the node it is at or comes after and of the next one (none at the end of a path), how many
-/// points after the first, and how many there are up to the next.
-pub(crate) fn names_of_points(l: &LoopData) -> Vec<([u32; 2], usize, usize)> {
-    let Some(e) = Edges::of(l) else {
-        return vec![];
-    };
-    let points = l.pts.count();
-    let edge = |k: usize| [e.numbers.at(k), e.next(k).map_or(0, |n| e.numbers.at(n))];
-    let Some(first) = &e.first else {
-        return (0..points).map(|k| (edge(k), 0, 1)).collect();
-    };
-    let mut out = Vec::with_capacity(points);
-    for (k, &from) in first.iter().enumerate() {
-        let to = first.get(k + 1).copied().unwrap_or(points);
-        out.extend((from..to).map(|i| (edge(k), i - from, to - from)));
-    }
-    out
 }
 
 /// An outline measured along its length.

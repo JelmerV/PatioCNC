@@ -133,8 +133,9 @@ impl Chain {
             let feature = match *link {
                 Link::Fillet(corner, radius_mm) => {
                     let l = d.data().loops.iter().find(|l| l.id == on).expect("made");
-                    let p = shapes::points(l);
-                    let i = p.iter().position(|q| near(*q, there[corner]));
+                    let p = l.nodes();
+                    let mm = |q: &[i64; 2]| q.map(|v| v as f64 / shapes::S);
+                    let i = p.iter().position(|q| near(mm(q), there[corner]));
                     Feature::Fillet {
                         source: on,
                         radius_mm,

@@ -93,9 +93,12 @@ fn several_shapes_become_curves_at_once_and_the_others_are_named() {
     assert_eq!((r.shapes, r.recognised, r.deviation), (2, 0, 0.0));
     let mut named: Vec<_> = r.refused.iter().map(|n| (n.name.as_str(), n.why)).collect();
     named.sort_unstable();
-    assert_eq!(named.len(), 2);
-    assert_eq!(named[0], ("Pilot", LiftError::DrillPoint.why()));
-    assert_eq!(named[1].1, LiftError::Fillet.why());
+    assert_eq!(named, [("Pilot", LiftError::DrillPoint.why())]);
+    assert_eq!(
+        shape(&d, round),
+        old(round),
+        "rounded corners are a curve already"
+    );
 
     assert_eq!(shape(&d, poly).pts, old(poly).pts);
     assert!(shape(&d, poly).native().unwrap().primitive().is_none());
@@ -108,14 +111,13 @@ fn several_shapes_become_curves_at_once_and_the_others_are_named() {
     assert!(near(tab_places(&d, 0, poly)[0], [20.0, 1.5], 0.01));
     assert!(near(tab_places(&d, 0, rect)[0], [60.0, 10.0], 0.01));
 
-    // the fillet becomes part of the outline, and then it can be a curve
+    // the fillet becomes part of the outline
     let one = Selection::from([round]);
     let n = one_step(&mut d, |d| {
         curves::convert_to_paths(d, &one).expect("converts")
     });
     assert_eq!((n.value, &shape(&d, round).pts), (1, &old(round).pts));
-    let r = curves::convert_to_curves(&mut d, &one, None).expect("converts");
-    assert_eq!((r.value.shapes, r.value.refused.len()), (1, 0));
+    assert!(shape(&d, round).is_native() && shape(&d, round).fillet().is_none());
     // nothing left to convert: no step
     let steps = d.history().undo_len();
     let r = curves::convert_to_curves(&mut d, &one, None).expect("nothing");

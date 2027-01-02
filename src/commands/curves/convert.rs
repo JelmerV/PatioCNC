@@ -104,7 +104,7 @@ fn to_curve(
 }
 
 /// Makes plain paths of the primitives in `sel`: the outline stays, the values it was drawn with go. A drawn legacy rectangle, ellipse
-/// or circle becomes the curve it stands for, and a legacy fillet or finger joint that could still be changed becomes part of the
+/// or circle becomes the curve it stands for, and a fillet or finger joint that could still be changed becomes part of the
 /// outline. A shape made from settings (`why::made_from_settings`) stays as it is. Returns how many shapes were changed.
 pub fn convert_to_paths(
     doc: &mut Document,
@@ -116,7 +116,7 @@ pub fn convert_to_paths(
         if why::made_from_settings(d, l).is_some() {
             return Ok(None);
         }
-        if new.drop_primitive() {
+        if new.drop_primitive() || new.drop_fillet() {
             return Ok(Some(new));
         }
         if new.is_native() || new.pt.is_some() {
@@ -129,23 +129,23 @@ pub fn convert_to_paths(
             new.drop_primitive();
             return Ok(Some(new));
         }
-        let (fillet, fingers) = (new.fillet.take(), new.fj.take());
-        Ok((fillet.is_some() || fingers.is_some()).then_some(new))
+        Ok(new.fj.take().map(|_| new))
     };
     doc.on_purpose(|doc| each(doc, sel, label, None, to_path))
 }
 
 /// Turns the curved shapes in `sel` into polylines of their current points: the deliberate conversion (within 0.005 mm of
-/// the curve). Undo brings the curves back. Returns how many shapes were converted.
+/// the curve). Undo brings the curves back. The result of a linked feature stays what its feature makes. Returns how many shapes were
+/// converted.
 pub fn convert_to_polylines(
     doc: &mut Document,
     sel: &Selection,
 ) -> Result<Outcome<usize>, CurveCommandError> {
     let label = i18n::tr("Convert to polyline");
-    let to_polyline = |_: &ProjectData, l: &LoopData| {
+    let to_polyline = |d: &ProjectData, l: &LoopData| {
         let mut new = l.clone();
         new.drop_native();
-        Ok(l.is_native().then_some(new))
+        Ok((l.is_native() && !crate::shapes::linked::is_result(d, l)).then_some(new))
     };
     doc.on_purpose(|doc| each(doc, sel, label, None, to_polyline))
 }

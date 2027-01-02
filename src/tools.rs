@@ -18,7 +18,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::marker::PhantomData;
 use std::sync::Arc;
 
-use crate::document::Document;
+use crate::document::{places::Instead, Document};
 use crate::i18n::{n_, tr, tr_f, tr_n};
 use crate::ids::{self, ObjectId};
 use crate::model::{LoopData, ProjectData};
@@ -39,6 +39,7 @@ pub mod corners;
 pub mod fingers;
 pub mod fit_joints;
 pub mod improve;
+mod joined;
 pub mod nest;
 pub mod offset;
 pub mod to_curve;
@@ -445,6 +446,8 @@ pub enum Removed {
     Into(ObjectId),
     /// It was the same outline as this shape, which may not be changed: the tabs go there if it is linked to their operation.
     CopyOf(ObjectId),
+    /// Its outline went into the shapes the plan adds that were made from it: what lies on them goes there, and the rest was cut away.
+    Joined,
     /// New shapes were made of it, which do not take them over: they are lost.
     Remade,
     /// Nothing is left of it.
@@ -563,13 +566,14 @@ impl ToolPlan {
         (after, sel)
     }
 
-    /// The shapes the plan takes away for another one, each with that one.
-    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, ObjectId)> + '_ {
+    /// The shapes the plan takes away for another one or for those it adds.
+    pub(crate) fn copies(&self) -> impl Iterator<Item = (ObjectId, Instead)> + '_ {
         self.edits.iter().filter_map(|e| match e {
-            PlanEdit::Remove {
-                id,
-                to: Removed::Into(to) | Removed::CopyOf(to),
-            } => Some((*id, *to)),
+            PlanEdit::Remove { id, to } => match to {
+                Removed::Into(to) | Removed::CopyOf(to) => Some((*id, Instead::Shape(*to))),
+                Removed::Joined => Some((*id, Instead::New)),
+                Removed::Remade | Removed::Gone => None,
+            },
             _ => None,
         })
     }
@@ -654,10 +658,11 @@ impl ToolPlan {
             let to = match gone[&l.id] {
                 Removed::Into(id) => Became::Into(id),
                 Removed::CopyOf(id) => Became::CopyOf(id),
-                Removed::Remade | Removed::Gone => Became::Gone,
+                Removed::Joined | Removed::Remade | Removed::Gone => Became::Gone,
             };
             became.say(l.clone(), to);
         }
+        let joined = joined::Joined::of(d, &gone);
         became.carry(d);
         if !moves.is_empty() {
             let changes = crate::commands::translate_each_changes(d, &moves);
@@ -674,6 +679,7 @@ impl ToolPlan {
         let start = d.loops.len();
         d.loops.extend(added);
         ids::normalize(d);
+        joined.carry(d, start, &from);
         let mut cut_op = None;
         if let Some(depth) = cut {
             let new: Selection = d.loops[start..].iter().map(|l| l.id).collect();

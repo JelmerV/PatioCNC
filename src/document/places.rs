@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 mod copies;
 use copies::Copied;
+pub(crate) use copies::Instead;
 
 /// The outlines that were made again in an edit, which its changes do not say. Whoever makes sets again hands it to
 /// [`Document::remaking`] with the changes, or tabs and starts go without a word.
@@ -116,6 +117,8 @@ pub(super) struct Told {
     start: Option<bool>,
     /// The chosen start of a duplicate went with it.
     duplicate: bool,
+    /// Two shapes with a chosen start became one outline, which has the start of one of them.
+    one_start: bool,
 }
 
 impl Told {
@@ -160,6 +163,14 @@ impl Told {
             true => i18n::tr("The chosen start moved: the part of the outline it was on is gone.").to_string(),
             false => i18n::tr("The start is automatic again: the part of the outline it was chosen on is gone.").to_string(),
         }));
+        if self.one_start {
+            out.push(
+                i18n::tr(
+                    "Shapes that became one outline had a chosen start each: one of these stayed.",
+                )
+                .to_string(),
+            );
+        }
         if self.duplicate {
             out.push(i18n::tr("The chosen start of a duplicate went with it.").to_string());
         }
@@ -182,7 +193,7 @@ impl Document {
     /// `step`, which writes a plan that takes `copies` away, more than those a step around it does.
     pub(crate) fn taking_copies<T>(
         &mut self,
-        copies: impl Iterator<Item = (ObjectId, ObjectId)>,
+        copies: impl Iterator<Item = (ObjectId, Instead)>,
         step: impl FnOnce(&mut Self) -> T,
     ) -> T {
         let around = self.copies.clone();
@@ -219,7 +230,7 @@ impl Document {
             }
         }
         let ver = self.edit_ver();
-        let gone = gone.into_iter().map(|g| (g.id, ObjectId::NONE));
+        let gone = gone.into_iter().map(|g| (g.id, Instead::Nothing));
         let out = self.taking_copies(gone, |doc| {
             doc.copies.from.extend(from);
             step(doc)
@@ -307,6 +318,7 @@ impl Told {
         self.taken_start |= other.taken_start;
         self.merged += other.merged;
         self.duplicate |= other.duplicate;
+        self.one_start |= other.one_start;
         self.start = match (self.start, other.start) {
             (Some(a), Some(b)) => Some(a && b),
             (a, b) => a.or(b),
@@ -376,6 +388,7 @@ pub(super) fn keep(
             _ => {}
         }
     }
+    arrived(changes);
     let mended = mend(d, changes);
     debug_assert!(mended == Told::default(), "not on their shapes: {mended:?}");
     match gesture {
@@ -386,6 +399,21 @@ pub(super) fn keep(
         None => {
             told.add(&mended);
             told
+        }
+    }
+}
+
+/// The places are followed: what the shapes say of the edit that made them ends here.
+fn arrived(changes: &mut [Change]) {
+    for c in changes {
+        match c {
+            Change::Shape(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
+                value.arrived();
+            }
+            Change::Part(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
+                value.loops.iter_mut().for_each(LoopData::arrived);
+            }
+            _ => {}
         }
     }
 }
@@ -695,16 +723,30 @@ fn after_both(
     after(half, new, &there, &there, gesture, told).or(Some(there))
 }
 
+fn near(p: &[f64; 2], q: &[f64; 2]) -> bool {
+    (p[0] - q[0]).hypot(p[1] - q[1]) <= ON_MM
+}
+
 /// How many manual tabs an edit left out of those it took from an outline it replaced or took away: whether another is where one
 /// was, or not. `was` and `now` are where the tabs were and are.
 fn count_lost(told: &mut Told, was: &[[f64; 2]], now: &[[f64; 2]], lost: usize) {
-    let there = |p: &&[f64; 2]| {
-        !now.iter()
-            .any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) <= ON_MM)
-    };
-    let gone = was.iter().filter(there).count().min(lost);
+    let gone = was.iter().filter(|p| !now.iter().any(|q| near(p, q)));
+    let gone = gone.count().min(lost);
     told.gone += gone;
     told.merged += lost - gone;
+}
+
+/// Where the tab at `place` of `old` is on `new`, when one of `now` is there, and else where it was.
+fn became(
+    old: &LoopData,
+    new: Option<&LoopData>,
+    place: &Place,
+    now: &[[f64; 2]],
+) -> Option<[f64; 2]> {
+    let to =
+        new.and_then(|l| Some(places::point_at(l, &places::follow(old, l, *place).place()?)?.0));
+    to.filter(|p| now.iter().any(|q| near(p, q)))
+        .or_else(|| places::point_at(old, place).map(|p| p.0))
 }
 
 fn on(tabs: &[TabPt], id: ObjectId) -> Vec<Place> {
@@ -885,12 +927,12 @@ fn lost(
             continue;
         };
         let away = |t: &&TabPt| gone.iter().chain(&changed).any(|l| l.id == t.s);
-        let old = |t: &TabPt| places::point_at(olds.get(&t.s)?, &t.place).map(|p| p.0);
-        let away: Vec<[f64; 2]> = was.iter().filter(away).filter_map(old).collect();
         let fewer = copied.lost(ObjectId::NONE, o.id, was.len(), now.len());
-        let fewer = fewer.min(away.len());
+        let fewer = fewer.min(was.iter().filter(away).count());
         if fewer > 0 {
             let now: Vec<[f64; 2]> = now.iter().filter_map(point).collect();
+            let old = |t: &TabPt| became(olds.get(&t.s)?, made.get(&t.s).copied(), &t.place, &now);
+            let away: Vec<[f64; 2]> = was.iter().filter(away).filter_map(old).collect();
             count_lost(told, &away, &now, fewer);
         }
     }
@@ -977,23 +1019,21 @@ fn lost_in_part(old: &PartDef, new: &PartDef, copies: &Copies, copied: &Copied, 
     if copies.carried.is_some() {
         return;
     }
-    let points = |loops: &[LoopData], tabs: &mut dyn Iterator<Item = &PartTabPt>| {
-        let at = |t: &PartTabPt| {
-            let l = loops.iter().find(|l| l.id == t.s)?;
-            Some(places::point_at(l, &t.place)?.0)
-        };
-        tabs.filter_map(at).collect::<Vec<_>>()
-    };
     let ops: std::collections::BTreeSet<OperationId> = old.tabs.iter().map(|t| t.op).collect();
     for op in ops {
         let away = |id: ObjectId| gone.iter().chain(&changed).any(|l| l.id == id);
         let away = (old.tabs.iter()).filter(|t| t.op == op && away(t.s));
-        let away = points(&old.loops, &mut away.into_iter());
         let count = |p: &PartDef| p.tabs.iter().filter(|t| t.op == op).count();
         let fewer = copied.lost(old.id, op, count(old), count(new));
-        let fewer = fewer.min(away.len());
+        let fewer = fewer.min(away.clone().count());
         if fewer > 0 {
-            let now = points(&new.loops, &mut new.tabs.iter().filter(|t| t.op == op));
+            let on = |id: ObjectId| new.loops.iter().find(|l| l.id == id);
+            let now = new.tabs.iter().filter(|t| t.op == op);
+            let now = now.filter_map(|t| Some(places::point_at(on(t.s)?, &t.place)?.0));
+            let now: Vec<[f64; 2]> = now.collect();
+            let was =
+                |t: &PartTabPt| became(&old.loops[of(&old.loops, t.s)?], on(t.s), &t.place, &now);
+            let away: Vec<[f64; 2]> = away.filter_map(was).collect();
             count_lost(told, &away, &now, fewer);
         }
     }

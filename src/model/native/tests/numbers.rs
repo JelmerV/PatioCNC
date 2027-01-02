@@ -110,6 +110,6 @@ fn a_fillet_keeps_the_numbers_of_the_outline_it_was_made_from() {
     f.data.loops.push(round.clone());
     let back = load_project(&save_project(&f).unwrap()).unwrap();
     assert_eq!(back.data.loops[0], round);
-    let source = &back.data.loops[0].fillet.as_ref().unwrap().source;
+    let source = back.data.loops[0].fillet().unwrap().source();
     assert_eq!(source.numbers(), l.pts.numbers());
 }

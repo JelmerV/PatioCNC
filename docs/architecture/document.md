@@ -84,6 +84,16 @@
   radius); a transform it cannot express and every edit of the outline itself (`set_native`) drops the record and keeps the curve. A
   record alone changes no point, program or cache key; it counts for save and undo. A turn found from the points, which are whole µm,
   is a little off and does not belong in a record: `generators::fit_joints::place` finds the exact one.
+- **A fillet** is a native shape that keeps the outline its corners were rounded from, the radius and, unless it is all of them, the
+  numbers of the corners (`model::Fillet`, saved as `fillet` beside `cv`). `curve::corners` makes the arcs, and a file whose record does
+  not make the saved contour is refused (`model::native::fillet`). Another radius starts from the kept outline again. A similarity goes
+  through the record; every other edit drops it, as above. A chamfer and a dogbone keep no record. `joints::exact` runs the outline
+  round a slot (`Contour::with_slot`), and leaves shapes or reliefs that meet to the polylines of `joints::reliefs_with_undercut`, which
+  boxes and finger joints use too.
+- **An edit that cuts corners says what became of each part** (`curve::Knots`), so a place on an outline that crosses itself is not looked
+  for by where it lies (`shapes::places::rounded`). A fillet's record gives the knots; a chamfer and a true-arc dogbone put them on the
+  new shape (`LoopData::set_cut`) until the document has the edit. The polylines of an area have no such order: there a place is looked
+  for where the order of the nodes does not put it where it was (`places::laid`), and the message counts what really went or moved.
 - **What a shape was drawn as** is asked with `shapes::drawn_as`, `is_rect`, `corner_radius` and `is_round`, which answer the same for a
   native primitive and for a legacy hint (`rc`, `el`, `cr`). Do not read the hints themselves. `shapes::Drawing` is the one source of a
   drawing tool's preview and of the shape it commits (`commands::curves::add_drawn`). `shapes::drawn_values` is what the inspector
@@ -115,7 +125,7 @@
   writes its definition, and the Part can be cut in one place only. A linked pocket whose plug is cut has
   exactly one plug, which fits it: `check_cutting` refuses anything else, on the drawing too (a project with one opens and keeps its data, but
   gives the reason instead of a program until corrected). Loose outlines are what
-  the feature makes, point for point. The fillet of a curve that came out of a mirrored group is the exception: it may start at another point.
+  the feature makes, point for point; a fillet, which is a curve shape, may start at another node.
   A fillet on picked corners names them by the permanent numbers of their nodes. A corner that is gone leaves the fillet, which is
   unlinked when none is left; the follow note says both (`linked::corners`). A fillet that is made again gives the points that are the same ones the
   numbers they had (`linked::numbered`), so tabs on it stay. The group editor shows a group on the stock but

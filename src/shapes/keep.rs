@@ -2,7 +2,10 @@
 //! contract 7, `docs/plans/all-curves.md`). Such an edit says what each old shape became ([`Became`]) in a [`Succession`] and then
 //! calls [`Succession::carry`]. What a place becomes on the same shape with another outline is worked out in [`super::places`]; a shape
 //! on the drawing that goes on under its id needs nothing here, as the document follows it (`document::places`).
-use super::places::{as_curve_of, cut, following, moved_to, nearest, one_pass, point_at, Now};
+use super::nearest_on_loop;
+use super::places::{
+    as_curve_of, cut, following, moved_to, nearest, one_pass, point_at, Now, REACH_MM,
+};
 use crate::curve::Moves;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, Place, ProjectData, TabPt};
@@ -63,6 +66,9 @@ fn once<'a>(
 pub(crate) enum Became {
     /// The same shape with another outline: it goes on under its id.
     Itself,
+    /// These outlines, each made from it and others as an area, so that only where they lie says what they have of it. A part that none
+    /// of them has was cut away.
+    Pieces(Vec<ObjectId>),
     /// The same outline with more nodes, under its id: each of these segments was cut at this share of its length, in order.
     Cut(Vec<(usize, f64)>),
     /// Its segments went to these shapes, as the moves say (their pieces are the shapes here), among which the one with its id may be. A
@@ -169,9 +175,7 @@ impl Succession {
         for (old, became) in &self.0 {
             let ids = match became {
                 Became::Itself | Became::Cut(_) => std::slice::from_ref(&old.id),
-                Became::Moved(ids, _) => ids,
-                // the shape that stays has its own, or takes this one (a joined path was open and has none)
-                Became::Into(id) if at.get(id).is_some_and(|i| loops[*i].start.is_none()) => &[],
+                Became::Pieces(ids) | Became::Moved(ids, _) => ids,
                 Became::Into(_) | Became::CopyOf(_) | Became::Gone => continue,
             };
             for (id, i) in ids.iter().filter_map(|id| Some((id, at.get(id)?))) {
@@ -179,7 +183,17 @@ impl Succession {
                     loops[*i].start = None;
                 }
             }
-            start_to(loops, at, went, old, became);
+        }
+        for (old, became) in &self.0 {
+            let free = match became {
+                Became::Itself | Became::Cut(_) => false,
+                // one that came of several shapes has the start of the first
+                Became::Pieces(_) | Became::Moved(..) => true,
+                // the shape that stays has its own, or takes this one (a joined path was open and has none)
+                Became::Into(id) if at.get(id).is_some_and(|i| loops[*i].start.is_none()) => true,
+                Became::Into(_) | Became::CopyOf(_) | Became::Gone => continue,
+            };
+            start_to(loops, at, went, old, became, free);
         }
     }
 }
@@ -189,19 +203,20 @@ fn places(loops: &[LoopData]) -> HashMap<ObjectId, usize> {
     ids.map(|(i, l)| (l.id, i)).collect()
 }
 
-/// Gives the chosen start of `old` to what it became.
+/// Gives the chosen start of `old` to what it became. `free`: only when that has none.
 fn start_to(
     loops: &mut [LoopData],
     at: &HashMap<ObjectId, usize>,
     went: &Went,
     old: &LoopData,
     became: &Became,
+    free: bool,
 ) {
     let Some(start) = old.start else {
         return;
     };
     if let Some((i, place)) = successor(loops, at, went, old, became, start, &|_| true) {
-        if loops[i].closed() || !old.closed() {
+        if (loops[i].closed() || !old.closed()) && !(free && loops[i].start.is_some()) {
             loops[i].start = Some(place);
         }
     }
@@ -221,6 +236,15 @@ fn successor(
     let find = |id: &ObjectId| at.get(id).copied();
     let may = |i: &usize| takes(&loops[*i]);
     let on = |i: usize, p: P| Some((i, nearest(&loops[i], p)?));
+    // the only thing that says what an outline made of several has of it: where it lies
+    let piece = |ids: &[ObjectId]| {
+        let was = point_at(old, &place)?.0;
+        let away = |i: usize| nearest_on_loop(&loops[i], was).map_or(f64::INFINITY, |n| n.1);
+        let near = (ids.iter().filter_map(find).filter(may)).map(|i| (i, away(i)));
+        let near = near.filter(|(_, d)| *d <= REACH_MM);
+        let near = near.min_by(|a, b| a.1.total_cmp(&b.1));
+        on(near?.0, was)
+    };
     match became {
         Became::Itself => {
             let i = find(&old.id)?;
@@ -230,6 +254,7 @@ fn successor(
         Became::Into(id) | Became::CopyOf(id) => {
             on(find(id).filter(may)?, point_at(old, &place)?.0)
         }
+        Became::Pieces(ids) => piece(ids),
         // the first edit of an older shape makes a curve of it
         Became::Moved(..) | Became::Cut(_) if !old.is_native() => {
             let (curve, place) = as_curve_of(old, place)?;

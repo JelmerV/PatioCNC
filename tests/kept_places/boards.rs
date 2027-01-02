@@ -1,5 +1,5 @@
 //! The commands on sheets: a sheet is added, copied, taken away or made larger, and things go to another one.
-use super::judge::Did;
+use super::did::Did;
 use super::seen::{self, Seen, P};
 use super::whole::each_moved;
 use super::Stage;

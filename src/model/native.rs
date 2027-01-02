@@ -25,6 +25,7 @@ use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Seg};
 use crate::i18n;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
+use std::sync::Arc;
 
 mod record;
 mod wire;
@@ -162,11 +163,21 @@ const CACHE_WORDS: usize = 2_000_000;
 /// table's slot, rounded up.
 const ENTRY_WORDS: usize = 10;
 
+/// The points derived from a contour.
+#[derive(Clone)]
+struct Drawn {
+    pts: Vec<i64>,
+    /// What they cost against a budget.
+    cost: usize,
+    /// Which of them each node is at ([`Native::nodes_at`]).
+    at: Arc<[usize]>,
+}
+
 /// Points already derived on this thread, by the exact contour (its bits): the display expansion of arrays and Part
 /// instances asks for the same copies every frame. A hit returns what lowering would, so it changes no result.
 #[derive(Default)]
 struct Derived {
-    map: HashMap<Vec<u64>, (usize, Vec<i64>)>,
+    map: HashMap<Vec<u64>, Drawn>,
     words: usize,
 }
 
@@ -207,15 +218,15 @@ fn charge(cost: usize) -> Result<(), NativeError> {
 /// [`with_point_budget`] scope at most what it has left, which they are taken from. They are counted as `LowerLimits`
 /// counts them: the points lowered before rounding merges any, and a closed contour's closing point.
 pub fn derive_pts(c: &Contour) -> Result<Vec<i64>, NativeError> {
-    derive(c).map(|(pts, _)| pts)
+    derive(c).map(|d| d.pts)
 }
 
-/// [`derive_pts`] with what the points cost against a budget.
-fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
+/// [`derive_pts`] with what the document keeps besides.
+fn derive(c: &Contour) -> Result<Drawn, NativeError> {
     let key = contour_key(c);
-    if let Some((cost, pts)) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
-        charge(cost)?;
-        return Ok((pts, cost));
+    if let Some(drawn) = DERIVED.with(|d| d.borrow().map.get(&key).cloned()) {
+        charge(drawn.cost)?;
+        return Ok(drawn);
     }
     let left = BUDGET.with(Cell::get);
     let max_points = left.map_or(MAX_SHAPE_POINTS, |b| b.min(MAX_SHAPE_POINTS));
@@ -226,11 +237,13 @@ fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
             e => NativeError::Geometry(e.to_string()),
         })?;
     let cost = lowered.pts.len() + usize::from(c.closed);
-    let (pts, _) = lowered
-        .to_kernel()
+    let (pts, _, at) = lowered
+        .to_kernel_at()
         .map_err(|e| NativeError::Geometry(e.to_string()))?;
     charge(cost)?;
-    let words = key.len() + pts.len() + ENTRY_WORDS;
+    let words = key.len() + pts.len() + at.len() + ENTRY_WORDS;
+    let at = at.into();
+    let drawn = Drawn { pts, cost, at };
     if words <= CACHE_WORDS / 8 {
         // the key was sized for cubics: keep only what it holds, so the count above is what the entry takes
         let mut key = key;
@@ -242,10 +255,10 @@ fn derive(c: &Contour) -> Result<(Vec<i64>, usize), NativeError> {
                 d.words = 0;
             }
             d.words += words;
-            d.map.insert(key, (cost, pts.clone()));
+            d.map.insert(key, drawn.clone());
         });
     }
-    Ok((pts, cost))
+    Ok(drawn)
 }
 
 /// The nodes of `c` as points of its shape.
@@ -269,6 +282,8 @@ pub struct Native {
     derived: u64,
     /// What its points cost against a load's budget ([`with_point_budget`]).
     cost: usize,
+    /// See [`Native::nodes_at`].
+    at: Arc<[usize]>,
     /// What the contour was built from ([`LoopData::set_primitive`]); every other way to set a contour leaves none.
     pr: Option<Primitive>,
 }
@@ -280,6 +295,11 @@ impl Native {
     /// What the shape's derived points cost against the budget of a load ([`MAX_LOAD_POINTS`]).
     pub fn cost(&self) -> usize {
         self.cost
+    }
+    /// Which of the shape's points each node is at, in order. Two nodes can be at one point, and a node at the end of a closed outline can
+    /// be at the first again: that is the count of the points.
+    pub(crate) fn nodes_at(&self) -> &[usize] {
+        &self.at
     }
     /// The accumulated bound (mm) of the approximations made since the shape was authored or imported; `None` = exact.
     pub fn error_bound(&self) -> Option<f64> {
@@ -324,7 +344,7 @@ impl LoopData {
     /// itself. Nothing changes on an error.
     pub fn set_native(&mut self, mut c: Contour, ce: Option<f64>) -> Result<(), NativeError> {
         check_bound(ce)?;
-        let (pts, cost) = derive(&c)?;
+        let Drawn { pts, cost, at } = derive(&c)?;
         c.settle_types();
         self.c = u8::from(c.closed);
         self.rc = None;
@@ -337,6 +357,7 @@ impl LoopData {
             contour: c,
             ce,
             cost,
+            at,
             pr: None,
         });
         self.pts = crate::model::Points::new(pts);
@@ -428,8 +449,13 @@ impl LoopData {
             return;
         };
         let c = &n.contour;
-        let nodes = same_places(&contour_nodes(c), self.pts.as_chunks::<2>().0, false);
-        let numbers = (c.numbers()).carried(c.node_count(), self.pts.count(), nodes);
+        let points = self.pts.count();
+        let nodes = match n.derived == fingerprint(&self.pts) {
+            // (of two nodes at one point the first is it)
+            true => n.at.iter().map(|k| k % points).enumerate().collect(),
+            false => same_places(&contour_nodes(c), self.pts.as_chunks::<2>().0, false),
+        };
+        let numbers = (c.numbers()).carried(c.node_count(), points, nodes);
         self.pts.renumber(numbers);
     }
 

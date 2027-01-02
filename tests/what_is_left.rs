@@ -252,8 +252,8 @@ fn remove(rng: &mut Rng, doc: &mut Document) -> &'static str {
             if let Some(l) = d.loops.get(rng.below(d.loops.len().max(1))) {
                 let at = [0, 1].map(|k| l.pts[k] as f64 / shapes::S + rng.below(12) as f64);
                 let t = d.loops.iter().position(|q| q.id == l.id).unwrap();
-                if let Some(p) = trim::plan_trim(&d.loops, t, at) {
-                    let _ = commands::trim::trim(doc, l.id, trim::trimmed_shapes(l, &p));
+                if let Ok(p) = trim::plan_trim(l, &d.loops, t, at) {
+                    let _ = commands::trim::trim(doc, l.id, p);
                 }
             }
             "trim"

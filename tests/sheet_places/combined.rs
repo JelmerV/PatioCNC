@@ -9,7 +9,7 @@ use patiocnc_core::shapes::{CornerKind, LinkedOffset, OffsetSide};
 use patiocnc_core::text::{relay_group, RelayFont};
 use patiocnc_core::text::{shape_path, Align, Flow};
 
-fn linked(doc: &mut Document, f: Feature) -> ObjectId {
+pub(super) fn linked(doc: &mut Document, f: Feature) -> ObjectId {
     let made = commands::linked::put(doc, None, f, None).unwrap().value;
     *made.expect("a feature").iter().next().unwrap()
 }
@@ -22,7 +22,7 @@ fn fillet(source: ObjectId) -> Feature {
     }
 }
 
-fn offset(source: ObjectId) -> Feature {
+pub(super) fn offset(source: ObjectId) -> Feature {
     let offset = LinkedOffset {
         source,
         distance_mm: 2.0,
@@ -48,7 +48,7 @@ fn tile(boundary: ObjectId) -> Feature {
 }
 
 /// Letters along the plate `on`.
-fn text(doc: &mut Document, on: ObjectId) {
+pub(super) fn text(doc: &mut Document, on: ObjectId) {
     commands::scripted::run(doc, None, |d| {
         let gid = d.groups.iter().map(|g| g.id).max().unwrap_or(0) + 1;
         let mut letter = rect(0.0, 0.0, 1.0, 1.0);

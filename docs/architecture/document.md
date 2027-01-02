@@ -156,6 +156,7 @@ A project can have several sheets of material ([plan](../plans/sheets.md)), side
   again passes on `document::Remade` (the outlines as they lay before that, and those that are not made any more) to `Document::remaking`, or tabs go
   without a message (`tests/sheet_places.rs`). Over two thicknesses it stays as it was, with a note; beside the sheets it keeps
   the thickness it was made for.
+  A command that knows itself which edge each place went along with (Trim) runs as `commands::run_carrying`: then nothing is looked for by position, as an outline can pass one spot twice.
 - A sheet with the Z zero of the first one keeps it when that changes (`sheets::zero`). Each sheet has its own checks (`checks::run_sheet`): most read the
   sheet's one-sheet project, a `Stage::Sheets` check reads the whole project too (another Z zero, a plug on another sheet than its pocket).
 - `sheets::check` (at most 200, whole-millimetre places, no two over each other) is applied by the loader and by every edit.

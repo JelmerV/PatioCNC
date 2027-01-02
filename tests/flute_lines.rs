@@ -193,10 +193,9 @@ fn the_pieces_of_a_trimmed_path_stay_flipped() {
     flute_mut(&mut f.data).flip = vec![id(1)];
     let f = load_project(&save_project(&f).unwrap()).unwrap();
     let mut doc = Document::new(f, String::new());
-    let plan = trim::plan_trim(&doc.data().loops, 0, [70.0, 20.0]).unwrap();
-    let pieces = trim::trimmed_shapes(&doc.data().loops[0], &plan);
-    assert_eq!(pieces.len(), 2);
-    trim_cmd::trim(&mut doc, id(1), pieces).unwrap();
+    let plan = trim::plan_trim(&doc.data().loops[0], &doc.data().loops, 0, [70.0, 20.0]).unwrap();
+    assert_eq!(plan.pieces.len(), 2);
+    trim_cmd::trim(&mut doc, id(1), plan).unwrap();
     let ends = |doc: &Document| -> Vec<f64> {
         let l = flute_lines(doc.data(), ALL);
         l[0].ins.iter().map(|(p, _)| p[0]).collect()
@@ -224,9 +223,9 @@ fn the_pieces_of_a_trimmed_path_in_a_group_stay_flipped() {
         .unwrap();
     let view = trim_cmd::in_view(&doc).to_vec();
     let t = view.iter().position(|l| l.id == id(1)).unwrap();
-    let plan = trim::plan_trim(&view, t, [70.0, 20.0]).unwrap();
     let l = trim_cmd::from_group(&doc, id(1)).unwrap().unwrap();
-    trim_cmd::trim(&mut doc, id(1), trim::trimmed_shapes(&l, &plan)).unwrap();
+    let plan = trim::plan_trim(&l, &view, t, [70.0, 20.0]).unwrap();
+    trim_cmd::trim(&mut doc, id(1), plan).unwrap();
     assert_eq!(doc.data().parts[0].loops.len(), 2);
     let l = flute_lines(doc.data(), ALL);
     let ends: Vec<f64> = l.iter().flat_map(|l| &l.ins).map(|(p, _)| p[0]).collect();

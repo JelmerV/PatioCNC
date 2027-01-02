@@ -7,6 +7,7 @@ use super::Document;
 use crate::i18n;
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, PartDef, PartTabPt, Place, ProjectData, TabPt};
+use crate::shapes::keep::Carried;
 use crate::shapes::linked::{self, Memo};
 use crate::shapes::places::{self, Now};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -50,6 +51,8 @@ pub(super) struct Copies {
     taken: copies::Copies,
     /// The shapes that were made again in the step, as the step had left them before that: moved.
     from: Vec<LoopData>,
+    /// What became of the tabs, when the command put every tab and start on the edge it is on itself.
+    carried: Option<Carried>,
 }
 
 impl Copies {
@@ -57,6 +60,21 @@ impl Copies {
     /// outline, and from here they go on to the last one.
     fn half(&self, id: ObjectId) -> Option<&LoopData> {
         self.from.iter().find(|l| l.id == id)
+    }
+
+    /// Whether the places the step put on a shape stay as they are: its command knows where each went. That a start went is said.
+    fn leaves(
+        &self,
+        half: Option<&LoopData>,
+        now: &Places,
+        batch: &Places,
+        told: &mut Told,
+    ) -> bool {
+        let leaves = self.carried.is_some() && half.is_none();
+        if leaves && now.start.is_some() && batch.start.is_none() {
+            told.start = Some(false);
+        }
+        leaves
     }
 
     /// The shapes that the step added and then made again.
@@ -171,6 +189,18 @@ impl Document {
         self.copies.taken.extend(copies);
         let out = step(self);
         self.copies = around;
+        out
+    }
+
+    /// `step`, which writes an edit that put every tab and start where its edge went. `carried`: what it says of the tabs; `None`: it did not.
+    pub(crate) fn carrying<T>(
+        &mut self,
+        carried: Option<Carried>,
+        step: impl FnOnce(&mut Self) -> T,
+    ) -> T {
+        let around = std::mem::replace(&mut self.copies.carried, carried);
+        let out = step(self);
+        self.copies.carried = around;
         out
     }
 
@@ -304,6 +334,10 @@ pub(super) fn keep(
 ) -> Told {
     let mut told = Told::default();
     let copied = copies::tell(d, changes, &copies.taken, &mut told);
+    if let Some(carried) = copies.carried {
+        told.gone += carried.gone;
+        told.merged += carried.merged;
+    }
     if let Some(g) = &mut gesture {
         g.besides.add(&told);
     }
@@ -518,9 +552,9 @@ fn followed([old, new]: [&LoopData; 2], was: &Places, to: &dyn Fn(Place) -> Now)
                 }
             };
             let at = places::point_at(new, &place).map(|p| p.0);
-            let near = |(_, q): &(Place, Option<[f64; 2]>)| {
-                at.zip(*q)
-                    .is_some_and(|(p, q)| (p[0] - q[0]).hypot(p[1] - q[1]) <= ON_MM)
+            let near = |(other, q): &(Place, Option<[f64; 2]>)| {
+                let here = |(p, q): ([f64; 2], [f64; 2])| (p[0] - q[0]).hypot(p[1] - q[1]) <= ON_MM;
+                at.zip(*q).is_some_and(here) && places::one_pass(new, *other, place)
             };
             if now.iter().any(near) {
                 told.merged += 1;
@@ -770,6 +804,9 @@ fn loose(
             },
         };
         let half = copies.half(id);
+        if copies.leaves(half, &now, &batch, told) {
+            continue;
+        }
         if let Some(new) = after_both(old, half, value, &now, batch, gesture, told) {
             value.start = new.start;
             for (op, places) in new.tabs {
@@ -834,8 +871,9 @@ fn lost(
     if made.is_empty() {
         return;
     }
-    if gone.iter().any(|l| l.start.is_some()) && !made.values().any(|l| l.start.is_some()) {
-        told.start = Some(false);
+    start_gone(&gone, made.values().copied(), told);
+    if copies.carried.is_some() {
+        return;
     }
     let point = |t: &TabPt| {
         let l = made.get(&t.s).copied();
@@ -858,6 +896,18 @@ fn lost(
     }
 }
 
+/// Says that a start is automatic again when one went with the shapes `gone`, and none of those that were `made` or changed in the same
+/// edit has one.
+fn start_gone<'a>(
+    gone: &[&LoopData],
+    mut made: impl Iterator<Item = &'a LoopData>,
+    told: &mut Told,
+) {
+    if gone.iter().any(|l| l.start.is_some()) && !made.any(|l| l.start.is_some()) {
+        told.start = Some(false);
+    }
+}
+
 /// The shapes of a group: its definition holds their tabs too.
 fn in_part(
     old: &PartDef,
@@ -867,16 +917,12 @@ fn in_part(
     gesture: &mut Option<&mut Gesture>,
     told: &mut Told,
 ) {
+    lost_in_part(old, new, copies, copied, told);
     let held = |l: &&LoopData| l.start.is_some() || old.tabs.iter().any(|t| t.s == l.id);
-    let mut gone: Vec<&LoopData> = vec![];
     let added = copies.added(|id| old.loops.iter().any(|l| l.id == id));
     let of_old = old.loops.iter().filter(held).map(|l| (l, false));
     for (was, added) in of_old.chain(added.into_iter().map(|l| (l, true))) {
         let Some(k) = new.loops.iter().position(|l| l.id == was.id) else {
-            // (what a tool took away for another shape was told)
-            if !added && !copied.has(was.id) {
-                gone.push(was);
-            }
             continue;
         };
         let batch = Places::in_group(new, &new.loops[k]);
@@ -885,6 +931,9 @@ fn in_part(
             false => Places::in_group(old, was),
         };
         let half = copies.half(was.id);
+        if copies.leaves(half, &now, &batch, told) {
+            continue;
+        }
         if half.is_none() && now == batch && *was == new.loops[k] {
             continue;
         }
@@ -904,13 +953,29 @@ fn in_part(
             place.map(|p| t.place = p).is_some()
         });
     }
-    let made = |l: &LoopData| old.loops.iter().all(|o| o.id != l.id);
-    let instead: Vec<&LoopData> = new.loops.iter().filter(|l| made(l)).collect();
-    if gone.is_empty() || instead.is_empty() {
+}
+
+/// [`lost`] for a group: what an edit of its shapes left out itself, before the places on those that go on are followed.
+fn lost_in_part(old: &PartDef, new: &PartDef, copies: &Copies, copied: &Copied, told: &mut Told) {
+    let of = |loops: &[LoopData], id: ObjectId| loops.iter().position(|l| l.id == id);
+    let held = |l: &&LoopData| l.start.is_some() || old.tabs.iter().any(|t| t.s == l.id);
+    let (mut gone, mut changed): (Vec<&LoopData>, Vec<&LoopData>) = (vec![], vec![]);
+    for was in old.loops.iter().filter(held) {
+        match of(&new.loops, was.id) {
+            Some(k) if !places::same_edges(was, &new.loops[k]) => changed.push(was),
+            // (what a tool took away for another shape was told)
+            None if !copied.has(was.id) => gone.push(was),
+            _ => {}
+        }
+    }
+    let made = |l: &&LoopData| of(&old.loops, l.id).is_none_or(|k| old.loops[k] != **l);
+    let made: Vec<&LoopData> = new.loops.iter().filter(made).collect();
+    if made.is_empty() {
         return;
     }
-    if gone.iter().any(|l| l.start.is_some()) && !instead.iter().any(|l| l.start.is_some()) {
-        told.start = Some(false);
+    start_gone(&gone, made.into_iter(), told);
+    if copies.carried.is_some() {
+        return;
     }
     let points = |loops: &[LoopData], tabs: &mut dyn Iterator<Item = &PartTabPt>| {
         let at = |t: &PartTabPt| {
@@ -921,8 +986,9 @@ fn in_part(
     };
     let ops: std::collections::BTreeSet<OperationId> = old.tabs.iter().map(|t| t.op).collect();
     for op in ops {
-        let away = |t: &&PartTabPt| t.op == op && gone.iter().any(|l| l.id == t.s);
-        let away = points(&old.loops, &mut old.tabs.iter().filter(away));
+        let away = |id: ObjectId| gone.iter().chain(&changed).any(|l| l.id == id);
+        let away = (old.tabs.iter()).filter(|t| t.op == op && away(t.s));
+        let away = points(&old.loops, &mut away.into_iter());
         let count = |p: &PartDef| p.tabs.iter().filter(|t| t.op == op).count();
         let fewer = copied.lost(old.id, op, count(old), count(new));
         let fewer = fewer.min(away.len());

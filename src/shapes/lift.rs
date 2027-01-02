@@ -4,7 +4,7 @@
 //! a circle becomes that primitive instead of hundreds of short lines, when the primitive is the outline within [`LIFT_TOL_MM`]: the
 //! points then lie on it, and between them it is the curve they were taken from.
 use super::construct::{fit_circle, is_circle};
-use super::drawn::lines;
+use super::drawn::{lines, nodes_of_lines};
 use super::places::follow;
 use super::query::{iter_points, nearest_on_loop};
 use super::{bbox, fillet_radius};
@@ -13,6 +13,7 @@ use crate::curve::{dist, Contour, Pt};
 use crate::i18n::{self, n_};
 use crate::model::native::NativeError;
 use crate::model::LoopData;
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::f64::consts::TAU;
 
@@ -98,7 +99,14 @@ impl LoopData {
         let c = through_points(self).ok_or(LiftError::TooFewPoints)?;
         let was = self.clone();
         self.set_native(c, None).map_err(LiftError::Native)?;
-        self.number_as(&was);
+        match same_points(&was, self) {
+            Some((from, _)) => {
+                let (count, to) = (was.pts.count(), from.len());
+                let nodes = from.into_iter().zip(0..);
+                self.renumber(was.pts.numbers().carried(count, to, nodes));
+            }
+            None => self.number_as(&was),
+        }
         self.start = was.start.and_then(|s| follow(&was, self, s).place());
         Ok(())
     }
@@ -143,6 +151,31 @@ impl LoopData {
         }
         Ok(l)
     }
+}
+
+impl LoopData {
+    /// The outline as it is drawn: the curve of a curve shape, the lines of a polyline. `None` for a drill point and a shape without two
+    /// different points.
+    pub fn outline(&self) -> Option<Cow<'_, Contour>> {
+        match self.native() {
+            Some(n) => Some(Cow::Borrowed(n.contour())),
+            None if self.pt.is_some() => None,
+            None => {
+                let pts: Vec<Pt> = iter_points(self).collect();
+                lines(&pts, self.closed()).map(Cow::Owned)
+            }
+        }
+    }
+}
+
+/// Which point of the polyline `l` each node of its curve of lines is, and how many points there are before those that only repeat the
+/// first one ([`nodes_of_lines`]). `None` when it was made a curve in another way.
+pub(super) fn same_points(l: &LoopData, curve: &LoopData) -> Option<(Vec<usize>, usize)> {
+    let points: Vec<Pt> = iter_points(l).collect();
+    let (from, end) = nodes_of_lines(&points, l.closed());
+    let (was, now) = (l.pts.as_chunks::<2>().0, curve.nodes());
+    let same = from.len() == now.len() && from.iter().zip(&now).all(|(k, n)| was[*k] == *n);
+    same.then_some((from, end))
 }
 
 /// The lines through the points of a polyline.

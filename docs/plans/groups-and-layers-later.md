@@ -42,7 +42,7 @@ All times here were measured during the sprint and not repeated.
 - Ungrouping 500 groups among 2,500 loose shapes takes 1.9 s, against 0.5 s before the sprint.
 - 500 grouped outlines in Operations, fitted to the view, draw 8 % slower than before the chosen operation was part of the cache; still faster than loose ones.
 - With 2,500 of 5,000 circles in an open group each edit takes 65 ms, because the shapes around the group are worked out from the whole project written back (`PartEditCtx::around`).
-- *Trim* and *Extend* under the pointer take 0.35 s per frame among 5,000 circles, loose or grouped: every segment is compared with every shape (`src/trim.rs`, as before the sprint).
+- *Extend* under the pointer takes 0.35 s per frame among 5,000 circles, loose or grouped: every segment is compared with every shape (`src/trim.rs`, as before the sprint).
 
 ## Machines and backups
 

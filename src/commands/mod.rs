@@ -8,6 +8,7 @@
 //! read the edited shapes make of the edit (a text along a shape that moved, Ext 5i), so one undo takes both back.
 
 use crate::selection::Selection;
+use crate::shapes::keep::Carried;
 use std::collections::{HashMap, HashSet};
 
 use crate::document::edit::{Change, EditError, ListEdit};
@@ -219,19 +220,8 @@ pub fn update_operations(d: &ProjectData, mut f: impl FnMut(&mut Operation)) -> 
 /// handful of entities (the hot paths: drags, nudges, property fields) build their changes directly instead.
 ///
 /// Crate-private: application code calls named commands; tests and benchmarks use [`scripted`].
-pub(crate) fn derived<R>(
-    d: &ProjectData,
-    f: impl FnOnce(&mut ProjectData) -> R,
-) -> (R, Vec<Change>) {
-    let (r, changes, _) = derived_noting(d, f);
-    (r, changes)
-}
-
-/// [`derived`] with what became of the sets that followed ([`follow`]).
-fn derived_noting<R>(
-    d: &ProjectData,
-    f: impl FnOnce(&mut ProjectData) -> R,
-) -> (R, Vec<Change>, Sets) {
+/// And what became of the sets that followed ([`follow`]): a step that is applied passes it on ([`apply`]).
+fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Vec<Change>, Sets) {
     let mut w = d.clone();
     let r = f(&mut w);
     let sets = follow(d, &mut w, false);
@@ -288,8 +278,31 @@ pub(crate) fn run_selecting<R>(
     f: impl FnOnce(&mut ProjectData) -> R,
     pick: impl FnOnce(&R) -> Option<Selection>,
 ) -> Result<Outcome<R>, EditError> {
+    selecting(doc, label, |d| (f(d), None), pick)
+}
+
+/// [`run_selecting`] the shapes `f` returns, for a command that put every tab and start on the shapes it changed along with the edge it is
+/// on: they are left as they are, and what it returns besides is what is said of the tabs.
+pub(crate) fn run_carrying(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> (Selection, Carried),
+) -> Result<Outcome<Selection>, EditError> {
+    let f = |d: &mut ProjectData| {
+        let (sel, carried) = f(d);
+        (sel, Some(carried))
+    };
+    selecting(doc, label, f, |sel| Some(sel.clone()))
+}
+
+fn selecting<R>(
+    doc: &mut Document,
+    label: Option<&str>,
+    f: impl FnOnce(&mut ProjectData) -> (R, Option<Carried>),
+    pick: impl FnOnce(&R) -> Option<Selection>,
+) -> Result<Outcome<R>, EditError> {
     doc.end_continuous();
-    let (r, changes, sets) = derived_noting(doc.data(), f);
+    let ((r, carried), changes, sets) = derived(doc.data(), f);
     let select = pick(&r);
     let changed = if changes.is_empty() {
         if let Some(s) = select {
@@ -297,8 +310,10 @@ pub(crate) fn run_selecting<R>(
         }
         Changed::default()
     } else {
-        doc.remaking(sets.remade, |doc| {
-            doc.apply_selecting(label, changes, select)
+        doc.carrying(carried, |doc| {
+            doc.remaking(sets.remade, |doc| {
+                doc.apply_selecting(label, changes, select)
+            })
         })?
     };
     doc.note_followed(sets.note, false);
@@ -325,7 +340,8 @@ pub mod scripted {
 
     /// See [`super::derived`]: the typed changes `f` makes on a working copy of `d`, after the reference repairs.
     pub fn derived<R>(d: &ProjectData, f: impl FnOnce(&mut ProjectData) -> R) -> (R, Vec<Change>) {
-        super::derived(d, f)
+        let (r, changes, _) = super::derived(d, f);
+        (r, changes)
     }
 
     /// One undo step made by `f` on a working copy (`None` label: named from the change).

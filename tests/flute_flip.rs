@@ -322,9 +322,9 @@ fn a_path_joined_by_a_trim_keeps_its_ends() {
             flute_mut(&mut f.data).flip = vec![id(1), id(2)];
         }
         let mut doc = Document::new(f, String::new());
-        let plan = trim::plan_trim(&doc.data().loops, 0, [100.0, 20.0]).unwrap();
-        let pieces = trim::trimmed_shapes(&doc.data().loops[0], &plan);
-        commands::trim::trim(&mut doc, id(1), pieces).unwrap();
+        let plan =
+            trim::plan_trim(&doc.data().loops[0], &doc.data().loops, 0, [100.0, 20.0]).unwrap();
+        commands::trim::trim(&mut doc, id(1), plan).unwrap();
         assert_eq!(doc.data().loops.len(), 1);
         // how deep it is cut 10 mm in from each end, as the program is read back: a third of the way down the long taper
         let out = generate(doc.data(), Units::Metric).unwrap();

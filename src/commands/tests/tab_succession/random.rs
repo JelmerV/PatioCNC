@@ -190,8 +190,14 @@ fn check(before: &ProjectData, after: &ProjectData, says: &Says, what: &str) -> 
         };
         assert!(now.closed() || now.start.is_none(), "{what}: an open start");
         if let Some(was) = shapes::places::start_point(l).filter(|_| now.closed()) {
-            let is = shapes::places::start_point(now).expect("keeps its start");
-            assert!(goes_to(now, was, is), "{what}: the start moved");
+            match shapes::places::start_point(now) {
+                Some(is) => assert!(goes_to(now, was, is), "{what}: the start moved"),
+                // (an outline can be opened and closed again by what it joins)
+                None => assert!(
+                    (says.goes)(l, before.ops[0].id, was),
+                    "{what}: the start is gone"
+                ),
+            }
         }
     }
     moved
@@ -343,15 +349,15 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                     .position(|l| l.id == one)
                     .expect("there");
                 let near = on(&l, [180.0 + 80.0 * r.unit(), 80.0 * r.unit()]);
-                let Some(plan) = plan_trim(&before.loops, k, near) else {
+                let Ok(plan) = plan_trim(&l, &before.loops, k, near) else {
                     continue;
                 };
-                let pieces = trimmed_shapes(&l, &plan);
+                let pieces = plan.pieces.clone();
                 if pieces.iter().any(|p| p.pts == l.pts) {
                     // a sliver under the resolution of the points
                     continue;
                 }
-                trim::trim(&mut d, one, pieces.clone()).expect("trims");
+                trim::trim(&mut d, one, plan).expect("trims");
                 let after = d.data();
                 let changed = |l: &&LoopData| !before.loops.contains(l);
                 let became = |x: &LoopData| -> Vec<ObjectId> {
@@ -363,7 +369,7 @@ fn every_tab_is_after_an_edit_on_what_its_own_shape_became() {
                     to.map(|l| l.id).collect()
                 };
                 let cut_away = |x: &LoopData, _: OperationId, p: Pt| {
-                    x.id == one && pieces.iter().all(|l| apart(on(l, p), p) > 0.1)
+                    x.id == one && pieces.iter().all(|l| apart(on(l, p), p) > 0.01)
                 };
                 let says = Says {
                     became: &became,

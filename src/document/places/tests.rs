@@ -382,3 +382,38 @@ fn a_shape_that_is_drawn_anew_after_it_moved_in_a_gesture_keeps_its_places() {
         assert!(near(&[start], &[[x, 12.0]]), "{moves:?}: {start:?}");
     }
 }
+
+/// A shape with a chosen start goes, and another one changes in the same step. Loose and in a group the same is said: that the start is
+/// automatic again, unless the one that changed has a start.
+#[test]
+fn a_start_that_goes_beside_a_changed_shape_is_said_alike_in_a_group() {
+    for has_start in [false, true] {
+        let said = [false, true].map(|grouped| {
+            let mut d = square(&[], Some([20.0, 40.0]));
+            let points = [[60.0, 0.0], [90.0, 0.0], [90.0, 40.0], [60.0, 40.0]];
+            let mut other = shapes::new_poly(&points, true, None).expect("a shape");
+            other.start = Some(places::nearest(&other, [75.0, 40.0]).expect("on it"));
+            other.start = other.start.filter(|_| has_start);
+            crate::commands::modify::add_shape(&mut d, other).expect("adds");
+            if grouped {
+                let all = d.data().loops.iter().map(|l| l.id).collect();
+                assert!(crate::commands::groups::group(&mut d, &all).is_ok());
+            }
+            d.take_follow_note();
+            run(&mut d, None, |d| {
+                let all = match grouped {
+                    true => &mut d.parts[0].loops,
+                    false => &mut d.loops,
+                };
+                all.remove(0);
+                let longer = [60000, 0, 95000, 0, 95000, 40000, 60000, 40000];
+                all[0].pts.edited(longer.to_vec(), ALL);
+            })
+            .expect("changes");
+            d.take_follow_note()
+        });
+        assert_eq!(said[0], said[1], "{has_start}");
+        let automatic = |s: &String| s.contains("The start is automatic again");
+        assert_eq!(said[0].as_ref().is_some_and(automatic), !has_start);
+    }
+}

@@ -45,6 +45,26 @@ impl LinePiece {
     }
 }
 
+/// What a closed form says of its answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use]
+pub(super) enum Found {
+    /// Every meeting, but for an end that lies on the other segment (`ends`).
+    All,
+    /// It has a meeting inside both segments that it can't place within the tolerance: the pair has to be searched instead.
+    Unsure,
+}
+
+impl Found {
+    pub(super) fn and(self, other: Found) -> Found {
+        if self == Found::Unsure {
+            self
+        } else {
+            other
+        }
+    }
+}
+
 /// How a segment is solved.
 pub(super) enum Shape {
     Lines(Vec<LinePiece>),
@@ -141,14 +161,21 @@ pub(super) fn line_line(
     pb: &LinePiece,
     tol: f64,
     out: &mut Vec<Raw>,
-) {
+) -> Found {
     let (d1, d2) = (sub(pa.b, pa.a), sub(pb.b, pb.a));
     let (l1, l2) = (len(d1), len(d2));
     if l1 <= 0.0 || l2 <= 0.0 {
-        return;
+        return Found::All;
     }
     let (w0, w1) = (sub(pb.a, pa.a), sub(pb.b, pa.a));
-    if cross(d1, w0).abs() <= tol * l1 && cross(d1, w1).abs() <= tol * l1 {
+    // (whether the shorter one lies along the longer: the other way round a little turn of the short one counts many times)
+    let (v0, v1) = (sub(pa.a, pb.a), sub(pa.b, pb.a));
+    let along = if l1 >= l2 {
+        cross(d1, w0).abs().max(cross(d1, w1).abs()) <= tol * l1
+    } else {
+        cross(d2, v0).abs().max(cross(d2, v1).abs()) <= tol * l2
+    };
+    if along {
         // b lies along a's line: its two ends as fractions of a
         let (s0, s1) = (dot(w0, d1) / (l1 * l1), dot(w1, d1) / (l1 * l1));
         let on_b = |s: f64| {
@@ -169,16 +196,17 @@ pub(super) fn line_line(
         } else if span >= -tol {
             put((0.5 * (lo + hi)).clamp(0.0, 1.0), Meet::Touch);
         }
-        return;
+        return Found::All;
     }
     let den = cross(d1, d2);
     if den == 0.0 {
-        return;
+        return Found::All;
     }
     let (s, u) = (cross(w0, d2) / den, cross(w0, d1) / den);
     if s < -tol / l1 || s > 1.0 + tol / l1 || u < -tol / l2 || u > 1.0 + tol / l2 {
-        return;
+        return Found::All;
     }
+    let inside = s > 0.0 && s < 1.0 && u > 0.0 && u < 1.0;
     // Along b by the foot of a's point, not by `u`: at a small angle both fractions carry a rounding error along the lines, each
     // its own, and the two points would lie apart.
     let s = s.clamp(0.0, 1.0);
@@ -187,7 +215,19 @@ pub(super) fn line_line(
     let h = Raw::at(ga, gb, ta, tb, kind_at(ga, gb, ta, tb));
     if h.resid <= tol {
         out.push(h);
+    } else if inside {
+        return Found::Unsure;
     }
+    Found::All
+}
+
+/// The place on an arc nearest the point `q` of its circle, and whether `q` is between its ends.
+fn arc_foot(g: &Geo, q: Pt) -> Option<(f64, bool)> {
+    let Geo::Arc { a, b, .. } = *g else {
+        return None;
+    };
+    let end = if dist(q, a) <= dist(q, b) { 0.0 } else { 1.0 };
+    Some(arc_param(g, q, 0.0).map_or((end, false), |t| (t, t > 0.0 && t < 1.0)))
 }
 
 /// The parameter of the point `q` of an arc's circle on the arc, when it is on it (within `tol` along the circle).
@@ -214,22 +254,51 @@ pub(super) fn arc_param(g: &Geo, q: Pt, tol: f64) -> Option<f64> {
     }
 }
 
+/// The place on `to`, a line or an arc, of the point `q` that lies on it.
+fn place_on(to: &Geo, q: Pt, tol: f64) -> Option<f64> {
+    let foot = match *to {
+        Geo::Line { a, b } => {
+            let d = sub(b, a);
+            Some((dot(sub(q, a), d) / dot(d, d)).clamp(0.0, 1.0))
+        }
+        Geo::Arc { c, r, .. } if (dist(q, c) - r).abs() <= tol => arc_param(to, q, tol),
+        Geo::Arc { .. } => None,
+        Geo::Cubic { .. } => Some(general::nearest_in(to, q, 0.0, 1.0).0),
+    };
+    foot.filter(|&f| dist(to.eval(f), q) <= tol)
+}
+
+/// How long (mm) a stretch has to be that two arcs run along each other, to be one and not a touch.
+const STRETCH_MM: f64 = 1e-3;
+
+/// The stretch along which an arc and another segment are one within the tolerance, as their places at its two ends, in `ga`'s
+/// direction. Two flat arcs that were cut from one have centres far more than the tolerance apart, and only this says that they are one.
+pub(super) fn stretch(ga: &Geo, gb: &Geo, tol: f64) -> Option<[(f64, f64); 2]> {
+    let mut on: Vec<(f64, f64)> = Vec::new();
+    for t in [0.0, 1.0] {
+        on.extend(place_on(gb, ga.eval(t), tol).map(|f| (t, f)));
+        on.extend(place_on(ga, gb.eval(t), tol).map(|f| (f, t)));
+    }
+    on.sort_by(|x, y| x.0.total_cmp(&y.0));
+    let (lo, hi) = (*on.first()?, *on.last()?);
+    if dist(ga.eval(lo.0), ga.eval(hi.0)) <= STRETCH_MM {
+        return None;
+    }
+    let (b0, b1) = (lo.1.min(hi.1), lo.1.max(hi.1));
+    let together = (1..8).all(|k| {
+        let q = ga.eval(lo.0 + (hi.0 - lo.0) * f64::from(k) / 8.0);
+        place_on(gb, q, tol).is_some_and(|t| t >= b0 && t <= b1)
+    });
+    together.then_some([lo, hi])
+}
+
 /// The ends of each segment that lie on the other but belong to no meeting found so far: a line that stops just short of
 /// the point where it would touch an arc is within the tolerance of it all the same.
 pub(super) fn ends(ga: &Geo, gb: &Geo, tol: f64, out: &mut Vec<Raw>) {
     for (from, to, swapped) in [(ga, gb, false), (gb, ga, true)] {
         for t in [0.0, 1.0] {
             let q = from.eval(t);
-            let foot = match *to {
-                Geo::Line { a, b } => {
-                    let d = sub(b, a);
-                    Some((dot(sub(q, a), d) / dot(d, d)).clamp(0.0, 1.0))
-                }
-                Geo::Arc { c, r, .. } if (dist(q, c) - r).abs() <= tol => arc_param(to, q, tol),
-                Geo::Arc { .. } => None,
-                Geo::Cubic { .. } => Some(general::nearest_in(to, q, 0.0, 1.0).0),
-            };
-            let Some(foot) = foot.filter(|&f| dist(to.eval(f), q) <= tol) else {
+            let Some(foot) = place_on(to, q, tol) else {
                 continue;
             };
             let (ta, tb) = if swapped { (foot, t) } else { (t, foot) };
@@ -249,21 +318,21 @@ pub(super) fn line_arc(
     swapped: bool,
     tol: f64,
     out: &mut Vec<Raw>,
-) {
+) -> Found {
     let Geo::Arc { c, r, .. } = *garc else {
-        return;
+        return Found::All;
     };
     let d = sub(piece.b, piece.a);
     let l = len(d);
     if l <= 0.0 {
-        return;
+        return Found::All;
     }
     let u = mul(d, 1.0 / l);
     let w = sub(c, piece.a);
     // the foot of the centre on the line, and how far the line passes from the centre
     let (foot, h) = (dot(w, u), cross(u, w).abs());
     if h > r + tol {
-        return;
+        return Found::All;
     }
     let touching = r - h <= tol;
     let half = if touching {
@@ -276,6 +345,7 @@ pub(super) fn line_arc(
     } else {
         &[foot - half, foot + half]
     };
+    let mut found = Found::All;
     for &x in along {
         if x < -tol || x > l + tol {
             continue;
@@ -297,28 +367,47 @@ pub(super) fn line_arc(
         };
         if hit.resid <= tol {
             out.push(hit);
+        } else if x > 0.0 && x < l && t_arc > 0.0 && t_arc < 1.0 {
+            found = Found::Unsure;
         }
     }
+    found
 }
 
 /// Two arcs: where their circles cross or touch, or the stretches they share on one circle.
-pub(super) fn arc_arc(ga: &Geo, gb: &Geo, tol: f64, out: &mut Vec<Raw>) {
+///
+/// The circles are solved from the centre of the smaller one. Seen from a large one the crossings lie in nearly one direction, and
+/// rounding moves them along it by many times what it moves them off it. A crossing found is then refined on both arcs before it is
+/// judged, because near a touch the closed form loses digits from either centre.
+pub(super) fn arc_arc(ga: &Geo, gb: &Geo, tol: f64, out: &mut Vec<Raw>) -> Found {
     let (Geo::Arc { c: c1, r: r1, .. }, Geo::Arc { c: c2, r: r2, .. }) = (*ga, *gb) else {
-        return;
+        return Found::All;
     };
-    let dc = sub(c2, c1);
-    let d = len(dc);
-    if d <= tol && (r1 - r2).abs() <= tol {
+    if dist(c1, c2) <= tol && (r1 - r2).abs() <= tol {
         one_circle(ga, gb, tol, out);
-        return;
+        return Found::All;
     }
-    if d <= 0.0 || d > r1 + r2 + tol || d < (r1 - r2).abs() - tol {
-        return;
+    let (c, r, other, large) = if r1 <= r2 {
+        (c1, r1, c2, r2)
+    } else {
+        (c2, r2, c1, r1)
+    };
+    let dc = sub(other, c);
+    let d = len(dc);
+    if d <= 0.0 || d > r + large + tol || d < large - r - tol {
+        return Found::All;
     }
     let u = mul(dc, 1.0 / d);
+    let mut found = Found::All;
     let mut put = |q: Pt, touch: bool| {
-        let (Some(ta), Some(tb)) = (arc_param(ga, q, tol), arc_param(gb, q, tol)) else {
+        let (Some((ta, on_a)), Some((tb, on_b))) = (arc_foot(ga, q), arc_foot(gb, q)) else {
             return;
+        };
+        let (ta, tb) = if touch {
+            (ta, tb)
+        } else {
+            let (ta, tb, _) = general::refine(ga, gb, ta, tb, [0.0, 1.0], [0.0, 1.0], tol);
+            (ta, tb)
         };
         let kind = if touch {
             Meet::Touch
@@ -328,27 +417,25 @@ pub(super) fn arc_arc(ga: &Geo, gb: &Geo, tol: f64, out: &mut Vec<Raw>) {
         let h = Raw::at(ga, gb, ta, tb, kind);
         if h.resid <= tol {
             out.push(h);
+        } else if on_a && on_b {
+            found = Found::Unsure;
         }
     };
-    if r1 + r2 - d <= tol {
+    if r + large - d <= tol {
         // side by side: the point between them on the line of centres
-        put(add(c1, mul(u, 0.5 * (r1 + d - r2))), true);
-    } else if d - (r1 - r2).abs() <= tol {
+        put(add(c, mul(u, 0.5 * (r + (d - large)))), true);
+    } else if d - (large - r) <= tol {
         // one inside the other: the point where they touch is beyond the smaller one's centre
-        let k = if r1 >= r2 {
-            0.5 * (r1 + d + r2)
-        } else {
-            -0.5 * (r1 + r2 - d)
-        };
-        put(add(c1, mul(u, k)), true);
+        put(sub(c, mul(u, 0.5 * (r + (large - d)))), true);
     } else {
-        let a = (d * d + r1 * r1 - r2 * r2) / (2.0 * d);
-        let h = ((r1 - a) * (r1 + a)).max(0.0).sqrt();
-        let m = add(c1, mul(u, a));
+        let a = ((d - large) * (d + large) + r * r) / (2.0 * d);
+        let h = ((r - a) * (r + a)).max(0.0).sqrt();
+        let m = add(c, mul(u, a));
         let n = [-u[1] * h, u[0] * h];
         put(add(m, n), false);
         put(sub(m, n), false);
     }
+    found
 }
 
 /// Two arcs of one circle: the stretches both cover, and the points where one ends as the other begins.

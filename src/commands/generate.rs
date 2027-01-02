@@ -246,11 +246,13 @@ pub fn add_surfacing(
     spec: &crate::surface::SurfaceSpec,
     fill_area: bool,
 ) -> Result<Outcome<Result<Option<String>, String>>, EditError> {
-    let (r, changes) = super::derived(doc.data(), |d| {
+    doc.end_continuous();
+    // other sheets make room with what lies on them. No thickness changes, but a set that lay beside the sheets can come on one it was
+    // not made for, and is then moved and made again in this step
+    let (r, changes, sets) = super::derived(doc.data(), |d| {
         let mut takes = None;
         if fill_area {
             if let Some(m) = d.machine.clone() {
-                // other sheets make room with what lies on them; as no thickness changes, no set is made again (no `Document::remaking`)
                 let e = crate::sheets::layout::set_size(d, spec.sheet, m.x, m.y)
                     .map_err(|e| e.to_string())?;
                 takes = crate::sheets::taken_in(d, e.started.len(), e.relief_started);
@@ -258,8 +260,11 @@ pub fn add_surfacing(
         }
         crate::surface::add_surfacing(d, spec).map(|_| takes)
     });
-    let changes = if r.is_ok() { changes } else { Vec::new() };
-    let changed = doc.apply(Some(tr("Surface the stock")), changes)?;
+    let (changes, sets) = match r {
+        Ok(_) => (changes, sets),
+        Err(_) => Default::default(),
+    };
+    let changed = super::apply(doc, Some(tr("Surface the stock")), changes, sets, false)?;
     Ok(Outcome {
         value: r,
         changed,

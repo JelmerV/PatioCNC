@@ -15,9 +15,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 mod alike;
 mod boards;
+mod cut;
 mod drawing;
 mod follow;
 mod judge;
+mod loops;
 mod made;
 mod outlines;
 mod overlaps;
@@ -151,10 +153,7 @@ const COMMANDS: &[(&str, Does)] = &[
         "generate::add_box",
         Other("adds shapes: the drawing has a box"),
     ),
-    (
-        "generate::add_surfacing",
-        Other("adds a rectangle and an operation of its own"),
-    ),
+    ("generate::add_surfacing", Runs(&[boards::surfaced])),
     ("generate::drag_feature_start", Runs(&[whole::start])),
     ("generate::drag_start", Runs(&[whole::start])),
     (
@@ -364,7 +363,6 @@ const KNOWN: &[(&str, &str)] = &[
     ("combine", "AC3d"),
     ("offset (without the originals)", "AC3c"),
     ("tool corners (dogbone)", "AC3b"),
-    ("trim::trim", "AC3a"),
 ];
 
 /// An edit on that list that ran this often without a fault does not belong there. Only the series that CI runs count: they are the
@@ -477,6 +475,9 @@ struct Tally {
     places: usize,
 }
 
+/// A series ends after an edit that makes an outline of more points than this.
+const MOST_POINTS: usize = 20_000;
+
 fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut Tally) {
     let show = std::env::var("KEPT_PLACES_SHOW").unwrap_or_default();
     let mut r = drawing::Rng::new(seed);
@@ -548,6 +549,11 @@ fn series(seed: u64, steps: usize, edits: &[(&'static str, Edit)], tally: &mut T
         }
         for by in whose {
             *tally.bad.entry(by).or_default() += 1;
+        }
+        // (dogbones on many fingers: looking for every place on such an outline takes hours)
+        if let Some(x) = b.iter().find(|x| x.line.pts.len() > MOST_POINTS) {
+            println!("{seed}.{n} {name}: ends here, {:?} is too large", x.shape);
+            return;
         }
     }
 }

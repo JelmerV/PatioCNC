@@ -1,8 +1,10 @@
 //! The edits that change the outline of a shape, each at a random place of a random shape.
+use super::cut::Cut;
 use super::drawing::{self, closed, nodes, sharp, values, Rng};
 use super::judge::Did;
+use super::loops;
 use super::made;
-use super::seen::{self, far, shape, Seen, P};
+use super::seen::{self, far, shape, Line, Seen, P};
 use super::Stage;
 use patiocnc_core::commands::{self, curves, drawing as points, generate, linked, tools, trim};
 use patiocnc_core::curve::primitive::PrimitiveValue;
@@ -410,20 +412,169 @@ pub fn tool_to_curve(s: &mut Stage) -> Option<Did> {
     Some(Did::edit())
 }
 
-/// A click on a shape that a line crosses.
+/// A click of Trim on a shape, loose or in a group, that a new line or circle crosses at two places, or on that one.
 pub fn trimmed(s: &mut Stage) -> Option<Did> {
-    let id = s.one(LoopData::closed)?;
-    let b = shapes::bbox(shape(s.doc.data(), id)?)?;
-    let x = s.r.from(b[0] * 0.7 + b[2] * 0.3, b[0] * 0.3 + b[2] * 0.7);
-    let line = shapes::new_poly(&[[x, b[1] - 5.0], [x + 0.37, b[3] + 5.0]], false, None)?;
-    commands::add_shapes(&mut s.doc, None, vec![line]).ok()?;
-    s.settled();
-    let all = &s.doc.data().loops;
-    let t = all.iter().position(|l| l.id == id)?;
-    let plan = patiocnc_core::trim::plan_trim(all, t, [b[2], (b[1] + b[3]) / 2.0])?;
-    let pieces = patiocnc_core::trim::trimmed_shapes(&all[t], &plan);
-    trim::trim(&mut s.doc, id, pieces).ok()?;
-    Some(Did::pieces_of(id))
+    if s.r.chance(4) {
+        let id = match s.r.chance(3) {
+            true => loops::closing_twice(s)?,
+            false => loops::crossing_itself(s)?,
+        };
+        s.settled();
+        return clicked(s, id).map(|cut| Did {
+            cut: Some(cut),
+            ..Did::pieces_of(id)
+        });
+    }
+    let arch = s.r.chance(3).then(|| flat_or_round(s)).flatten();
+    let d = s.doc.data();
+    let made = seen::made(d);
+    let view = trim::in_view(&s.doc).to_vec();
+    let fits = |l: &&LoopData| {
+        let open = |id| !matches!(trim::from_group(&s.doc, id), Some(Err(_)));
+        !made.contains(&l.id) && l.pt.is_none() && l.arr.is_none() && open(l.id)
+    };
+    let all: Vec<&LoopData> = view.iter().filter(fits).collect();
+    let arch = all.iter().find(|l| Some(l.id) == arch).copied();
+    let l = arch.or_else(|| s.r.of(&all))?;
+    let line = Line::of(l);
+    let [a, b] = [0, 1].map(|_| line.at(s.r.unit() * line.len()));
+    let apart = far(a, b);
+    if apart < 2.0 {
+        return None;
+    }
+    let along = |k: f64| [0, 1].map(|i| a[i] + k * (b[i] - a[i]));
+    let over = s.r.from(3.0, 20.0) / apart;
+    let wall = if arch.is_some() && !s.r.chance(4) || s.r.chance(6) {
+        // (a hole on it)
+        let by = [0, 1].map(|_| s.r.from(-1.0, 1.0));
+        Contour::circle_of([a[0] + by[0], a[1] + by[1]], s.r.from(2.0, 12.0)).ok()?
+    } else if arch.is_some() || s.r.chance(2) {
+        let bend = if s.r.chance(2) {
+            s.r.from(-0.03, 0.03)
+        } else {
+            0.0
+        };
+        let (from, to) = (along(-over), along(1.0 + over));
+        match bend == 0.0 {
+            true => Contour::new(from).line(to),
+            false => Contour::new(from).arc(to, bend),
+        }
+    } else {
+        let by = s.r.from(-apart, apart);
+        let middle = along(0.5);
+        let c = [
+            middle[0] - by * (b[1] - a[1]) / apart,
+            middle[1] + by * (b[0] - a[0]) / apart,
+        ];
+        Contour::circle_of(c, far(c, a)).ok()?
+    };
+    let mut new = LoopData::default();
+    new.set_native(wall, None).ok()?;
+    if s.r.chance(3) {
+        new.drop_native();
+    }
+    // (cut alike, the two can become one)
+    new.ops = if s.r.chance(3) { vec![] } else { l.ops.clone() };
+    // (where the wall meets it, and the ends of an open one)
+    let mut l_ends = vec![a, b];
+    if !l.closed() {
+        l_ends.extend([line.at(0.0), line.at(0.0), line.at(line.len())]);
+    }
+    let (mut id, l_ops) = (l.id, l.ops.clone());
+    let wall = commands::add_shapes(&mut s.doc, None, vec![new])
+        .ok()?
+        .value;
+    let wall = *wall.first()?;
+    drawing::mark(&mut s.doc, &mut s.r, wall);
+    // others that end where it ends, which is no cut, or at a place where it may be cut
+    let (own, mut beside) = (l_ends, vec![]);
+    for _ in 0..s.r.below(4) {
+        let p = s.r.of(&own)?;
+        let to = [0, 1].map(|i| p[i] + s.r.from(-40.0, 40.0));
+        let c = match s.r.chance(2) {
+            true => Contour::new(p).arc(to, s.r.from(-1.5, 1.5)),
+            false => Contour::new(to).line(p),
+        };
+        let mut new = LoopData::default();
+        if new.set_native(c, None).is_err() {
+            continue;
+        }
+        if s.r.chance(3) {
+            new.drop_native();
+        }
+        new.ops = l_ops.clone();
+        new.name = format!("beside {}", beside.len());
+        beside.push(new);
+    }
+    if !beside.is_empty() {
+        commands::add_shapes(&mut s.doc, None, beside).ok()?;
+    }
+    for _ in 0..1 + s.r.below(3) {
+        // with something on both, also while a path is open
+        for id in [id, wall] {
+            drawing::waiting(&mut s.doc, &mut s.r, id);
+        }
+        s.settled();
+        let was = id;
+        let cut = Some(clicked(s, id)?);
+        if s.r.chance(2) || id == wall {
+            return Some(Did {
+                cut,
+                ..Did::pieces_of(was)
+            });
+        }
+        // next the new shape, which the pieces can close
+        id = wall;
+    }
+    None
+}
+
+/// A click of Trim somewhere on shape `id`.
+fn clicked(s: &mut Stage, id: ObjectId) -> Option<Cut> {
+    let view = trim::in_view(&s.doc).to_vec();
+    let t = view.iter().position(|l| l.id == id)?;
+    let line = Line::of(&view[t]);
+    let at = line.at(s.r.unit() * line.len());
+    let shape = match trim::from_group(&s.doc, id) {
+        Some(l) => l.ok()?,
+        None => view[t].clone(),
+    };
+    let plan = patiocnc_core::trim::plan_trim(&shape, &view, t, at).ok()?;
+    let red = plan.remove.clone();
+    trim::trim(&mut s.doc, id, plan).ok()?;
+    Some(Cut { at, red })
+}
+
+/// A new shape: the arched top of a door, which is a very flat arc, alone or on its two posts, or a plate with round corners.
+fn flat_or_round(s: &mut Stage) -> Option<ObjectId> {
+    let ops = s.r.of(&s.doc.data().loops)?.ops.clone();
+    let at = [s.r.from(-200.0, 400.0), s.r.from(-200.0, 400.0)];
+    // (the judge follows places along short straight pieces, which are too coarse for it on a much larger one)
+    let w = s.r.from(150.0, 900.0);
+    let to = |x: f64, y: f64| [at[0] + x, at[1] + y];
+    let bend = if s.r.chance(2) { 1.0 } else { -1.0 } * 0.004 * 20f64.powf(s.r.unit());
+    let c = match s.r.below(3) {
+        0 => Contour::new(to(0.0, 0.0)).arc(to(w, 0.0), bend),
+        1 => {
+            let c = Contour::new(to(0.0, 0.0))
+                .line(to(w, 0.0))
+                .line(to(w, 300.0));
+            c.arc(to(0.0, 300.0), bend).close().ok()?
+        }
+        _ => {
+            let l = shapes::new_rect(to(0.0, 0.0), to(w, 120.0), s.r.from(1.0, 50.0), None);
+            l.outline()?.into_owned()
+        }
+    };
+    let mut new = LoopData::default();
+    new.set_native(c, None).ok()?;
+    new.ops = ops;
+    let id = *commands::add_shapes(&mut s.doc, None, vec![new])
+        .ok()?
+        .value
+        .first()?;
+    drawing::mark(&mut s.doc, &mut s.r, id);
+    Some(id)
 }
 
 pub fn extended(s: &mut Stage) -> Option<Did> {

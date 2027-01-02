@@ -64,7 +64,7 @@ fn dot(a: Pt, b: Pt) -> f64 {
 }
 
 /// The nearest point to `p` on one segment from `from`: its parameter and the point.
-fn nearest_on(from: Pt, s: &Seg, p: Pt) -> (f64, Pt) {
+pub(super) fn nearest_on(from: Pt, s: &Seg, p: Pt) -> (f64, Pt) {
     match *s {
         Seg::Line { to } => {
             let d = sub(to, from);
@@ -191,7 +191,7 @@ fn farthest_from_chord(from: Pt, s: &Seg) -> Option<Pt> {
 }
 
 /// How far `p` is at least from the cubic `s`: from the box of its points. 0 for a line or an arc, which cost little to measure.
-fn box_distance(from: Pt, s: &Seg, p: Pt) -> f64 {
+pub(super) fn box_distance(from: Pt, s: &Seg, p: Pt) -> f64 {
     let Seg::Cubic { c1, c2, to } = *s else {
         return 0.0;
     };

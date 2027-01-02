@@ -276,7 +276,10 @@ const COMMANDS: &[(&str, Does)] = &[
     ("project::duplicate_operation_why", Other("reads")),
     ("project::link_preset", Other("the name of a preset")),
     ("project::move_to_layer", Runs(&[whole::layers])),
-    ("project::put_plug_on_sheet", Runs(&[whole::inlay])),
+    (
+        "project::put_plug_on_sheet",
+        Runs(&[whole::inlay, whole::plug_moved]),
+    ),
     ("project::choose_tool", Other("the cutters")),
     ("project::reassign_missing_tools", Other("the cutters")),
     ("project::replace_tools", Other("the cutters")),

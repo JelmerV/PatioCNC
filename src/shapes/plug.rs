@@ -85,6 +85,9 @@ pub fn put_plug_on_sheet(
 /// Room kept to what else is cut on the plug's sheet, mm: the plug's cutter goes round it on the outside.
 const APART_MM: f64 = 10.0;
 
+/// How far (1/1000 mm) the points of an outline may be from where they were on it when it was made somewhere else.
+const MOVED: i64 = 5;
+
 /// A rounding error, mm.
 const HAIR_MM: f64 = 1e-6;
 
@@ -193,7 +196,8 @@ fn taken(d: &ProjectData, plug: OperationId, rect: [f64; 4]) -> Vec<[f64; 4]> {
         .collect()
 }
 
-/// Makes an unlinked plug again from its pocket, moved `by`, or beside the pocket.
+/// Makes an unlinked plug again from its pocket, moved `by`, or beside the pocket. Each of its shapes goes on as the one that is made for
+/// it now, with its tabs and its start.
 fn make_again(
     d: &mut ProjectData,
     pocket_id: OperationId,
@@ -201,44 +205,60 @@ fn make_again(
     by: Option<[f64; 2]>,
 ) {
     let home = plugs::group_with(d, plug_id);
-    let mut gone = remove_plugs(&mut d.loops, plug_id);
+    let loose = remove_plugs(&mut d.loops, plug_id);
+    let mut in_groups = vec![];
     let mut emptied = vec![];
     for p in &mut d.parts {
         let own = remove_plugs(&mut p.loops, plug_id);
-        p.tabs.retain(|t| t.op != plug_id && !own.contains(&t.s));
         if !own.is_empty() && p.loops.is_empty() && p.children.is_empty() {
             emptied.push(p.id);
         }
-        gone.extend(own);
-    }
-    for o in &mut d.ops {
-        if let Some(v) = o.p.tab_pts.as_mut() {
-            v.retain(|t| !gone.contains(&t.s));
-        }
+        in_groups.push(own);
     }
     // the pocket as it is cut: its top-level shapes, or those of the one Part instance that is cut
     let pocket = pocket_shapes(d, pocket_id);
+    let mut copies: Vec<LoopData> = vec![];
     if let Some(b) = bbox_many(pocket.iter()) {
         let (cx, w) = ((b[0] + b[2]) / 2.0, b[2] - b[0]);
         let [dx, dy] = by.unwrap_or([w + 10.0, 0.0]);
-        let copies: Vec<LoopData> = pocket
-            .into_iter()
-            .filter(|l| l.closed())
-            .map(|mut l| {
-                mirror_x(&mut l, cx);
-                translate(&mut l, dx, dy);
-                l.set_operation(Some(plug_id));
-                l
-            })
-            .collect();
-        with_fresh_ids(d, |d| match home {
-            Some((k, inst)) => {
-                let own = copies.iter().map(|l| crate::parts::shape_local(&inst, l));
-                d.parts[k].loops.extend(own);
-            }
-            None => d.loops.extend(copies),
-        });
+        let closed = pocket.into_iter().filter(|l| l.closed());
+        copies.extend(closed.map(|mut l| {
+            mirror_x(&mut l, cx);
+            translate(&mut l, dx, dy);
+            l.set_operation(Some(plug_id));
+            l
+        }));
     }
+    if let Some((_, inst)) = &home {
+        for l in &mut copies {
+            *l = crate::parts::shape_local(inst, l);
+        }
+    }
+    let was = home
+        .as_ref()
+        .map_or(&loose, |(k, _)| &in_groups[*k])
+        .clone();
+    let pairs = pairs(&was, &copies);
+    for (l, &old) in copies.iter_mut().zip(&pairs) {
+        l.id = old.map_or(ObjectId::NONE, |k| was[k].id);
+        if let Some(k) = old {
+            l.start = was[k].start;
+        }
+    }
+    let gone = |id: ObjectId| {
+        let all = loose.iter().chain(in_groups.iter().flatten());
+        all.into_iter().any(|l| l.id == id) && !copies.iter().any(|l| l.id == id)
+    };
+    for p in &mut d.parts {
+        p.tabs.retain(|t| !gone(t.s));
+    }
+    for v in d.ops.iter_mut().filter_map(|o| o.p.tab_pts.as_mut()) {
+        v.retain(|t| !gone(t.s));
+    }
+    with_fresh_ids(d, |d| match home {
+        Some((k, _)) => d.parts[k].loops.extend(copies),
+        None => d.loops.extend(copies),
+    });
     // a group that held nothing but the plug
     emptied.retain(|id| d.parts.iter().any(|p| p.id == *id && p.loops.is_empty()));
     for id in emptied {
@@ -247,14 +267,52 @@ fn make_again(
     }
 }
 
-/// Takes the shapes only operation `plug` cuts out of `loops`, and the operation off the others. Returns the ids of those that went.
-fn remove_plugs(loops: &mut Vec<LoopData>, plug: OperationId) -> Vec<ObjectId> {
+/// Which of the shapes `old` of a plug each of those made for it now goes on as: the one with the same outline in the same place of the
+/// plug, and else, when there are as many, the one in the same place in the list.
+fn pairs(old: &[LoopData], new: &[LoopData]) -> Vec<Option<usize>> {
+    let nodes = |v: &[LoopData]| v.iter().map(LoopData::nodes).collect::<Vec<_>>();
+    let (was, now) = (nodes(old), nodes(new));
+    // those that are where they were when the whole was moved by this much
+    let moved = |by: [f64; 2]| {
+        let by = by.map(super::to_i);
+        let near =
+            |(p, q): (&[i64; 2], &[i64; 2])| (0..2).all(|k| (p[k] + by[k] - q[k]).abs() <= MOVED);
+        let same = |a: &[[i64; 2]], b: &[[i64; 2]]| a.len() == b.len() && a.iter().zip(b).all(near);
+        let mut out: Vec<Option<usize>> = vec![None; now.len()];
+        let mut left: Vec<usize> = (0..was.len()).collect();
+        for (o, l) in out.iter_mut().zip(&now) {
+            if let Some(k) = left.iter().position(|i| same(&was[*i], l)) {
+                *o = Some(left.remove(k));
+            }
+        }
+        (out, left)
+    };
+    // (a shape that is not there any more can have been at the edge of it)
+    let ways = match (bbox_many(old.iter()), bbox_many(new.iter())) {
+        (Some(a), Some(b)) => vec![[0, 1], [2, 1], [0, 3], [2, 3]]
+            .into_iter()
+            .map(|at: [usize; 2]| at.map(|k| b[k] - a[k]))
+            .collect(),
+        _ => vec![],
+    };
+    let best = ways.into_iter().map(moved).min_by_key(|x| x.1.len());
+    let (mut out, left) = best.unwrap_or((vec![None; new.len()], vec![]));
+    if old.len() == new.len() {
+        for (o, i) in out.iter_mut().filter(|o| o.is_none()).zip(left) {
+            *o = Some(i);
+        }
+    }
+    out
+}
+
+/// Takes the shapes only operation `plug` cuts out of `loops`, and the operation off the others. Returns those that went.
+fn remove_plugs(loops: &mut Vec<LoopData>, plug: OperationId) -> Vec<LoopData> {
     let mut gone = vec![];
     // by what they are: shapes made in code can still share id 0, and an unrelated shape must not go with them
     loops.retain_mut(|l| {
         let own = l.uses_operation(plug) && l.ops.len() == 1;
         if own {
-            gone.push(l.id);
+            gone.push(l.clone());
         }
         l.remove_operation(plug);
         !own

@@ -4,7 +4,7 @@ use super::boards;
 use super::did::{Did, To};
 use super::drawing::{self, assign, mark};
 use super::made;
-use super::seen::{self, Line, Seen, P};
+use super::seen::{self, far, Line, Seen, P};
 use super::Stage;
 use patiocnc_core::commands::arrays::{self, Step};
 use patiocnc_core::commands::{
@@ -481,6 +481,49 @@ pub fn inlay(s: &mut Stage) -> Option<Did> {
         let _ = project::put_plug_on_sheet(&mut s.doc, pocket, plug, &place);
     }
     Some(Did::edit())
+}
+
+/// An inlay whose plug is not linked is put somewhere else.
+pub fn plug_moved(s: &mut Stage) -> Option<Did> {
+    let ops = &s.doc.data().ops;
+    let pair = |w: &[Operation]| {
+        let kinds = [w[0].p.kind, w[1].p.kind];
+        (kinds == [OpKind::Inlay, OpKind::Plug]).then_some((w[0].id, w[1].id))
+    };
+    let all: Vec<_> = ops.windows(2).filter_map(pair).collect();
+    let linked = |id| {
+        let is = |g: &ShapeGroup| matches!(&g.linked, Some(Feature::InlayPlug { plug, .. }) if *plug == id);
+        let d = s.doc.data();
+        d.groups.iter().any(is) || d.parts.iter().any(|p| p.groups.iter().any(is))
+    };
+    let all: Vec<_> = all.into_iter().filter(|x| !linked(x.1)).collect();
+    let (pocket, plug) = s.r.of(&all)?;
+    let place = boards::plug_place(s)?;
+    let was = seen::seen(s.doc.data());
+    project::put_plug_on_sheet(&mut s.doc, pocket, plug, &place).ok()?;
+    let (mut by, mut changed) = (std::collections::BTreeMap::new(), false);
+    let now = seen::seen(s.doc.data());
+    for (b, a) in was.iter().filter_map(|b| {
+        let same = |a: &&Seen| (a.shape, a.within, a.nth) == (b.shape, b.within, b.nth);
+        now.iter().find(same).map(|a| (b, a))
+    }) {
+        let (p, q) = (b.line.middle(), a.line.middle());
+        let way = [q[0] - p[0], q[1] - p[1]];
+        let there = |(p, q): (&P, &P)| far([p[0] + way[0], p[1] + way[1]], *q) < 0.005;
+        let same = a.line.pts.len() == b.line.pts.len();
+        // (its pocket can have changed since it was made)
+        changed |= !same || !b.line.pts.iter().zip(&a.line.pts).all(there);
+        by.insert((b.shape, b.within), way);
+    }
+    let of = move |s: &Seen| by.get(&(s.shape, s.within)).copied().unwrap_or([0.0; 2]);
+    let did = Did {
+        to: Box::new(move |s, p| [p[0] + of(s)[0], p[1] + of(s)[1]]),
+        ..Did::edit()
+    };
+    Some(did.named(match changed {
+        true => "a plug not linked, of a changed pocket",
+        false => "a plug not linked",
+    }))
 }
 
 pub fn detach(s: &mut Stage) -> Option<Did> {

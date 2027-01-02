@@ -1,12 +1,13 @@
 //! Manual tabs and the chosen start of a shape that an offset takes the place of: each goes to the point beside where it was, and with a
 //! message when that part is gone (contract 7 of `docs/plans/all-curves.md`).
 use super::group_commands::{done, one};
-use patiocnc_core::commands::{add_shapes, groups, modify};
+use patiocnc_core::commands::{add_shapes, groups, modify, project, scripted};
 use patiocnc_core::document::Document;
 use patiocnc_core::history::Scope;
 use patiocnc_core::ids::{ObjectId, OperationId};
-use patiocnc_core::model::{LoopData, Operation, TabPt};
+use patiocnc_core::model::{LoopData, Operation, PartTabPt, Place, ProjectData, TabPt};
 use patiocnc_core::shapes::{self, places};
+use patiocnc_core::sheets::PlugPlace;
 
 type P = [f64; 2];
 
@@ -30,7 +31,7 @@ fn document(mut l: LoopData, start: P, at: &[P]) -> (Document, ObjectId) {
     (p.tabs, p.tab_pts) = (true, Some(at.iter().map(tab).collect()));
     let name = String::new();
     f.data.ops.push(Operation { id: op(), name, p });
-    f.data.oid = 1;
+    (f.data.oid, f.data.sid) = (1, 1);
     f.data.loops = vec![l];
     let doc = Document::new(f, String::new());
     (doc, id)
@@ -204,7 +205,7 @@ fn a_tab_that_is_gone_is_told_beside_a_group() {
         [0.0, 20.0],
     ]);
     let (mut d, id) = document(tongue, [0.0, 10.0], &[[30.0, 8.0]]);
-    let other = add_shapes(&mut d, None, vec![rect(100.0)])
+    let other = add_shapes(&mut d, None, vec![rect(100.0), rect(140.0)])
         .expect("another")
         .value;
     let g = one(&done(groups::group(
@@ -215,4 +216,105 @@ fn a_tab_that_is_gone_is_told_beside_a_group() {
     modify::offset(&mut d, &sel, -3.0, false).expect("an offset");
     let said = d.take_follow_note().expect("a word");
     assert!(said.contains("1 holding tab went"), "{said}");
+}
+
+/// The shapes that operation `plug` cuts, each with its tabs and its start: how far that is from each corner.
+fn on_plug(d: &ProjectData, plug: OperationId) -> Vec<(ObjectId, Vec<Vec<f64>>)> {
+    let all = d.loops.iter().chain(d.parts.iter().flat_map(|p| &p.loops));
+    let one = |l: &LoopData| {
+        let loose = d
+            .ops
+            .iter()
+            .filter(|o| o.id == plug)
+            .flat_map(|o| o.p.tab_pts.iter().flatten());
+        let grouped = d
+            .parts
+            .iter()
+            .flat_map(|p| &p.tabs)
+            .filter(|t| t.op == plug);
+        let tabs = loose
+            .map(|t| (t.s, t.place))
+            .chain(grouped.map(|t| (t.s, t.place)));
+        let own = tabs.filter(|t| t.0 == l.id).map(|t| t.1).chain(l.start);
+        let corners = shapes::points(l);
+        let far = |p: P| {
+            let mut all: Vec<f64> = corners
+                .iter()
+                .map(|q| (p[0] - q[0]).hypot(p[1] - q[1]))
+                .collect();
+            all.sort_by(f64::total_cmp);
+            all
+        };
+        let own = own.map(|place| far(places::point_at(l, &place).expect("on it").0));
+        (l.id, own.collect())
+    };
+    all.filter(|l| l.ops == [plug]).map(one).collect()
+}
+
+/// The plug of an inlay that is not linked is put somewhere else: each of its shapes keeps its tabs and start, also in a turned group and
+/// when its pocket changed since.
+#[test]
+fn a_plug_put_elsewhere_keeps_its_tabs_and_start() {
+    for (grouped, larger) in [(false, 1.0), (true, 1.0), (false, 1.5), (true, 1.5)] {
+        let l = polygon(&[[0.0, 0.0], [50.0, 0.0], [50.0, 30.0], [0.0, 20.0]]);
+        let (mut d, id) = document(l, [0.0, 0.0], &[]);
+        let hole = polygon(&[[20.0, 5.0], [30.0, 5.0], [24.0, 12.0]]);
+        let hole = add_shapes(&mut d, None, vec![hole]).expect("a hole").value;
+        let both = [id].into_iter().chain(hole).collect();
+        project::add_inlay(&mut d, &both).expect("an inlay");
+        let ops = &d.data().ops;
+        let (pocket, plug) = (ops[ops.len() - 2].id, ops[ops.len() - 1].id);
+        let own: Vec<ObjectId> = on_plug(d.data(), plug).iter().map(|x| x.0).collect();
+        if grouped {
+            let g = one(&done(groups::group(&mut d, &own.iter().copied().collect())));
+            modify::rotate(&mut d, &[g].into_iter().collect(), [0.0, 0.0], 30.0).expect("turned");
+        }
+        scripted::run(&mut d, None, |d| {
+            let mut tabs = vec![];
+            let groups = d.parts.iter_mut().flat_map(|p| &mut p.loops);
+            for l in d
+                .loops
+                .iter_mut()
+                .chain(groups)
+                .filter(|l| own.contains(&l.id))
+            {
+                l.start = Some(Place::new(l.numbers().at(1), 0.25));
+                tabs.push((l.id, Place::new(l.numbers().at(0), 0.1)));
+            }
+            if let Some(p) = d.parts.first_mut() {
+                let tab = |(s, place)| PartTabPt { op: plug, s, place };
+                p.tabs.extend(tabs.into_iter().map(tab));
+            } else {
+                let tab = |(s, place)| TabPt { s, place };
+                let o = d.ops.iter_mut().find(|o| o.id == plug).expect("there");
+                o.p.tab_pts = Some(tabs.into_iter().map(tab).collect());
+            }
+        })
+        .expect("places");
+        if larger > 1.0 {
+            let was = [(id, d.data().loops[0].clone())];
+            let (old, new) = ([0.0, 0.0, 50.0, 30.0], [0.0, 0.0, 75.0, 45.0]);
+            let sel = [id].into_iter().collect();
+            modify::resize_drag(&mut d, &sel, &was, old, new).expect("larger");
+            d.end_continuous();
+        }
+        d.take_follow_note();
+        let was = on_plug(d.data(), plug);
+        let place = PlugPlace::OwnBoard;
+        project::put_plug_on_sheet(&mut d, pocket, plug, &place).expect("on its own board");
+        assert_eq!(d.take_follow_note(), None, "{grouped} {larger}");
+        let now = on_plug(d.data(), plug);
+        assert_eq!(now.len(), 2);
+        for (was, now) in was.iter().zip(&now) {
+            assert_eq!((was.0, now.1.len()), (now.0, 2));
+            // (only the outer one was made larger)
+            let by = if was.0 == own[0] { larger } else { 1.0 };
+            for (a, b) in was.1.iter().flatten().zip(now.1.iter().flatten()) {
+                assert!(
+                    (a * by - b).abs() < 0.01,
+                    "{grouped} {larger}: {was:?} {now:?}"
+                );
+            }
+        }
+    }
 }

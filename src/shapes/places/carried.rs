@@ -64,15 +64,20 @@ pub(super) fn curve(old: &LoopData) -> Option<LoopData> {
 
 /// The place of [`as_curve_of`] on that `curve`.
 pub(super) fn on_curve(old: &LoopData, curve: &LoopData, place: Place) -> Option<Place> {
-    let Some(points) = same_points(old, curve) else {
+    let Some((points, end)) = same_points(old, curve) else {
         // (drawn as a circle or a rectangle, which it is again)
         return super::follow(old, curve, place).place();
     };
     let k = Edges::of(old)?.index(place.node)?;
-    // an edge without length is none of the curve: that place is at the node after it
-    let node = points.partition_point(|p| p.0 <= k).checked_sub(1)?;
-    let next = points.get(node + 1).map_or(old.pts.count(), |p| p.0);
-    let at = if k + 1 == next { place.at } else { 0.0 };
+    // an edge without length is none of the curve: that place is at the node both its ends are, which for a point at the end that
+    // repeats the first one is the first
+    let (node, at) = if k < end {
+        let node = points.partition_point(|p| *p <= k).checked_sub(1)?;
+        let next = points.get(node + 1).copied().unwrap_or(end);
+        (node, if k + 1 == next { place.at } else { 0.0 })
+    } else {
+        (0, 0.0)
+    };
     Some(Place::new(curve.numbers().at(node), at))
 }
 

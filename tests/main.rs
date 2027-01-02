@@ -156,6 +156,7 @@ mod tools;
 mod trim_corners;
 mod trim_crossing_itself;
 mod trim_joins;
+mod trim_repeated_point;
 mod trimmed_curves;
 mod trochoidal;
 mod tx35;

@@ -48,23 +48,32 @@ impl Edges<'_> {
 
 /// The curve that the polyline `old` is cut or joined as, and the place of it there. What it says it was made with ends with that.
 pub(crate) fn as_curve_of(old: &LoopData, place: Place) -> Option<(LoopData, Place)> {
+    let curve = curve(old)?;
+    let place = on_curve(old, &curve, place)?;
+    Some((curve, place))
+}
+
+/// The curve of [`as_curve_of`].
+pub(super) fn curve(old: &LoopData) -> Option<LoopData> {
     let bare = LoopData {
         fj: None,
         ..old.clone()
     };
-    let curve = bare.lifted().ok()?;
-    let Some(points) = same_points(old, &curve) else {
+    bare.lifted().ok()
+}
+
+/// The place of [`as_curve_of`] on that `curve`.
+pub(super) fn on_curve(old: &LoopData, curve: &LoopData, place: Place) -> Option<Place> {
+    let Some(points) = same_points(old, curve) else {
         // (drawn as a circle or a rectangle, which it is again)
-        let at = super::follow(old, &curve, place).place()?;
-        return Some((curve, at));
+        return super::follow(old, curve, place).place();
     };
     let k = Edges::of(old)?.index(place.node)?;
     // an edge without length is none of the curve: that place is at the node after it
     let node = points.partition_point(|p| p.0 <= k).checked_sub(1)?;
     let next = points.get(node + 1).map_or(old.pts.count(), |p| p.0);
     let at = if k + 1 == next { place.at } else { 0.0 };
-    let to = Place::new(curve.numbers().at(node), at);
-    Some((curve, to))
+    Some(Place::new(curve.numbers().at(node), at))
 }
 
 /// The place of `old` on `new`, which has every edge of it, those in `cuts` cut: which edge, and at which share of its length, in order.

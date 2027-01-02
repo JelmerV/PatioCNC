@@ -24,6 +24,8 @@ pub struct Numbers {
     /// How often its maker made it again and said only which nodes are the same ones: between two of these a place keeps its share of
     /// the length, wherever the outline lies, and when none is, it can have another size. Like `turned` it compares two outlines, and is not saved.
     again: u32,
+    /// How wide (mm) the reliefs are at most that areas made of it got, added up. It compares two outlines too.
+    area: f64,
     /// Which outline they are of. What an edit makes of an outline has the numbers carried from it, and this with them. An outline
     /// that was made anew has 1, 2, 3… as well, which say nothing about the nodes of another.
     of: u64,
@@ -38,6 +40,7 @@ impl Default for Numbers {
             top: 0,
             turned: false,
             again: 0,
+            area: 0.0,
             of,
         }
     }
@@ -95,7 +98,8 @@ impl Numbers {
 
     /// These as the numbers of the outline that `other` is of too: who made the one from the other says so.
     pub(crate) fn of_outline(mut self, other: &Self) -> Self {
-        (self.of, self.turned, self.again) = (other.of, other.turned, other.again);
+        (self.of, self.turned) = (other.of, other.turned);
+        (self.again, self.area) = (other.again, other.area);
         self
     }
 
@@ -112,6 +116,20 @@ impl Numbers {
     /// Whether the maker of the outline made it again since it had the numbers `other` ([`Numbers::again`]).
     pub fn again_from(&self, other: &Self) -> bool {
         self.again != other.again
+    }
+
+    /// How wide (mm) the reliefs are at most that the outline got since it had the numbers `other`, as part of an area
+    /// ([`Numbers::of_area`]). None: it is no such outline.
+    pub(crate) fn area_from(&self, other: &Self) -> Option<f64> {
+        let by = (self.area - other.area).abs();
+        (by > 0.0).then_some(by)
+    }
+
+    /// The same numbers for the outline of an area that was made of this one and reliefs no wider than `by` (mm). It can run through its
+    /// parts in another order and the other way round, and have some of them once that were there twice.
+    pub(crate) fn of_area(mut self, by: f64) -> Self {
+        self.area += by;
+        self
     }
 
     /// Whether the outline runs the other way than the one with the numbers `other` that it was made from.

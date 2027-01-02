@@ -388,6 +388,7 @@ pub(super) fn keep(
             _ => {}
         }
     }
+    arrived(changes);
     let mended = mend(d, changes);
     debug_assert!(mended == Told::default(), "not on their shapes: {mended:?}");
     match gesture {
@@ -398,6 +399,21 @@ pub(super) fn keep(
         None => {
             told.add(&mended);
             told
+        }
+    }
+}
+
+/// The places are followed: what the shapes say of the edit that made them ends here.
+fn arrived(changes: &mut [Change]) {
+    for c in changes {
+        match c {
+            Change::Shape(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
+                value.arrived();
+            }
+            Change::Part(ListEdit::Insert { value, .. } | ListEdit::Replace { value, .. }) => {
+                value.loops.iter_mut().for_each(LoopData::arrived);
+            }
+            _ => {}
         }
     }
 }
@@ -707,14 +723,15 @@ fn after_both(
     after(half, new, &there, &there, gesture, told).or(Some(there))
 }
 
+fn near(p: &[f64; 2], q: &[f64; 2]) -> bool {
+    (p[0] - q[0]).hypot(p[1] - q[1]) <= ON_MM
+}
+
 /// How many manual tabs an edit left out of those it took from an outline it replaced or took away: whether another is where one
 /// was, or not. `was` and `now` are where the tabs were and are.
 fn count_lost(told: &mut Told, was: &[[f64; 2]], now: &[[f64; 2]], lost: usize) {
-    let there = |p: &&[f64; 2]| {
-        !now.iter()
-            .any(|q| (p[0] - q[0]).hypot(p[1] - q[1]) <= ON_MM)
-    };
-    let gone = was.iter().filter(there).count().min(lost);
+    let gone = was.iter().filter(|p| !now.iter().any(|q| near(p, q)));
+    let gone = gone.count().min(lost);
     told.gone += gone;
     told.merged += lost - gone;
 }
@@ -897,12 +914,21 @@ fn lost(
             continue;
         };
         let away = |t: &&TabPt| gone.iter().chain(&changed).any(|l| l.id == t.s);
-        let old = |t: &TabPt| places::point_at(olds.get(&t.s)?, &t.place).map(|p| p.0);
-        let away: Vec<[f64; 2]> = was.iter().filter(away).filter_map(old).collect();
         let fewer = copied.lost(ObjectId::NONE, o.id, was.len(), now.len());
-        let fewer = fewer.min(away.len());
+        let fewer = fewer.min(was.iter().filter(away).count());
         if fewer > 0 {
             let now: Vec<[f64; 2]> = now.iter().filter_map(point).collect();
+            // where it is now, when that is known and a tab is there, and else where it was
+            let old = |t: &TabPt| {
+                let (old, new) = (olds.get(&t.s)?, made.get(&t.s));
+                let to = new.and_then(|l| {
+                    let to = places::follow(old, l, t.place).place()?;
+                    point(&TabPt { place: to, ..*t })
+                });
+                let to = to.filter(|p| now.iter().any(|q| near(p, q)));
+                to.or_else(|| places::point_at(old, &t.place).map(|p| p.0))
+            };
+            let away: Vec<[f64; 2]> = was.iter().filter(away).filter_map(old).collect();
             count_lost(told, &away, &now, fewer);
         }
     }

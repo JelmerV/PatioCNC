@@ -2,7 +2,7 @@
 use super::*;
 use crate::curve::{arc_geom, Affine};
 use crate::joints::reliefs_with_undercut;
-use crate::shapes::dist_to_loop;
+use crate::shapes::{dist_to_loop, places};
 
 fn curve(c: Contour) -> LoopData {
     let mut l = LoopData::default();
@@ -397,4 +397,84 @@ fn random_outlines_get_the_reliefs_of_the_area() {
         exact > 500 && left < 300 && less < 30,
         "{exact} looked at, {left} left to the area, {less} with less reliefs"
     );
+}
+
+/// What the edit says of each part of the outline is true: a place that stays lies where it lay, what lay before another one still does,
+/// and the way back leads to where it came from. In both directions of the outline.
+#[test]
+fn the_way_from_an_outline_to_its_reliefs_is_known() {
+    for (c, cut) in [
+        (square(), Cut::Inside),
+        (notched(), Cut::Inside),
+        (notched(), Cut::Outside),
+        (bowed(), Cut::Inside),
+    ] {
+        let l = curve(c.clone());
+        let (made, n) = reliefs(&[&l], 3.0, cut, Relief::Dogbone, 0.0).expect("true arcs");
+        let m = made[0].as_ref().and_then(LoopData::native).expect("made");
+        let route = m.route().expect("is said");
+        let back = route.turned(m.contour());
+        for (r, m) in [
+            (route, m.contour().clone()),
+            (&back, m.contour().reversed().0),
+        ] {
+            let c = &r.source;
+            let (on, home) = (r.knots.way([c, &m], false), r.knots.way([c, &m], true));
+            let (mut last, mut falls, mut still) = (None, 0, 0);
+            let steps = 400 * c.segs.len();
+            for k in 0..steps {
+                let (seg, t) = (k / 400, (k % 400) as f64 / 400.0);
+                let (at, gone) = on.place(crate::curve::Along { seg, t });
+                let (again, _) = home.place(at);
+                let (p, q) = (c.eval(seg, t), m.eval(at.seg, at.t));
+                let (p, q) = (p.expect("there"), q.expect("there"));
+                let r = c.eval(again.seg, again.t).expect("there");
+                assert!(!gone && dist(p, r) < 1e-6, "{seg} {t}: {p:?} {r:?}");
+                let on = at.seg as f64 + at.t;
+                falls += usize::from(last.is_some_and(|l| on < l));
+                last = Some(on);
+                // (a relief reaches less than three times the radius along a side)
+                let corner = |n: usize| c.node(n).is_some_and(|n| dist(n, p) < 4.5);
+                if !(0..c.node_count()).any(corner) {
+                    still += 1;
+                    assert!(dist(p, q) < 1e-6, "{seg} {t}: {p:?} {q:?}");
+                }
+            }
+            assert!(falls <= 1 && n > 2 && still > steps / 3, "{falls} {still}");
+        }
+    }
+}
+
+/// What an edit says of an outline holds for it in a group too, which is moved, turned and mirrored: a place in a relief goes to the
+/// nearest of that relief, and none goes on to another part.
+#[test]
+fn the_way_to_a_relief_goes_along_when_the_outline_is_moved() {
+    let moved = Affine {
+        a: 0.6,
+        b: 0.8,
+        c: 0.8,
+        d: -0.6,
+        e: 300.0,
+        f: -120.0,
+    };
+    for m in [Affine::IDENTITY, moved] {
+        let mut l = curve(notched());
+        let (made, _) = reliefs(&[&l], 3.0, Cut::Inside, Relief::Dogbone, 0.0).expect("true arcs");
+        let mut made = made[0].clone().expect("made");
+        assert!(l.transform_native(&m, true) && made.transform_native(&m, true));
+        let c = l.native().expect("a curve").contour().clone();
+        for seg in 0..c.segs.len() {
+            for at in [0.01, 0.04, 0.5, 0.98] {
+                let place = crate::model::Place::new(c.numbers().at(seg), at);
+                let now = places::follow(&l, &made, place);
+                let on = |l, place| places::point_at(l, &place).expect("there").0;
+                let places::Now::At(now) = now else {
+                    panic!("{seg} {at}: {now:?}");
+                };
+                let (p, q) = (on(&l, place), on(&made, now));
+                let off = dist_to_loop(&made, p);
+                assert!(dist(p, q) < off + 0.02, "{seg} {at}: {p:?} {q:?} {off}");
+            }
+        }
+    }
 }

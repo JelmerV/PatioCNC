@@ -592,7 +592,7 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
         joints::exact::reliefs(l, dia, cut, relief, undercut).map_or_else(
             || {
                 joints::reliefs_with_undercut(l, dia, cut, op, relief, undercut)
-                    .map(|(made, n)| (joined(l, made), n))
+                    .map(|(made, n)| (joined(l, made, dia), n))
             },
             |(made, n)| Some((replaced(l, made), n)),
         )
@@ -689,7 +689,7 @@ fn replaced(of: &[&LoopData], made: Vec<Option<LoopData>>) -> Vec<PlanEdit> {
 
 /// The polylines an area with reliefs came to: one that is all that comes of one shape takes its place, and the others are new
 /// ones that have what was on those they came of.
-fn joined(of: &[&LoopData], made: Vec<LoopData>) -> Vec<PlanEdit> {
+fn joined(of: &[&LoopData], made: Vec<LoopData>, dia: f64) -> Vec<PlanEdit> {
     let from: Vec<Vec<ObjectId>> = made.iter().map(|m| made_from(m, of)).collect();
     let (mut edits, mut kept) = (vec![], vec![]);
     for l in of {
@@ -701,6 +701,7 @@ fn joined(of: &[&LoopData], made: Vec<LoopData>) -> Vec<PlanEdit> {
                 (shape.rc, shape.cr, shape.el, shape.fj) = (None, None, None, None);
                 shape.pts = made[k].pts.clone();
                 shape.number_as(l);
+                shape.renumber(shape.numbers().clone().of_area(dia));
                 edits.push(PlanEdit::Replace { id: l.id, shape });
                 kept.push(k);
             }

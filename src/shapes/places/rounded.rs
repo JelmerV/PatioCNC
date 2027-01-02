@@ -1,150 +1,121 @@
-//! Places on an outline with rounded corners and on the one it was made from ([`crate::model::Fillet`]), which says exactly what each
-//! part of it is: what is left of a side lies where it lay, and the two halves of a corner that was cut off are the halves of its arc.
-//! So a radius that is changed, or corners that are picked or let go, take every place there and back.
-use super::{following, same_edges, Line, Now, NO_LENGTH_MM};
-use crate::curve::{Along, Cornered};
+//! Places on an outline whose corners were cut and on the one it was made from. What made it says what each part of it is: what is left of
+//! a side lies where it lay, and the two halves of a corner that was cut off are the halves of its arc. So a radius that is changed, or
+//! corners that are picked or let go, take every place there and back, and none is looked for by where it lies. Rounded corners say it
+//! as long as the shape has them ([`crate::model::Fillet`]), others while the edit is written ([`Route`]).
+use super::{carried, following, same_edges, Now};
+use crate::curve::{Along, Contour, Knots};
 use crate::model::{Fillet, LoopData, Place};
 
-/// How far (mm) a node between an arc and what is left of a side may lie from that side as it is drawn.
-const NEAR_MM: f64 = 0.05;
-
-/// The outline a rounded one was made from, and how the two go along with each other.
+/// An outline with cut corners, the one it was made from, and how the two go along with each other.
 struct Rounded {
-    source: LoopData,
-    made: Cornered,
+    source: Contour,
+    made: Contour,
+    knots: Knots,
+    /// See [`crate::curve::Route`].
+    near: bool,
 }
 
 impl Rounded {
     fn of(l: &LoopData) -> Option<Self> {
-        let f = l.fillet()?;
-        let made = f.built_as(l.native()?.contour())?;
+        let n = l.native()?;
+        let made = n.contour().clone();
+        let (source, knots, near) = match (l.fillet(), n.route()) {
+            (Some(f), _) => (f.source().clone(), f.built_as(&made)?.knots, false),
+            (None, Some(r)) => (r.source.clone(), r.knots.clone(), r.near),
+            (None, None) => return None,
+        };
         Some(Rounded {
-            source: f.shape()?,
+            source,
             made,
+            knots,
+            near,
         })
     }
 
-    /// The places both have in order, along `source` and along `l`, which it is the rounding of.
-    fn knots(&self, source: &Line, l: &Line) -> Vec<[f64; 2]> {
-        let along = |line: &Line, at: &Along| {
-            let node = line.nodes.get(at.seg).map_or(line.len, |n| n.1);
-            let end = line.nodes.get(at.seg + 1).map_or(line.len, |n| n.1);
-            (node, end, node + at.t * (end - node))
+    /// Takes places of the outline it was made from to this one, or back when `back` is set.
+    fn way(&self, back: bool) -> impl Fn(Place) -> Now + '_ {
+        let way = self.knots.way([&self.source, &self.made], back);
+        let (from, to) = match back {
+            true => (&self.made, &self.source),
+            false => (&self.source, &self.made),
         };
-        let mut out: Vec<[f64; 2]> = vec![];
-        for [was, now] in &self.made.knots {
-            let (from, to, mut s) = along(source, was);
-            let mut t = along(l, now).2;
-            if was.t > 0.0 && was.t < 1.0 {
-                // (a parameter of a cubic is no length)
-                let near = source.on(from, to - from, l.at(t), NEAR_MM);
-                s = near.map_or(s, |x| x.0);
+        move |place| {
+            let seg = from.numbers().find(place.node, from.node_count());
+            let Some(seg) = seg.filter(|k| *k < from.segs.len()) else {
+                return Now::Gone;
+            };
+            let at = from.at_share(seg, place.at);
+            let (at, gone): (Along, bool) = match self.near && !back {
+                true => way.place_near(at),
+                false => way.place(at),
+            };
+            let now = Place::new(to.numbers().at(at.seg), to.share_at(at));
+            match gone {
+                true => Now::Moved(now),
+                false => Now::At(now),
             }
-            if let Some(last) = out.last() {
-                // (in order but for the place on a cubic, and each can begin at any of its nodes)
-                while source.closed() && s < last[0] - NEAR_MM.min(source.len / 2.0) {
-                    s += source.len;
-                }
-                s = s.max(last[0]);
-                while l.closed() && t < last[1] - NO_LENGTH_MM {
-                    t += l.len;
-                }
-            }
-            out.push([s, t]);
-        }
-        out
-    }
-
-    /// Where the place `s` of one of the two outlines is on the other, `from` and `to` in `knots`.
-    fn across(&self, knots: &[[f64; 2]], [a, b]: [&Line; 2], from: usize, s: f64) -> Now {
-        let to = 1 - from;
-        let (Some(first), Some(last)) = (knots.first(), knots.last()) else {
-            return Now::Gone;
-        };
-        // round a closed outline, on from the first knot
-        let s = match a.closed() && s < first[from] - NO_LENGTH_MM {
-            true => s + a.len,
-            false => s,
-        };
-        let next = |k: &[f64; 2]| {
-            let by = [a.len, b.len];
-            [0, 1].map(|i| k[i] + by[usize::from(i != from)])
-        };
-        let over = a.closed().then(|| next(first));
-        let all: Vec<[f64; 2]> = knots.iter().copied().chain(over).collect();
-        let k = all.partition_point(|x| x[from] <= s);
-        let (p, q) = match (k.checked_sub(1).map(|k| all[k]), all.get(k)) {
-            (Some(p), Some(q)) => (p, *q),
-            (Some(p), None) | (None, Some(&p)) => (p, p),
-            (None, None) => (*last, *last),
-        };
-        let (long, on) = (q[from] - p[from], q[to] - p[to]);
-        let share = if long > 0.0 {
-            (s - p[from]) / long
-        } else {
-            0.0
-        };
-        let place = b.place(p[to] + share.clamp(0.0, 1.0) * on);
-        // it was on a side that is gone between two corners
-        match on < NO_LENGTH_MM && long > NO_LENGTH_MM && share > 0.0 && share < 1.0 {
-            true => Now::Moved(place),
-            false => Now::At(place),
-        }
-    }
-
-    /// The place `place` of `l` on the outline it was made from, or the other way round when `back` is not set.
-    fn now(&self, l: &LoopData, place: Place, back: bool) -> Now {
-        let (Some(source), Some(made)) = (Line::of(&self.source, false), Line::of(l, false)) else {
-            return Now::Gone;
-        };
-        let knots = self.knots(&source, &made);
-        let (lines, from) = match back {
-            true => ([&made, &source], 1),
-            false => ([&source, &made], 0),
-        };
-        match lines[0].along(place, false) {
-            Some(s) => self.across(&knots, lines, from, s),
-            None => Now::Gone,
         }
     }
 }
 
-/// [`following`] for an edit that rounded the corners of `old` or rounded them otherwise. None: it is no such edit.
-pub(super) fn follow(old: &LoopData, new: &LoopData) -> Option<impl Fn(Place) -> Now> {
-    let to = Rounded::of(new)?;
-    let from = Rounded::of(old).filter(|from| {
-        let (a, b) = (to.source.numbers(), from.source.numbers());
-        a.same_outline(b)
-    });
-    let (old, new) = (old.clone(), new.clone());
-    Some(move |place| {
-        let on = match &from {
-            Some(from) => from.now(&old, place, true),
-            None => Now::At(place),
-        };
-        let (moved, on) = match on {
-            Now::At(p) => (false, p),
-            Now::Moved(p) => (true, p),
-            Now::Gone => return Now::Gone,
-        };
-        let was = from.as_ref().map_or(&old, |f| &f.source);
-        let now = match same_edges(was, &to.source) {
-            true => Now::At(on),
-            false => following(was, &to.source, |now| now(on)),
-        };
-        let then = match now {
-            Now::At(p) => to.now(&new, p, false),
-            Now::Moved(p) => match to.now(&new, p, false) {
-                Now::At(p) => Now::Moved(p),
-                other => other,
-            },
-            Now::Gone => Now::Gone,
-        };
-        match then {
-            Now::At(p) if moved => Now::Moved(p),
-            then => then,
+/// Takes places of `old` to `source`, when that is its outline, or the curve that an edit of it begins with.
+fn to_source(old: &LoopData, source: &Contour) -> Option<impl Fn(Place) -> Option<Place>> {
+    let is = |l: &LoopData| {
+        l.native().is_some_and(|n| {
+            let c = n.contour();
+            let (a, b) = (c.numbers(), source.numbers());
+            let same = c.closed == source.closed && c.node_count() == source.node_count();
+            same && a == b && a.same_outline(b) && !a.turned_from(b)
+        })
+    };
+    let drawn = (!old.is_native()).then(|| carried::curve(old)).flatten();
+    is(drawn.as_ref().unwrap_or(old)).then(|| {
+        let old = old.clone();
+        move |place| match &drawn {
+            Some(curve) => carried::on_curve(&old, curve, place),
+            None => Some(place),
         }
     })
+}
+
+/// `now`, and where `to` takes that.
+fn then(now: Now, to: impl Fn(Place) -> Now) -> Now {
+    match now {
+        Now::At(p) => to(p),
+        Now::Moved(p) => match to(p) {
+            Now::At(p) => Now::Moved(p),
+            other => other,
+        },
+        Now::Gone => Now::Gone,
+    }
+}
+
+/// [`following`] for an edit that cut the corners of `old`, or cut them otherwise. None: it is no such edit.
+pub(super) fn follow(old: &LoopData, new: &LoopData) -> Option<Box<dyn Fn(Place) -> Now>> {
+    let to = Rounded::of(new)?;
+    if let Some(on) = to_source(old, &to.source) {
+        return Some(Box::new(move |place| {
+            on(place).map_or(Now::Gone, |place| to.way(false)(place))
+        }));
+    }
+    let source = new.fillet()?.shape()?;
+    let from = Rounded::of(old).filter(|_| old.fillet().is_some());
+    let from = from.filter(|from| to.source.numbers().same_outline(from.source.numbers()));
+    let was = match &from {
+        Some(_) => old.fillet()?.shape()?,
+        None => old.clone(),
+    };
+    Some(Box::new(move |place| {
+        let on = match &from {
+            Some(from) => from.way(true)(place),
+            None => Now::At(place),
+        };
+        let on = then(on, |place| match same_edges(&was, &source) {
+            true => Now::At(place),
+            false => following(&was, &source, |now| now(place)),
+        });
+        then(on, |place| to.way(false)(place))
+    }))
 }
 
 impl Fillet {

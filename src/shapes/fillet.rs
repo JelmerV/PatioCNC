@@ -2,7 +2,7 @@
 //! polyline is lifted to a curve first. A rounded shape keeps the outline it was made from, so its radius can be changed later
 //! ([`Fillet`]).
 use super::{corner_radius, is_round, CornerKind};
-use crate::curve::{Contour, CornerCut, Cornered};
+use crate::curve::{Contour, CornerCut, Cornered, Route};
 use crate::model::{Fillet, LoopData};
 use std::collections::BTreeSet;
 
@@ -41,8 +41,14 @@ pub fn round_corners_at(
     }
     let (mut out, made) = cut(l, kind, size, only)?;
     if kind == CornerKind::Chamfer {
-        let ce = out.native()?.error_bound();
-        out.set_native(made.contour.clone(), ce).ok()?;
+        let n = out.native()?;
+        let route = Route {
+            source: n.contour().clone(),
+            knots: made.knots,
+            near: false,
+        };
+        let ce = n.error_bound();
+        out.set_cut(made.contour, ce, route).ok()?;
         return Some((out, made.done, made.limited));
     }
     let corners = only.map(|c| c.iter().copied().collect());

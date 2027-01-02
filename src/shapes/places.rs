@@ -27,6 +27,13 @@ type P = [f64; 2];
 const ON_MM: f64 = 0.007;
 /// A node this near (mm) to where it was did not move: two roundings.
 const STILL_MM: f64 = 0.003;
+/// How far (mm) a place may be from the outline of an area that its shape went into; farther from it, its part was cut away. One that is
+/// a polyline lies within 0.01 mm of the curves it was made from.
+pub(crate) const REACH_MM: f64 = 0.1;
+/// How far (mm) the outline of an area is at most from the part of a shape that it has: both are drawn within 0.005 mm of a curve.
+const LAID_MM: f64 = 0.012;
+/// How many steps the end of what an area does not have of an outline is looked for.
+const MOST_STEPS: usize = 5_000;
 /// An outline without any node of the old one that has less than this part of it, where it was or at another size, is another one.
 const SAME_OUTLINE: f64 = 0.2;
 /// Shorter than this (mm), a stretch has no length.
@@ -263,6 +270,10 @@ pub(crate) fn following<R>(
         let found: &Option<Stretches> = found.get_or_init(|| Stretches::new(old, new));
         found.as_ref().map_or(Now::Gone, |s| s.now(place))
     };
+    let (was, now) = (held(old).1, held(new).1);
+    if let Some(by) = now.area_from(was).filter(|_| now.same_outline(was)) {
+        return each(&|place| laid(old, new, place, on(place), by));
+    }
     // the curve of an older shape comes first, and the edit is one of that
     let Some(curve) = as_curve(old, new) else {
         return each(&on);
@@ -272,6 +283,70 @@ pub(crate) fn following<R>(
         Some(Now::At(p)) => then.as_ref().map_or(Now::Gone, |s| s.now(p)),
         _ => on(place),
     })
+}
+
+/// Where `place` of `old` is on `new`, the outline of an area that was made of it and has reliefs at corners, each no wider than `by`.
+/// The order of the nodes says it (`now`), but not where the outline meets itself: an area has no such order, so there it is looked for.
+/// What was beside a corner goes to the nearest of its relief, and from a part that the area does not have it is moved along.
+fn laid(old: &LoopData, new: &LoopData, place: Place, now: Now, by: f64) -> Now {
+    let (Some(line), Some(edges)) = (Line::of(old, false), Edges::of(new)) else {
+        return now;
+    };
+    let Some(s) = line.along(place, false) else {
+        return now;
+    };
+    let p = line.at(s);
+    let near = |p: P, most: f64| edges.nearest(p).filter(|n| n.2 <= most).map(|n| n.0);
+    if let Some(near) = near(p, LAID_MM) {
+        let on = now.place().and_then(|now| point_at(new, &now));
+        return match on.is_some_and(|q| far(p, q.0) <= 2.0 * LAID_MM) {
+            true => now,
+            false => Now::At(near),
+        };
+    }
+    if let Some(near) = near(p, REACH_MM) {
+        return Now::At(near);
+    }
+    // the ends of what is gone, along the old outline: as far on as the new one is away, it has none of it
+    let end = |way: f64| {
+        let near = |k: f64| near(line.at(s + way * k), LAID_MM);
+        let (mut before, mut gone) = (0.0, 0.0);
+        for _ in 0..MOST_STEPS {
+            let (_, _, off) = edges.nearest(line.at(s + way * gone))?;
+            if off <= LAID_MM {
+                // the same one from wherever it is looked for
+                for _ in 0..40 {
+                    let mid = (before + gone) / 2.0;
+                    *(if near(mid).is_some() {
+                        &mut gone
+                    } else {
+                        &mut before
+                    }) = mid;
+                }
+                return Some((gone, near(gone)?));
+            }
+            before = gone;
+            gone += off - LAID_MM / 2.0;
+            let left = if way > 0.0 { line.len - s } else { s };
+            if gone > if line.closed() { line.len } else { left } {
+                break;
+            }
+        }
+        None
+    };
+    // (a few reliefs can be one)
+    let on = |q| point_at(new, &q).is_some_and(|q| far(p, q.0) <= by);
+    let beside = matches!(now, Now::At(q) if on(q));
+    match (end(1.0), end(-1.0)) {
+        (Some(a), Some(b)) if a.0 + b.0 <= by * if beside { 6.0 } else { 2.0 } + 4.0 * LAID_MM => {
+            // (when nothing is left of its edge it has moved)
+            let near = near(p, by).filter(|_| !matches!(now, Now::Moved(_)));
+            near.map_or(Now::Moved(a.1), Now::At)
+        }
+        (Some(a), Some(b)) if b.0 < a.0 => Now::Moved(b.1),
+        (Some(x), _) | (None, Some(x)) => Now::Moved(x.1),
+        (None, None) => now.place().map_or(Now::Gone, Now::Moved),
+    }
 }
 
 /// The curve that the first edit of the circle, ellipse or rounded rectangle `old` of an older project began with, when `new` was made
@@ -563,8 +638,6 @@ pub(crate) struct Stretches<'a> {
     both: Vec<(f64, f64)>,
     /// The only stretch when they have none, once that was asked.
     whole: OnceCell<Run>,
-    /// Whether corners were cut off and nothing else was done, once that was asked.
-    is_cut: OnceCell<bool>,
 }
 
 impl<'a> Stretches<'a> {
@@ -627,7 +700,6 @@ impl<'a> Stretches<'a> {
             by_share: false,
             both: vec![],
             whole: OnceCell::new(),
-            is_cut: OnceCell::new(),
         };
         out.both = out.in_order(both);
         let (was, now) = (out.old.e.numbers, out.new.e.numbers);
@@ -744,22 +816,6 @@ impl<'a> Stretches<'a> {
         sized.filter(|r| r.long(self) > least).unwrap_or(still)
     }
 
-    /// The nearest to the place `s` of the old outline on the new one from `from` to `to`, when corners were cut off: all nodes lie on
-    /// the old outline then, and some are new.
-    fn cut(&self, s: f64, from: f64, to: f64) -> Option<f64> {
-        let (old, new) = (&self.old, &self.new);
-        let is_cut = || {
-            let has = |n: &(u32, f64)| old.e.index(n.0).is_some();
-            let on = |n: &(u32, f64)| old.on(0.0, old.len, new.at(n.1), ON_MM).is_some();
-            // (a drawn rectangle with another radius is no such edit: its places keep their share)
-            let drawn = new.e.l.native().is_some_and(|n| n.primitive().is_some());
-            !drawn && !new.nodes.iter().all(has) && new.nodes.iter().all(on)
-        };
-        let is_cut = *self.is_cut.get_or_init(is_cut);
-        let near = is_cut.then(|| new.on(from, to - from, old.at(s), new.len))?;
-        near.map(|x| x.0)
-    }
-
     /// The stretch between two nodes still there that has the place `s` of the old outline.
     fn run(&self, s: f64) -> Run {
         let (old, new) = (&self.old, &self.new);
@@ -855,7 +911,6 @@ impl Run {
         if whole {
             // nothing of the outline is left: the same share of the way round
             let t = s / of.old.len.max(1e-9) * of.new.len;
-            let t = of.cut(s, 0.0, of.new.len).unwrap_or(t);
             return Now::Moved(of.new.place(t));
         }
         let k = same.partition_point(|x| x.0 <= s);
@@ -901,7 +956,6 @@ impl Run {
                 return Now::Moved(of.new.place(share));
             }
         }
-        let share = of.cut(s, t, u).unwrap_or(share);
         // an outline with hardly anything of the old one is another one, which only touches it
         match of.both.is_empty() && self.long(of) < SAME_OUTLINE * of.old.len {
             true => Now::Moved(of.new.place(share)),

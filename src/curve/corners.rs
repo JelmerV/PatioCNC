@@ -9,8 +9,8 @@ mod boxes;
 use super::nodes::nearest_on;
 use super::ops::split_seg;
 use super::{
-    arc_geom, cross, dist, len, seg_deriv, seg_eval, seg_tangent, sub, unit, Along, Contour, Pt,
-    Seg, MIN_LEN_MM,
+    arc_geom, cross, dist, len, seg_deriv, seg_eval, seg_tangent, sub, unit, Along, Contour, Knots,
+    Pt, Seg, MIN_LEN_MM,
 };
 use boxes::Boxes;
 use std::f64::consts::{PI, TAU};
@@ -50,9 +50,9 @@ pub struct Cornered {
     pub from: Vec<Origin>,
     /// The segments in the place of the corners.
     pub joins: Vec<usize>,
-    /// The places of the outline it was made from and where they are on `contour`, in its order: between two of them the one goes along
-    /// with the other, by length. A corner is at the middle of what is in its place.
-    pub knots: Vec<[Along; 2]>,
+    /// The places of the outline it was made from and where they are on `contour`, in its order. A corner is at the middle of what is in
+    /// its place.
+    pub(crate) knots: Knots,
     /// The corners cut, and those of them that had to be made smaller.
     pub done: usize,
     pub limited: usize,
@@ -78,12 +78,7 @@ impl Cornered {
             contour,
             from: (0..count).map(|k| self.from[at(k)]).collect(),
             joins,
-            knots: (self.knots.iter())
-                .map(|[was, now]| {
-                    let seg = (now.seg + count - first) % count;
-                    [*was, Along { seg, ..*now }]
-                })
-                .collect(),
+            knots: self.knots.begun_at(first, count),
             ..self
         }
     }
@@ -145,8 +140,10 @@ struct Touch {
 
 /// A corner that is cut, or any other stretch that something else comes in the place of: where at both ends, and what joins the two.
 pub(super) struct Done {
-    /// Its number among those that are cut.
+    /// Its number among those that are cut: of a corner, its node.
     pub node: usize,
+    /// Whether it is a corner, which goes to the middle of what joins the two.
+    pub corner: bool,
     pub cuts: [Cut; 2],
     pub join: Vec<Seg>,
     pub limited: bool,
@@ -171,7 +168,7 @@ fn reversed(from: Pt, s: &Seg) -> (Pt, Seg) {
 }
 
 /// The length of a segment from its start to the parameter `t`.
-fn seg_len(from: Pt, s: &Seg, t: f64) -> f64 {
+pub(super) fn seg_len(from: Pt, s: &Seg, t: f64) -> f64 {
     match *s {
         Seg::Line { to } => dist(from, to) * t,
         Seg::Arc { to, bulge } => {
@@ -207,7 +204,7 @@ fn seg_len(from: Pt, s: &Seg, t: f64) -> f64 {
 }
 
 /// The parameter a length `want` along a segment of length `whole`.
-fn at_len(from: Pt, s: &Seg, whole: f64, want: f64) -> f64 {
+pub(super) fn at_len(from: Pt, s: &Seg, whole: f64, want: f64) -> f64 {
     let share = (want / whole).clamp(0.0, 1.0);
     if !matches!(s, Seg::Cubic { .. }) || share <= 0.0 || share >= 1.0 {
         return share;
@@ -571,6 +568,7 @@ impl Corner {
         let arc = Contour::of(from, vec![join], false);
         (least >= LEAST_MM && arc.validate().is_ok()).then_some(Done {
             node: self.node,
+            corner: true,
             cuts: circle.cuts,
             join: vec![join],
             limited,
@@ -584,6 +582,7 @@ impl Corner {
         let to = cuts[1].p;
         (t >= LEAST_MM && dist(cuts[0].p, to) >= LEAST_MM / 10.0).then_some(Done {
             node: self.node,
+            corner: true,
             cuts,
             join: vec![Seg::Line { to }],
             limited: t < size - 1e-9,
@@ -886,14 +885,14 @@ impl Contour {
                     Along { seg, t }
                 });
                 knots.push([was, now]);
-                if o.n == 2 && o.k == 0 {
+                if o.n == 2 && o.k == 0 && corner.is_some_and(|d| d.corner) {
                     knots.push([node(o.node, segs), Along { t: 0.5, ..now }]);
                 }
             }
         }
         Some(Cornered {
             contour,
-            knots,
+            knots: Knots(knots),
             joins: (0..count).filter(|&k| round[k].joins).collect(),
             from,
             done: done.len(),

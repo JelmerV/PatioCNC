@@ -1,7 +1,7 @@
 //! Corner reliefs on curve shapes: the outline goes round each one on true arcs, and what is left of it stays what it was, with its
 //! nodes ([`Contour::with_slot`]). Where that does not work, the area does it with polylines (`reliefs_with_undercut`).
 use super::{is_corner, relief_at, Cut, Relief, HAIR_MM};
-use crate::curve::{cross, dist, Contour, CrossLimits, Pt, Seg, Slot};
+use crate::curve::{cross, dist, Contour, CrossLimits, Knots, Pt, Route, Seg, Slot};
 use crate::model::LoopData;
 use crate::shapes;
 
@@ -38,7 +38,7 @@ pub(crate) fn reliefs(
     if !were.iter().all(|c| alone(c)) || !apart(&were) {
         return None;
     }
-    let mut made: Vec<Option<Contour>> = vec![];
+    let mut made: Vec<Option<(Contour, Knots)>> = vec![];
     let mut cuts: Vec<Vec<Slot>> = vec![];
     let mut count = 0;
     for (i, c) in were.iter().enumerate() {
@@ -48,14 +48,18 @@ pub(crate) fn reliefs(
             .filter(|(_, o)| shapes::point_in_loop(o, c.start))
             .count();
         let left = (c.signed_area() > 0.0) == (depth % 2 == 0);
-        let mut now: Option<Contour> = None;
+        let mut now: Option<(Contour, Knots)> = None;
         let all = slots(c, left, r, cut, style, undercut);
         let open = left == (cut == Cut::Inside);
         for slot in &all {
-            let at = now.as_ref().unwrap_or(c);
+            let at = now.as_ref().map_or(*c, |n| &n.0);
             match at.with_slot(slot, left, cut == Cut::Inside) {
                 Some(next) => {
-                    now = Some(next);
+                    let knots = match &now {
+                        Some((mid, was)) => was.then(&next.knots, [c, mid, &next.contour]),
+                        None => next.knots,
+                    };
+                    now = Some((next.contour, knots));
                     count += 1;
                 }
                 None if is_open(at, slot, open)? => {}
@@ -66,7 +70,7 @@ pub(crate) fn reliefs(
         cuts.push(all);
     }
     let all: Vec<&Contour> = (made.iter().zip(&were))
-        .map(|(m, w)| m.as_ref().unwrap_or(w))
+        .map(|(m, w)| m.as_ref().map_or(*w, |m| &m.0))
         .collect();
     let meets = |(i, cuts): (usize, &Vec<Slot>)| {
         let mut others = all.iter().enumerate().filter(|(j, _)| *j != i);
@@ -76,9 +80,17 @@ pub(crate) fn reliefs(
         return None;
     }
     let out = shapes.iter().zip(&made).map(|(l, m)| {
-        let Some(c) = m else { return Some(None) };
-        let (mut l, ce) = (l.clone(), l.native()?.error_bound());
-        l.set_native(c.clone(), ce).ok()?;
+        let Some((c, knots)) = m else {
+            return Some(None);
+        };
+        let (mut l, n) = (l.clone(), l.native()?);
+        let route = Route {
+            source: n.contour().clone(),
+            knots: knots.clone(),
+            near: true,
+        };
+        let ce = n.error_bound();
+        l.set_cut(c.clone(), ce, route).ok()?;
         Some(Some(l))
     });
     Some((out.collect::<Option<_>>()?, count))

@@ -39,6 +39,7 @@ mod coincident;
 mod copies_of_groups;
 mod corner_relief;
 mod corner_slow;
+mod corners_crossing_itself;
 mod curve_baseline;
 mod curve_cleanup;
 mod curve_corners;

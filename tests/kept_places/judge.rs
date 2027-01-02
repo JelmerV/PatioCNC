@@ -178,6 +178,30 @@ impl Wanted {
         }
     }
 
+    /// A place on a part that the area does not have can have moved along to where that part ends, and one on a part that it has is there.
+    fn or_at_an_end(&mut self, old: &Seen, new: &Seen) {
+        let end = |p: P| match new.line.on(p).1 > CHANGED {
+            true => old.line.end_of_gone(old.line.on(p).0, &new.line),
+            false => Some(p),
+        };
+        let there = |was: &(OperationId, P)| {
+            let p = end(was.1)?;
+            let mut all = new.tabs.iter();
+            all.find(|t| t.0 == was.0 && far(t.1, p) < CHANGED)
+        };
+        if old.tabs.len() == self.tabs.len() {
+            let all = old.tabs.iter().zip(&mut self.tabs);
+            all.for_each(|(was, w)| w.1 = there(was).map_or(w.1, |t| t.1));
+        } else if old.tabs.iter().all(|t| there(t).is_some()) {
+            self.tabs = new.tabs.iter().map(|t| (t.0, t.1, SAME)).collect();
+        }
+        if let (Some(p), Some(w), Some(q)) = (old.start, &mut self.start, new.start) {
+            if end(p).is_some_and(|p| far(p, q) < CHANGED) {
+                w.0 = q;
+            }
+        }
+    }
+
     fn check(&self, a: &Seen, ops: &BTreeSet<OperationId>, made: Option<Maker>) -> Vec<Fault> {
         let mut bad = vec![];
         let mut fault = |what, wrong, text: String| {
@@ -533,6 +557,7 @@ pub fn judge(
             want.tolerate(f64::INFINITY);
         }
         if did.joined && did.said {
+            want.or_at_an_end(b, &after[k]);
             let on = |i: &usize| {
                 let p = b.line.at(b.line.len() * *i as f64 / 100.0);
                 after[k].line.on(p).1 < SAME
@@ -591,7 +616,14 @@ pub fn judge(
         if still || did.sized || made_by == Some(Maker::Fillet) {
             want.or_still(b, &after[k], false);
         }
-        if still && b.tabs == after[k].tabs && b.start == after[k].start {
+        // (a relief goes through its corner: what was there still is, though its side can be gone)
+        let least = if did.recut { CHANGED } else { 1e-9 };
+        let tabs = || b.tabs.iter().zip(&after[k].tabs);
+        let as_many = b.tabs.len() == after[k].tabs.len();
+        let tabs = as_many && tabs().all(|(a, b)| a.0 == b.0 && far(a.1, b.1) < least);
+        let starts = b.start.zip(after[k].start);
+        let start = starts.map_or(b.start == after[k].start, |(a, b)| far(a, b) < least);
+        if still && tabs && start {
             // (on an outline that runs over itself it can seem to have moved)
             say = say.filter(|s| *s == What::Corner);
         }

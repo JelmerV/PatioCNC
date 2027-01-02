@@ -1,6 +1,6 @@
 //! An outline with the slot of a round cutter added to it or taken out of it: where it runs through the slot it goes round that on true
 //! arcs instead, and everything else stays as it was.
-use super::corners::{Cut, Done};
+use super::corners::{Cornered, Cut, Done};
 use super::ops::split_seg;
 use super::{arc_geom, dist, seg_eval, Along, Contour, CrossLimits, Meet, Pt, Seg, MIN_LEN_MM};
 
@@ -103,7 +103,7 @@ impl Contour {
     /// This closed outline with `slot` added to the area on its left side, or on its right side when `left` is not set, or taken out of
     /// that area (`add` not set). `None` when the slot changes nothing, when one outline without a hole does not say what comes of it,
     /// when the two run along each other, and when the places found where they cross do not tell where the outline runs in the slot.
-    pub fn with_slot(&self, slot: &Slot, left: bool, add: bool) -> Option<Contour> {
+    pub fn with_slot(&self, slot: &Slot, left: bool, add: bool) -> Option<Cornered> {
         let edge = slot.edge()?;
         let segs = self.segs.len();
         let met = (self.crossings(&edge, CrossLimits::default(), &|| false)).ok()?;
@@ -183,6 +183,7 @@ impl Contour {
             };
             done.push(Done {
                 node: done.len(),
+                corner: false,
                 cuts: [self.before(cut(&a)), self.after(cut(&b))],
                 join: way(&edge, a.edge, to, forward, b.p),
                 limited: false,
@@ -194,10 +195,9 @@ impl Contour {
             let over = |d: &Done| at(&d.cuts[1]) < at(&d.cuts[0]);
             (over(x).cmp(&over(y))).then(at(&x.cuts[0]).total_cmp(&at(&y.cuts[0])))
         });
-        let c = self.cut_at(&done)?.contour;
-        c.self_crossings(CrossLimits::default(), &|| false)
-            .is_ok_and(|all| all.is_empty())
-            .then_some(c)
+        let made = self.cut_at(&done)?;
+        let met = (made.contour).self_crossings(CrossLimits::default(), &|| false);
+        met.is_ok_and(|all| all.is_empty()).then_some(made)
     }
 }
 

@@ -6,7 +6,7 @@ use crate::document::edit::{Change, ListEdit};
 use crate::ids::{ObjectId, OperationId};
 use crate::model::{LoopData, Operation, PartDef, Place, ProjectData};
 use crate::parts::{regroup::first_places, to_local, to_world};
-use crate::shapes::{keep::REACH_MM, places};
+use crate::shapes::places::{self, REACH_MM};
 use std::cmp::Ordering::Equal;
 use std::collections::{BTreeMap, HashMap, HashSet};
 

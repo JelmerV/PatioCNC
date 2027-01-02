@@ -86,6 +86,25 @@ impl Line {
         best
     }
 
+    /// When the place `s` is on a part that `new` does not have: where that ends, along this outline by the shorter way.
+    pub fn end_of_gone(&self, s: f64, new: &Line) -> Option<P> {
+        let end = |way: f64| {
+            let mut gone = 0.0;
+            while gone < self.len() {
+                let p = self.at(s + way * gone);
+                let off = new.on(p).1;
+                if off < 0.01 {
+                    return Some((gone, p));
+                }
+                // (as far on as that is away, there is nothing of it)
+                gone += off - 0.005;
+            }
+            None
+        };
+        let ends = end(1.0).into_iter().chain(end(-1.0));
+        ends.min_by(|a, b| a.0.total_cmp(&b.0)).map(|e| e.1)
+    }
+
     /// The same on its piece `k` alone.
     fn on_piece(&self, k: usize, p: P) -> (f64, f64) {
         let (a, b) = (self.pts[k], self.pts[(k + 1) % self.pts.len()]);

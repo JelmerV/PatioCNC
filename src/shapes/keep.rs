@@ -3,7 +3,9 @@
 //! calls [`Succession::carry`]. What a place becomes on the same shape with another outline is worked out in [`super::places`]; a shape
 //! on the drawing that goes on under its id needs nothing here, as the document follows it (`document::places`).
 use super::nearest_on_loop;
-use super::places::{as_curve_of, cut, following, moved_to, nearest, one_pass, point_at, Now};
+use super::places::{
+    as_curve_of, cut, following, moved_to, nearest, one_pass, point_at, Now, REACH_MM,
+};
 use crate::curve::Moves;
 use crate::ids::ObjectId;
 use crate::model::{LoopData, Operation, Place, ProjectData, TabPt};
@@ -13,9 +15,6 @@ type P = [f64; 2];
 /// What became of places on shapes that go on under their ids.
 type Went = HashMap<ObjectId, Vec<(Place, Now)>>;
 
-/// How far (mm) a place may be from the outline that came of its shape and others; farther from all, its part was cut away. One that is
-/// a polyline lies within 0.01 mm of the curves it was made from.
-pub(crate) const REACH_MM: f64 = 0.1;
 /// Two tabs this near each other (mm) are at one place.
 const ON_MM: f64 = 0.01;
 

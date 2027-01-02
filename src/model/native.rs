@@ -21,7 +21,7 @@
 use super::points::{runs_back, same_places};
 use super::LoopData;
 use crate::curve::primitive::Primitive;
-use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Seg};
+use crate::curve::{Affine, Contour, LowerError, LowerLimits, Numbers, Route, Seg};
 use crate::i18n;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -290,6 +290,25 @@ pub struct Native {
     pr: Option<Primitive>,
     /// What its corners were rounded with ([`LoopData::set_fillet`]); every other way to set a contour leaves none.
     fillet: Option<Box<Fillet>>,
+    /// What an edit just made it of ([`LoopData::set_cut`]).
+    route: Came,
+}
+
+/// What an edit made an outline of and where each part of that went, for the places on it. It is there until the document has the edit,
+/// says nothing of the shape itself and is neither saved nor compared.
+#[derive(Clone, Default)]
+struct Came(Option<Arc<Route>>);
+
+impl PartialEq for Came {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl std::fmt::Debug for Came {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("-")
+    }
 }
 
 impl Native {
@@ -308,6 +327,10 @@ impl Native {
     /// The accumulated bound (mm) of the approximations made since the shape was authored or imported; `None` = exact.
     pub fn error_bound(&self) -> Option<f64> {
         self.ce
+    }
+    /// What an edit just made it of.
+    pub(crate) fn route(&self) -> Option<&Route> {
+        self.route.0.as_deref()
     }
     /// The primitive this shape is: the contour is what the record builds. `None` = a plain path.
     pub fn primitive(&self) -> Option<&Primitive> {
@@ -369,9 +392,49 @@ impl LoopData {
             at,
             pr: None,
             fillet: None,
+            route: Came::default(),
         });
         self.pts = crate::model::Points::new(pts);
         Ok(())
+    }
+
+    /// [`LoopData::set_native`] for an edit that cut parts of the outline away, which `route` says.
+    pub(crate) fn set_cut(
+        &mut self,
+        c: Contour,
+        ce: Option<f64>,
+        route: Route,
+    ) -> Result<(), NativeError> {
+        self.set_native(c, ce)?;
+        self.keep_route(Some(Arc::new(route)));
+        Ok(())
+    }
+
+    fn keep_route(&mut self, route: Option<Arc<Route>>) {
+        if let Some(n) = &mut self.cv {
+            n.route = Came(route);
+        }
+    }
+
+    /// Forget what the edit said that made the outline: the places on it are where they belong.
+    pub(crate) fn arrived(&mut self) {
+        self.keep_route(None);
+    }
+
+    /// What made the outline, when that is mapped by `m` now and turned round after that or not. A share of a length is not the same on
+    /// a shape that is stretched, which has none.
+    fn route_moved(&self, m: &Affine, reverse: bool) -> Option<Arc<Route>> {
+        let n = self.native()?;
+        let route = n.route.0.as_deref().filter(|_| m.is_similarity())?;
+        let (source, _) = route.source.transformed(m, TRANSFORM_TOL_MM).ok()?;
+        let route = Route {
+            source: source.contour,
+            ..route.clone()
+        };
+        Some(Arc::new(match reverse {
+            true => route.turned(&n.contour),
+            false => route,
+        }))
     }
 
     /// Map a native shape by `m` (mm), keeping it native. A primitive stays one when its own axes stay square to each other, and its
@@ -410,7 +473,12 @@ impl LoopData {
             (ce, _) => Some(ce.unwrap_or(0.0) + t.max_err_mm),
         };
         let fillet = self.fillet_moved(m, reverse);
-        self.set_with_fillet(c, ce, fillet).is_ok()
+        let route = self.route_moved(m, reverse);
+        let done = self.set_with_fillet(c, ce, fillet).is_ok();
+        if done {
+            self.keep_route(route);
+        }
+        done
     }
 
     /// A turned circle that is stretched gets the axes of its ellipse, and so other nodes than `was` had where `m` puts them.
@@ -442,7 +510,10 @@ impl LoopData {
             None => {
                 let (c, ce) = (n.contour.reversed().0, n.ce);
                 let fillet = self.fillet_moved(&Affine::IDENTITY, true);
-                self.set_with_fillet(c, ce, fillet)
+                let route = self.route_moved(&Affine::IDENTITY, true);
+                self.set_with_fillet(c, ce, fillet)?;
+                self.keep_route(route);
+                Ok(())
             }
         }
     }

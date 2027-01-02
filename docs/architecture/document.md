@@ -86,10 +86,14 @@
   is a little off and does not belong in a record: `generators::fit_joints::place` finds the exact one.
 - **A fillet** is a native shape that keeps the outline its corners were rounded from, the radius and, unless it is all of them, the
   numbers of the corners (`model::Fillet`, saved as `fillet` beside `cv`). `curve::corners` makes the arcs, and a file whose record does
-  not make the saved contour is refused (`model::native::fillet`). Another radius starts from the kept outline again. Places go between
-  the two outlines exactly (`shapes::places::rounded`). A similarity goes through the record; every other edit drops it, as above.
-  A dogbone keeps no record: `joints::exact` runs the outline round a slot (`Contour::with_slot`), and leaves shapes or reliefs that
-  meet to the polylines of `joints::reliefs_with_undercut`, which boxes and finger joints use too.
+  not make the saved contour is refused (`model::native::fillet`). Another radius starts from the kept outline again. A similarity goes
+  through the record; every other edit drops it, as above. A chamfer and a dogbone keep no record. `joints::exact` runs the outline
+  round a slot (`Contour::with_slot`), and leaves shapes or reliefs that meet to the polylines of `joints::reliefs_with_undercut`, which
+  boxes and finger joints use too.
+- **An edit that cuts corners says what became of each part** (`curve::Knots`), so a place on an outline that crosses itself is not looked
+  for by where it lies (`shapes::places::rounded`). A fillet's record gives the knots; a chamfer and a true-arc dogbone put them on the
+  new shape (`LoopData::set_cut`) until the document has the edit. The polylines of an area have no such order: there a place is looked
+  for where the order of the nodes does not put it where it was (`places::laid`), and the message counts what really went or moved.
 - **What a shape was drawn as** is asked with `shapes::drawn_as`, `is_rect`, `corner_radius` and `is_round`, which answer the same for a
   native primitive and for a legacy hint (`rc`, `el`, `cr`). Do not read the hints themselves. `shapes::Drawing` is the one source of a
   drawing tool's preview and of the shape it commits (`commands::curves::add_drawn`). `shapes::drawn_values` is what the inspector

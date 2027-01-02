@@ -1,11 +1,12 @@
-//! Outlines that cross themselves, with tabs on every part of them: a place on one is not known by where it lies alone.
+//! Outlines that cross themselves, with tabs on every part of them: a place on one is not known by where it lies alone. And those that say
+//! a point again.
 use super::drawing;
 use super::seen::{far, P};
 use super::Stage;
 use patiocnc_core::commands::{self, modify, scripted};
 use patiocnc_core::curve::Contour;
 use patiocnc_core::ids::ObjectId;
-use patiocnc_core::model::{LoopData, Place, TabPt};
+use patiocnc_core::model::{LoopData, Place, Points, TabPt};
 
 /// Adds one cubic with a loop in it or two that cross as a figure of eight, closed or not, as a curve or as a polyline, loose or in a
 /// group that was turned and mirrored. It has tabs on the loop and on the legs, and a start when it is closed.
@@ -41,6 +42,36 @@ pub fn crossing_itself(s: &mut Stage) -> Option<ObjectId> {
         new.drop_native();
     }
     new.ops = ops;
+    add(s, new, at)
+}
+
+/// Adds a closed polyline that says its first point one to three times more at its end, or once more at its start, with tabs and a
+/// start, loose or in such a group.
+pub fn closing_twice(s: &mut Stage) -> Option<ObjectId> {
+    let ops = s.r.of(&s.doc.data().loops)?.ops.clone();
+    let at = [s.r.from(-200.0, 400.0), s.r.from(-200.0, 400.0)];
+    let (n, turn) = (3 + s.r.below(5), s.r.from(0.0, 360.0));
+    let way = if s.r.chance(2) { 1.0 } else { -1.0 };
+    let corner = |k: usize| {
+        let a = (turn + way * 360.0 * k as f64 / n as f64).to_radians();
+        let far = s.r.from(30.0, 120.0);
+        [at[0] + far * a.cos(), at[1] + far * a.sin()]
+    };
+    let mut pts: Vec<P> = (0..n).map(corner).collect();
+    let mut new = patiocnc_core::shapes::new_poly(&pts, true, None)?;
+    pts.extend(vec![pts[0]; 1 + s.r.below(3)]);
+    if s.r.chance(3) {
+        pts.insert(0, pts[0]);
+    }
+    // (drawing one leaves them out; a file can have them)
+    let all = pts.iter().flatten().map(|v| (v * 1000.0).round() as i64);
+    new.pts = Points::new(all.collect());
+    new.ops = ops;
+    add(s, new, at)
+}
+
+/// Adds `new` with tabs and a start, loose or in a group that is mirrored and turned about `at`.
+fn add(s: &mut Stage, new: LoopData, at: P) -> Option<ObjectId> {
     let id = commands::add_shapes(&mut s.doc, None, vec![new])
         .ok()?
         .value[0];

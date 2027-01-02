@@ -415,7 +415,10 @@ pub fn tool_to_curve(s: &mut Stage) -> Option<Did> {
 /// A click of Trim on a shape, loose or in a group, that a new line or circle crosses at two places, or on that one.
 pub fn trimmed(s: &mut Stage) -> Option<Did> {
     if s.r.chance(4) {
-        let id = loops::crossing_itself(s)?;
+        let id = match s.r.chance(3) {
+            true => loops::closing_twice(s)?,
+            false => loops::crossing_itself(s)?,
+        };
         s.settled();
         return clicked(s, id).map(|cut| Did {
             cut: Some(cut),

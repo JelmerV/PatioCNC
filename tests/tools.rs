@@ -246,6 +246,9 @@ fn offset_plans_match_the_reference_and_command() {
         let mut new = doc();
         let p = plan(&new, &values(mm, inward, keep));
         commit(&mut new, &p).unwrap();
+        for (a, b) in new.data().loops.iter().zip(&old.data().loops) {
+            assert_eq!(a, b, "{mm} {inward} {keep}");
+        }
         assert_eq!(bare(&new), bare(&old), "{mm} {inward} {keep}");
         assert_eq!(new.selection(), old.selection());
         assert_eq!(new.history().undo_len(), 1);

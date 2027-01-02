@@ -863,8 +863,7 @@ fn to_outline(l: &LoopData, q: P) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// Offset's corner styles on a curve with corners (merged with main's #263): each makes a polyline, named, that Undo
-/// turns back into the curve. Along the curve the result stays the round offset within the lowering and the edit's
+/// Offset's corner styles on a curve with corners (merged with main's #263): each makes a curve. Along the curve the result stays the round offset within the lowering and the edit's
 /// tolerance (a mitre at every chord of the derived points missed it by 0.0136 mm on the U-turn, offset by
 /// 10 mm); only at the curve's two corners does it take the asked style: the mitre's point, the bevel's chord, the arc.
 #[test]

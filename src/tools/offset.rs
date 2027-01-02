@@ -379,7 +379,8 @@ fn in_place(d: &ProjectData, l: &LoopData, made: Beside, by: f64) -> Vec<LoopDat
     let all: Vec<&LoopData> = shapes.iter().collect();
     let first = l.start.and_then(|s| among(l, &all, by, s)).map(|f| f.0);
     let largest = || {
-        let area = |k: &usize| shapes::twice_area(&shapes[*k]).abs();
+        // (equal ones differ in the last digits)
+        let area = |k: &usize| (shapes::twice_area(&shapes[*k]).abs() * 1e6).round();
         (0..shapes.len())
             .rev()
             .max_by(|a, b| area(a).total_cmp(&area(b)))

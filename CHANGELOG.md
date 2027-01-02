@@ -26,12 +26,15 @@ which is not changed. PutiaCNC projects still open.
   also after you moved, turned or resized it.
 - **Drawn circles, ellipses and rounded corners are true curves**, so they can be cut with G2 and G3.
 - **Fillets and dogbones are true arcs**, and the shape stays a curve. A dogbone keeps the tabs, start and operations of its shape.
+- **Offset makes curves.** The offset of a slot is a slot. Without the originals it takes the place of its shape and keeps the operations, tabs
+  and start.
 - **Convert to curve** (*Modify → Curve*) turns imported and older outlines into curves, and can find the arcs in them.
 - **Trim keeps curves.** What is left of a circle, a slot or a freehand curve is an exact part of it. The pointer jumps to the same crossings.
 - **Edit points does more.** Drag a line or curve to bend it, make a node *Corner*, *Smooth* or *Symmetric*, and type the length and angle of
   a handle. It works on shapes of straight lines too.
 - **Manual tabs and the start point stay where you put them** when you edit, resize, turn, copy or round an outline, trim or join paths,
-  or change a text, a box or finger joints. When the part they are on goes, a message says how many tabs moved or went.
+  change a text, a box or finger joints, or put the plug of an inlay elsewhere. When the part they are on goes, a message says how many tabs
+  moved or went.
 - **A linked fillet stays on its corners** through every edit of its source, and keeps its tabs. When a corner goes, it goes on with the others.
 - **Layers and Objects are two lists.** Click a layer to select what is on it; drag in Objects to move shapes into or out of a group.
 - **A click takes the outline you touch**, no longer the empty inside of a shape. In Operations it takes the whole group, but one shape of an

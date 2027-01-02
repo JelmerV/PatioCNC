@@ -380,3 +380,66 @@ fn arcs_tighter_than_the_distance_leave_no_holes() {
         assert_eq!(out.len(), 1, "{join:?}");
     }
 }
+
+/// What the offsets of curves are by hand: a slot's a slot, and a cubic's within its bound of the exact one, both ways.
+#[test]
+fn offsets_are_the_exact_curves() {
+    use patiocnc_core::clip::OffsetJoin;
+    use patiocnc_core::curve::Seg;
+    let slot = |r: f64| {
+        Contour::new([0.0, -r])
+            .line([40.0, -r])
+            .arc([40.0, r], 1.0)
+            .line([0.0, r])
+            .arc([0.0, -r], 1.0)
+            .close()
+            .expect("a slot")
+    };
+    let (d, ids) = doc_with(vec![slot(10.0)]);
+    for by in [3.0, -3.0, -9.9] {
+        for join in [OffsetJoin::Round, OffsetJoin::Miter, OffsetJoin::Bevel] {
+            let out = shapes::offset_loop_with_join(shape(&d, ids[0]), by, join);
+            assert_eq!(out.len(), 1);
+            let n = out[0].native().expect("a curve");
+            assert_eq!(n.error_bound(), None);
+            let want = slot(10.0 + by);
+            for k in 0..4 {
+                let (p, q) = (n.contour().node(k).unwrap(), want.node(k).unwrap());
+                assert!((p[0] - q[0]).hypot(p[1] - q[1]) < 1e-9, "{by} {join:?}");
+            }
+            let is = n
+                .contour()
+                .segs
+                .iter()
+                .map(|s| matches!(s, Seg::Arc { .. }));
+            assert!(is.eq([false, true, false, true]));
+        }
+    }
+    // past its width nothing is left, as the kernel says
+    assert!(shapes::offset_loop(shape(&d, ids[0]), -10.5).is_empty());
+
+    let leaf = Contour::new([0.0, 0.0])
+        .cubic([10.0, -18.0], [40.0, -18.0], [60.0, 0.0])
+        .cubic([40.0, 25.0], [10.0, 25.0], [0.0, 0.0])
+        .close()
+        .expect("a leaf");
+    let (d, ids) = doc_with(vec![leaf.clone()]);
+    for by in [4.0, -4.0] {
+        let out = shapes::offset_loop(shape(&d, ids[0]), by);
+        assert_eq!(out.len(), 1);
+        let n = out[0].native().expect("a curve");
+        let bound = n.error_bound().expect("fitted");
+        assert!(bound <= 0.0011, "{bound}");
+        // the exact offset of the source at many of its points, but for the ends that are cut off at the tips
+        let c = n.contour();
+        for seg in 0..2 {
+            for i in 15..85 {
+                let u = f64::from(i) / 100.0;
+                let (p, t) = (leaf.eval(seg, u).unwrap(), leaf.tangent(seg, u).unwrap());
+                let q = [p[0] + by * t[1], p[1] - by * t[0]];
+                let off = c.nearest(q).expect("near").dist;
+                assert!(off <= bound + 1e-6, "{by} {seg} {u}: {off}");
+            }
+        }
+    }
+}

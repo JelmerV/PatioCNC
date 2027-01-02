@@ -72,13 +72,13 @@ Built in AC1a; the module's doc comment is the full statement.
 
 ### 4. Curve results from the polygon kernel
 
-For Offset and Combine. The kernel computes the result on the lowered points as today. Then, per result ring:
+For Offset and Combine. The kernel computes the result on the lowered points as today. Then, per result ring (`curve::recover`):
 
-1. Each run of result points is matched to the source segment it lies on (Combine) or lies at the offset distance from (Offset), as `toolpath::native_arcs` already does for an operation's walls (`apply_walls`).
-2. The run is replaced by the exact piece: the sub-segment between two crossings found by contract 3 (Combine), a parallel line or concentric arc (Offset of a line or arc), an arc about the corner (a round join), or cubics fitted to a cubic's offset with their bound added to `ce`.
-3. The assembled contour is checked against the kernel's ring: within `shapes::CURVE_EDIT_TOL_MM`, same winding, same count of rings. If any ring fails, the whole result is today's polyline, with today's notice.
+1. Every exact piece the ring can run along is laid out with the part of the source it comes from (`Source`): a parallel line, a concentric arc, an arc about a corner, cubics fitted to a cubic's offset with their bound added to `ce` (`curve::beside`), or for Combine the sources themselves. Each edge of the ring is matched to the pieces it lies on.
+2. Each piece ends where it meets the next: at a shared point, or at their exact crossing (contract 3) nearest the ring's own corner.
+3. The contour is checked against the ring: both ways within what the ring and its source were rounded and lowered by (so not within `CURVE_EDIT_TOL_MM` alone), same winding and area, no crossing of itself. If any ring fails, the whole result is today's polyline, with today's notice.
 
-So the kernel decides what exists and the curve math decides where it is. The result can never be topologically different from today's.
+So the kernel decides what exists and the curve math decides where it is. The result can never be topologically different from today's. A result remembers its `Source` parts (`curve::Sides`) until it is edited or saved: the places of the shape it replaces follow them, never the distance.
 
 ### 5. Node types
 
@@ -135,11 +135,10 @@ Every commit checks that all places exist. In tests a place that does not is a f
 
 | Until | What | Today |
 |---|---|---|
-| AC3c | Offset without the originals, an unlinked plug made again | tabs and start are lost |
-| AC3c | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round (an offset turned to another sheet: up to 80 mm off) |
+| AC3e | Linked Offset, linked plug and Tile Fill made again | with a tab on it: not made again, and not cut; the start keeps its part of the way round (an offset turned to another sheet: up to 80 mm off) |
 | AC3d | Combine | tabs and start are lost |
 
-Linked Offset waits because order is not enough for it. Its outline begins at the lowest corner, so with the source turned by 20 degrees it has as many points as before and another corner first. It needs the match of result edges to source edges, which AC3c builds (contract 4, step 1).
+Linked Offset waits because order is not enough for it. Its outline begins at the lowest corner, so with the source turned by 20 degrees it has as many points as before and another corner first. It needs the match of result edges to source edges that AC3c built (contract 4, step 1).
 
 **What went:** `u`, `v`, a group tab's `x`, `y`, the start fraction, `corners` and `point_count` in the file; `shapes/numbers.rs`, `points_at_nodes` and the conversions of tabs and starts in `parts/`, `arrays.rs` and the generators. What the exceptions use of `shapes/keep.rs` goes with them. PutiaCNC tabs, those of its Parts too, and starts are put on the nearest edge once, when the file is read (a row in `docs/legacy.md`). The format number goes up; earlier PatioCNC files are refused, and the projects in `website/gallery/` are converted once.
 
@@ -179,7 +178,7 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 ## Serial files and parallel boundaries
 
 - **One open contract at a time:** `src/model.rs`, `src/model/native.rs` and `src/persistence/`; `gui/src/app/actions.rs` and the locale files (one GUI increment at a time); `gui/src/canvas/` (AC4a, then AC4b).
-- **Parallel leaves:** `src/trim.rs` (AC3a); `src/shapes/fillet.rs` (AC3b); `src/shapes/offset.rs` and `src/shapes/linked_offset.rs` (AC3c); `src/tools/combine.rs` (AC3d). AC3a to AC3d each add rows to `tests/curve_tools.rs`: serialize those edits or give each increment its own test file.
+- **Parallel leaves:** `src/trim.rs` (AC3a); `src/shapes/fillet.rs` (AC3b); `src/shapes/offset.rs` (AC3c); `src/shapes/linked_offset.rs` (AC3e); `src/tools/combine.rs` (AC3d). AC3a to AC3d each add rows to `tests/curve_tools.rs`: serialize those edits or give each increment its own test file.
 - **Overlap with open PRs.** #324 (several sheets) is on `main` and took format 7, so this sprint has 8. Verify again at each claim.
 
 ## Ordered increments
@@ -193,14 +192,15 @@ All in Design, through `ACTIONS`, the Edit points session and the Path tool's en
 | AC2b | [Node ids](#7-node-ids-and-places): tabs, starts and picked corners name a node instead of a box, a fraction or a number | AC2a | L, two PRs |
 | AC3a | Trim and the crossing snap keep curves | AC1a, AC2b | M |
 | AC3b | Fillet, Chamfer, Dogbone and Linked Fillet make arcs | AC2b | M |
-| AC3c | Offset and Linked Offset keep curves | AD6, AC1a, AC2b | L |
+| AC3c | Offset keeps curves, with the recovery of contract 4 | AD6, AC1a, AC2b | L |
+| AC3e | Linked Offset and the linked plug keep curves; places on them and on Tile Fill | AC3c | M |
 | AC3d | Combine keeps curves | AD6, AC1a, AC3c (shares the recovery) | L |
 | AC4a | Edit points: first types, handles and bending; then refit, delete segment, break, join, several shapes | AC1b, AC2a | L, two increments |
 | AC4b | Path tool: step back, continue, tangent arc | AC4a | S |
 | AC5 | Text outlines, bitmap traces and generators make curve shapes | AD7 (answered), the V-carve speed-up, AC2a, #297 | M |
 | AC6 | Closeout: CAM note, documentation, the report on converting at load | all | S |
 
-AC3a–AC3d and the rest of AC4a can run side by side.
+AC3a–AC3e and the rest of AC4a can run side by side.
 
 ### Delivery in parts
 
@@ -248,14 +248,14 @@ Acceptance:  Off the exceptions list of contract 7. A filleted rectangle is four
 Verify:      shared contract
 ```
 
-### AC3c: Offset and Linked Offset keep curves
+### AC3c: Offset keeps curves
 
 ```text
-Scope:       With the inlay plug and Tile Fill, whose places follow here too (contract 7). The recovery of contract 4 for offsets: lines, concentric arcs, corner arcs, fitted cubics with their bound; Sharp and Bevel corners at the curve's real corners as today. Linked Offset gives a curve shape, a circle's a circle. Fallback and notice as today when a ring fails the check.
-Owns:        src/shapes/plug.rs, src/shapes/tile_fill.rs, src/shapes/offset.rs, src/shapes/linked_offset.rs, src/tools/offset.rs, src/curve/recover.rs (new, shared with AC3d), tests/offset_curves.rs. Overlap with open PRs: verify at claim.
+Scope:       The recovery of contract 4 for offsets: lines, concentric arcs, corner arcs, fitted cubics with their bound; Sharp and Bevel corners at the curve's real corners as today. A result goes on as its shape, with its places; so does an unlinked plug made again. Fallback and notice as today when a ring fails the check. Linked results and Tile Fill follow in AC3e, which also gives a turned linked offset, and a fillet of picked corners on a mirrored plate, their places in one step.
+Owns:        src/shapes/plug.rs, src/shapes/offset.rs, src/tools/offset.rs, src/curve/{beside,recover,sides}.rs (new, shared with AC3d), tests/offset_*.rs. AC3e: src/shapes/{linked_offset,tile_fill}.rs, src/shapes/linked/.
 Depends on:  AD6, AC1a, AC2b.
 Plan:        docs/plans/all-curves.md#4-curve-results-from-the-polygon-kernel
-Acceptance:  Off the exceptions list of contract 7. A slot offset outwards is two lines and two arcs, exact; inwards past its width gives what the kernel gives; a cubic's offset is within its reported bound of the analytic offset; every case of tests/offset_curves.rs still passes with a curve result or its recorded fallback; timing of a large offset within the 5 % rule against the parent. Golden drift: none.
+Acceptance:  Off the exceptions list of contract 7. A slot offset outwards is two lines and two arcs, exact; inwards past its width gives what the kernel gives; a cubic's offset is within its reported bound of the analytic offset; every case of tests/offset_curves.rs still passes with a curve result or its recorded fallback; timing of a large offset recorded (the recovery takes 2 to 4 times the kernel; no toolpath uses it). Golden drift: none.
 Verify:      shared contract
 ```
 

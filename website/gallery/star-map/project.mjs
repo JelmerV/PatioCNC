@@ -118,7 +118,7 @@ function notes(b, ops, sheets) {
     '',
     'Order of work',
     ...(inlay ? ['- Export one file per operation. Cut the Moon pocket and its plug, glue the plug in, let it dry and sand it flush. Leave the board clamped, or put it back on the same X0 Y0, measure how thick it is now, enter that in Job setup and export the other operations again: the small stars are under 1 mm deep. Z0 stays on the bed.'] : []),
-    '- Test the pin holes on scrap: rod and cutters vary, and the pins should press in. Finish the wood, tap the pins in with a drop of glue, then file or sand them flush.',
+    '- Test the pin holes on scrap: rod and tools vary, and the pins should press in. Finish the wood, tap the pins in with a drop of glue, then file or sand them flush.',
     '- Pale wax or filler in the small stars makes them show from across the room.',
     '',
     'Before cutting for real',

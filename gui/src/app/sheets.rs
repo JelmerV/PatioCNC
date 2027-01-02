@@ -365,13 +365,13 @@ impl App {
         let mut say = vec![];
         let n = effects.stopped.len();
         if n > 0 {
-            say.push(tr_nf(n as u64, "{sheet} is removed. {n} object that lay on it stays in the drawing and is no longer cut.", "{sheet} is removed. {n} objects that lay on it stay in the drawing and are no longer cut.", &[("sheet", &name)]));
+            say.push(tr_nf(n as u64, "{sheet} is deleted. {n} object that lay on it stays in the drawing and is no longer cut.", "{sheet} is deleted. {n} objects that lay on it stay in the drawing and are no longer cut.", &[("sheet", &name)]));
         }
         let n = effects.shifted.union(&effects.started).count();
         if several {
             say.extend(moved_note(&effects));
         } else if n > 0 {
-            say.push(tr_nf(n as u64, "{sheet} is removed. With one sheet everything is cut, so {n} object beside it is cut too.", "{sheet} is removed. With one sheet everything is cut, so {n} objects beside it are cut too.", &[("sheet", &name)]));
+            say.push(tr_nf(n as u64, "{sheet} is deleted. With one sheet everything is cut, so {n} object beside it is cut too.", "{sheet} is deleted. With one sheet everything is cut, so {n} objects beside it are cut too.", &[("sheet", &name)]));
         }
         say.extend(relief_note(self.doc.data(), &effects));
         self.say_of_sheets(say);

@@ -289,7 +289,7 @@ pub(super) fn wall_rows(
                     w,
                     &corner_names,
                     &[
-                        tr("Leave inside corners rounded to the cutter's radius"),
+                        tr("Leave inside corners rounded to the tool's radius"),
                         tr("Cut a small relief along the diagonal into each inside corner so a square part fits"),
                         tr("Cut a small relief straight into the longer wall at each inside corner, leaving the shorter wall untouched"),
                         tr("The same into the shorter wall. Beside a tenon that is the tenon itself: the part it goes into hides the relief, but the tenon loses some wood for the glue"),

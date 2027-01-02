@@ -602,19 +602,19 @@ pub fn compatible_cutter(d: &ProjectData, kind: OpKind) -> Reason {
     let pen = |t: &crate::model::Tool| t.shape == "pen";
     if kind == OpKind::Draw {
         (!d.tools.iter().any(pen)).then_some(n_(
-            "Choose a compatible cutter: add a pen to the tool library",
+            "Choose a compatible tool: add a pen to the tool library",
         ))
     } else if kind == OpKind::Bore {
         (!d.tools.iter().any(|t| kind.tool_fits(t))).then_some(n_(
-            "Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library",
+            "Choose a compatible tool: Bore needs a flat end mill, add one to the tool library",
         ))
     } else if kind == OpKind::Chamfer {
         (!d.tools.iter().any(|t| kind.tool_fits(t))).then_some(n_(
-            "Choose a compatible cutter: Chamfer needs a V-bit, add one to the tool library",
+            "Choose a compatible tool: Chamfer needs a V-bit, add one to the tool library",
         ))
     } else {
         d.tools.iter().all(pen).then_some(n_(
-            "Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit",
+            "Choose a compatible tool: the tool list has only pens, add an end mill or a V-bit",
         ))
     }
 }
@@ -802,7 +802,7 @@ mod tests {
         d.tools.retain(|t| t.shape == "flat");
         assert_eq!(
             add_operation(&d, &at(&[0]), OpKind::Draw),
-            Some("Choose a compatible cutter: add a pen to the tool library")
+            Some("Choose a compatible tool: add a pen to the tool library")
         );
         assert_eq!(compatible_cutter(&d, OpKind::Outside), None);
         assert_eq!(compatible_cutter(&d, OpKind::Bore), None);
@@ -811,13 +811,20 @@ mod tests {
         }
         assert_eq!(
             compatible_cutter(&d, OpKind::Bore),
-            Some("Choose a compatible cutter: Bore needs a flat end mill, add one to the tool library")
+            Some(
+                "Choose a compatible tool: Bore needs a flat end mill, add one to the tool library"
+            )
         );
         assert_eq!(compatible_cutter(&d, OpKind::Pocket), None);
         for t in &mut d.tools {
             t.shape = "pen".into();
         }
-        assert_eq!(compatible_cutter(&d, OpKind::Pocket), Some("Choose a compatible cutter: the tool list has only pens, add an end mill or a V-bit"));
+        assert_eq!(
+            compatible_cutter(&d, OpKind::Pocket),
+            Some(
+                "Choose a compatible tool: the tool list has only pens, add an end mill or a V-bit"
+            )
+        );
         assert_eq!(compatible_cutter(&d, OpKind::Draw), None);
     }
 }

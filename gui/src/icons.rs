@@ -73,7 +73,6 @@ pub enum Icon {
     Copy,
     Export,
     Import,
-    Save,
     Close,
     Check,
     AlignL,
@@ -646,22 +645,6 @@ pub fn paint_icon(painter: &egui::Painter, icon: Icon, c: Pos2, fg: Color32, s: 
             closed(vec![p(-8.0, -8.0), p(8.0, -8.0), p(8.0, 8.0), p(-8.0, 8.0)]);
             painter.line_segment([p(-3.5, 0.0), p(3.5, 0.0)], st);
             painter.line_segment([p(0.0, -3.5), p(0.0, 3.5)], st);
-        }
-        Icon::Save => {
-            closed(vec![
-                p(-8.0, -8.0),
-                p(5.0, -8.0),
-                p(8.0, -5.0),
-                p(8.0, 8.0),
-                p(-8.0, 8.0),
-            ]);
-            line(vec![
-                p(-4.0, -8.0),
-                p(-4.0, -3.0),
-                p(4.0, -3.0),
-                p(4.0, -8.0),
-            ]);
-            line(vec![p(-5.0, 8.0), p(-5.0, 2.0), p(5.0, 2.0), p(5.0, 8.0)]);
         }
         Icon::Check => line(vec![p(-6.5, 0.5), p(-2.0, 5.0), p(6.5, -5.5)]),
         Icon::Close => {

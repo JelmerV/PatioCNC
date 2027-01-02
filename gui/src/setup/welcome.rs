@@ -24,12 +24,16 @@ impl Wizard {
     }
 }
 impl App {
-    /// Only a successful open, sample or explicit blank start suppresses the next welcome.
-    pub fn complete_welcome(&mut self) {
-        if self.ui.setup.open && self.ui.setup.entry == Entry::Welcome {
-            self.ui.setup.open = false;
-            self.remember_start();
+    /// A successful open, sample or explicit blank start suppresses the next welcome, also after this one was closed. Returns whether
+    /// this was the first start.
+    pub fn complete_welcome(&mut self) -> bool {
+        if self.ui.setup.entry != Entry::Welcome {
+            return false;
         }
+        self.ui.setup.open = false;
+        self.ui.setup.entry = Entry::Assistant;
+        self.remember_start();
+        true
     }
 }
 impl Wizard {
@@ -67,11 +71,13 @@ pub(super) enum Choice {
     Action(ActionId),
     Configure,
     Blank,
+    /// Whether to stay away from the next start on.
+    Hide(bool),
     Language(&'static str),
 }
 
 /// Leave dispatch to the setup window so rendering cannot change the active document.
-pub(super) fn show(ui: &mut egui::Ui) -> Option<Choice> {
+pub(super) fn show(ui: &mut egui::Ui, mut hide: bool) -> Option<Choice> {
     let mut choice = language(ui).map(Choice::Language);
     ui.add_space(16.0);
     title(ui, tr("Welcome to PatioCNC"));
@@ -116,6 +122,10 @@ pub(super) fn show(ui: &mut egui::Ui) -> Option<Choice> {
         tr("Setup assistant"),
         tr("Quick tour")
     ));
+    ui.add_space(6.0);
+    if crate::widgets::check(ui, &mut hide, tr("Do not show again")).changed() {
+        choice = Some(Choice::Hide(hide));
+    }
     choice
 }
 
@@ -175,6 +185,45 @@ mod tests {
         w.cancel();
         assert!(!w.open);
         assert_ne!(crate::prefs::load().setup_done, Some(true));
+    }
+
+    #[test]
+    fn it_can_be_told_to_stay_away_and_to_come_back() {
+        let mut app = App::new(None);
+        app.ui.setup.welcome(true);
+        app.hide_welcome(true);
+        app.ui.setup.cancel();
+        assert_eq!(crate::prefs::load().setup_done, Some(true));
+        app.hide_welcome(false);
+        assert_ne!(crate::prefs::load().setup_done, Some(true));
+    }
+
+    /// Closing the welcome is for this session only, but a project opened after that is a start.
+    #[test]
+    fn a_sample_opened_after_closing_counts_too() {
+        let mut app = App::new(None);
+        app.ui.setup.welcome(true);
+        app.ui.setup.cancel();
+        assert_ne!(crate::prefs::load().setup_done, Some(true));
+        app.request(crate::app::Action::Sample(
+            patiocnc_core::sample::Kind::NamePlate,
+        ));
+        assert_eq!(crate::prefs::load().setup_done, Some(true));
+    }
+
+    /// The first sample says what it shows and offers the tour; one opened later does not, and the offer goes with its message.
+    #[test]
+    fn the_first_sample_offers_the_tour() {
+        let mut app = App::new(None);
+        let sample = crate::app::Action::Sample(patiocnc_core::sample::Kind::NamePlate);
+        app.ui.setup.welcome(true);
+        app.request(sample.clone());
+        assert!(app.ui.tour.is_offered(app.ui.error.as_deref()));
+        assert!(!app.ui.tour.is_offered(Some("another message")));
+        app.doc.clear_dirty();
+        app.ui.error = None;
+        app.request(sample);
+        assert!(!app.ui.tour.is_offered(app.ui.error.as_deref()));
     }
 
     #[test]

@@ -282,7 +282,7 @@ pub fn tools_note(d: &ProjectData, ids: &[OperationId]) -> Option<&'static str> 
         .collect();
     let draw = kinds.iter().filter(|k| **k == OpKind::Draw).count();
     (draw > 0 && draw < kinds.len()).then_some(crate::i18n::n_(
-        "A pen and a cutter cannot be shared: select only drawing operations, or none",
+        "A pen and a cutting tool cannot be shared: select only drawing operations, or none",
     ))
 }
 

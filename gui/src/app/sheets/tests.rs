@@ -108,7 +108,7 @@ fn a_removed_sheet_offers_undo_until_something_else_is_done() {
     a.pick_sheet(second);
     a.run_action(&ctx, A::RemoveSheet);
     let said = a.ui.error.clone().expect("a message");
-    assert!(said.starts_with("Sheet 2 is removed. 1 object"), "{said}");
+    assert!(said.starts_with("Sheet 2 is deleted. 1 object"), "{said}");
     assert_eq!(a.ui.undo_offer, Some(a.doc.edit_ver()));
     assert_eq!(a.active_sheet(), a.doc.data().sheets[0].id);
     a.run_action(&ctx, A::AddSheet);

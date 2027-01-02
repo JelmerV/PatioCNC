@@ -47,7 +47,7 @@ pub fn create(width: u16) -> Result<Document, String> {
     let stock = draft.stock_mut();
     (stock.w, stock.h, stock.t) = (300., 180., 18.);
     stock.mat = "darkwood".into();
-    *draft.notes_mut() = "Walnut organizer study. Starter tooling and nominal stock only. Confirm machine, actual stock, cutter reach, settings, tabs and workholding before machining.".into();
+    *draft.notes_mut() = "Walnut organizer study. Starter tooling and nominal stock only. Confirm machine, actual stock, tool reach, settings, tabs and workholding before machining.".into();
     let pocket = draft.new_operation_id();
     let outside = draft.new_operation_id();
     for (id, name, kind, depth) in [

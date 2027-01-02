@@ -519,7 +519,7 @@ fn the_dogbone_cutter_follows_the_operation_or_a_tool() {
     assert!(p
         .message()
         .unwrap_or_default()
-        .contains("No cutter is chosen: using 1 mm"));
+        .contains("No tool is chosen: using 1 mm"));
     // an undercut beyond what the cutter allows does no more than the most it allows, and the plan says so
     let under = |u: f64| {
         let mut v = dog(corners::FROM_SIZE);

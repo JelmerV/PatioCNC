@@ -227,7 +227,7 @@ pub(super) fn custom_block(
                                 let asked = p.custom.as_ref().map(|cf| cf.apply(t0)).unwrap_or_else(|| t0.clone());
                                 let held = machine_now.map(|mc| mc.hold(&asked)).unwrap_or(asked);
                                 if let (Some(c), Some((lo, hi))) = (patiocnc_core::toollib::chip_load(&held), patiocnc_core::feeds::chip_range(cut_mat, t0, rigid)) {
-                                    let (word, col) = if c < lo * 0.9 { (tr("light: it may rub and heat the cutter"), None) } else if c > hi * 1.1 { (tr("heavy: more strain on the cutter and the machine"), Some(true)) } else { (tr("in the usual range"), None) };
+                                    let (word, col) = if c < lo * 0.9 { (tr("light: it may rub and heat the tool"), None) } else if c > hi * 1.1 { (tr("heavy: more strain on the tool and the machine"), Some(true)) } else { (tr("in the usual range"), None) };
                                     let name = patiocnc_core::i18n::tr_dyn(m.label).split(" (").next().unwrap_or_default().to_lowercase();
                                     let line = chip_line([c, lo, hi], word, &name, crate::widgets::inches(ui));
                                     match col { Some(_) => { crate::checkui::warn_line(ui, crate::msg::colour(crate::app::Level::Warning, ui.visuals().dark_mode), &line); } None => { ui.weak(line); } }

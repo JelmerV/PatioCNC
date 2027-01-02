@@ -24,7 +24,7 @@ impl Area {
         match self {
             Area::Shapes => tr("Shapes"),
             Area::Operations => tr("Operations"),
-            Area::Cutters => tr("Cutters"),
+            Area::Cutters => tr("Tools"),
             Area::Stock => tr("Stock and job"),
             Area::Other => tr("Other"),
         }
@@ -186,7 +186,7 @@ fn shape_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
             ),
             (Some(i), None) => push(
                 ShapeEdit::Removed,
-                tr_f("{shape} removed", &[("shape", &before_labels.of(i))]),
+                tr_f("{shape} deleted", &[("shape", &before_labels.of(i))]),
             ),
             (Some(i), Some(j)) => {
                 let (Some(&b), Some(&a)) = (before_by_id.get(&i), after_by_id.get(&j)) else {
@@ -382,9 +382,9 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("dir", n_("cut direction"), Val::Dir),
     ("depth", n_("depth"), Val::Len),
     ("passD", n_("pass depth"), Val::Len),
-    ("tool", n_("cutter"), Val::Cutter),
-    ("tool2", n_("second cutter"), Val::Cutter),
-    ("rest", n_("corners cutter"), Val::Cutter),
+    ("tool", n_("tool"), Val::Cutter),
+    ("tool2", n_("second tool"), Val::Cutter),
+    ("rest", n_("corners tool"), Val::Cutter),
     ("ramp", n_("ramp in"), Val::Flag),
     ("tabs", n_("holding tabs"), Val::Flag),
     ("tabN", n_("tab count"), Val::Num),
@@ -409,7 +409,7 @@ const SETTINGS: &[(&str, &str, Val)] = &[
     ("flatStock", n_("wall stock"), Val::Len),
     ("pause", n_("pause afterwards"), Val::Text),
     ("custom", n_("custom feeds and speeds"), Val::Text),
-    ("custom2", n_("second cutter's feeds and speeds"), Val::Text),
+    ("custom2", n_("second tool's feeds and speeds"), Val::Text),
     ("lift", n_("pen lift"), Val::Len),
     ("hatch", n_("hatching"), Val::Text),
     ("repeat", n_("repeats"), Val::Num),
@@ -571,7 +571,7 @@ fn op_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>) 
             ..Change::new(
                 Area::Operations,
                 tr_f(
-                    "{op} operation removed",
+                    "{op} operation deleted",
                     &[("op", &objects::operation_name(b))],
                 ),
             )
@@ -614,7 +614,7 @@ fn tool_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
         match before.tools.iter().find(|x| x.id == t.id) {
             None => out.push(Change::new(
                 Area::Cutters,
-                tr_f("Cutter {name} added", &[("name", &label(t))]),
+                tr_f("Tool {name} added", &[("name", &label(t))]),
             )),
             Some(b) if b != t => {
                 let mut what = Vec::new();
@@ -643,10 +643,10 @@ fn tool_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
                     ));
                 }
                 let text = if what.is_empty() {
-                    tr_f("Cutter {name} changed", &[("name", &label(t))])
+                    tr_f("Tool {name} changed", &[("name", &label(t))])
                 } else {
                     tr_f(
-                        "Cutter {name}: {what}",
+                        "Tool {name}: {what}",
                         &[("name", &label(t)), ("what", &what.join(", "))],
                     )
                 };
@@ -662,7 +662,7 @@ fn tool_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
     {
         out.push(Change::new(
             Area::Cutters,
-            tr_f("Cutter {name} removed", &[("name", &label(b))]),
+            tr_f("Tool {name} deleted", &[("name", &label(b))]),
         ));
     }
 }
@@ -684,8 +684,8 @@ fn sheet_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change
     if removed > 0 {
         say(tr_n(
             removed as u64,
-            "{n} sheet removed",
-            "{n} sheets removed",
+            "{n} sheet deleted",
+            "{n} sheets deleted",
         ));
     }
     let kept = || {
@@ -840,7 +840,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("part-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f("Group {name} removed", &[("name", &q.name)]),
+                tr_f("Group {name} deleted", &[("name", &q.name)]),
             )
         });
     }
@@ -880,7 +880,7 @@ fn part_changes(before: &ProjectData, after: &ProjectData, out: &mut Vec<Change>
             setting: Some("inst-"),
             ..Change::new(
                 Area::Shapes,
-                tr_f("{name} removed", &[("name", &names.of(j))]),
+                tr_f("{name} deleted", &[("name", &names.of(j))]),
             )
         });
     }
@@ -1069,7 +1069,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
             c.op.and_then(|id| before.ops.iter().find(|o| o.id == id))
                 .map(objects::operation_name)
                 .unwrap_or_default();
-        return tr_f("Remove {op} operation", &[("op", &name)]);
+        return tr_f("Delete {op} operation", &[("op", &name)]);
     }
     if !added.is_empty() && removed.is_empty() {
         return count_or(
@@ -1248,7 +1248,7 @@ pub fn label_of(before: &ProjectData, after: &ProjectData, all: &[Change]) -> St
         return tr("Reorder operations").to_string();
     }
     if all.iter().any(|c| c.area == Area::Cutters) {
-        return tr("Change cutters").to_string();
+        return tr("Change tools").to_string();
     }
     if let Some(c) = all.iter().find(|c| c.area == Area::Stock) {
         return match c.setting {
@@ -1292,8 +1292,8 @@ pub fn summary(all: &[Change]) -> String {
     );
     add(
         shape(&|e| *e == ShapeEdit::Removed),
-        n_("{n} shape removed"),
-        n_("{n} shapes removed"),
+        n_("{n} shape deleted"),
+        n_("{n} shapes deleted"),
     );
     add(
         shape(&|e| {
@@ -1318,13 +1318,13 @@ pub fn summary(all: &[Change]) -> String {
         count(&|c| {
             c.area == Area::Operations && matches!(c.setting, Some("tool" | "tool2" | "rest"))
         }),
-        n_("{n} cutter changed"),
-        n_("{n} cutters changed"),
+        n_("{n} tool changed"),
+        n_("{n} tools changed"),
     );
     add(
         count(&|c| c.area == Area::Operations && c.setting == Some("")),
-        n_("{n} operation added or removed"),
-        n_("{n} operations added or removed"),
+        n_("{n} operation added or deleted"),
+        n_("{n} operations added or deleted"),
     );
     add(
         count(&|c| {
@@ -1342,8 +1342,8 @@ pub fn summary(all: &[Change]) -> String {
     );
     add(
         count(&|c| c.area == Area::Cutters),
-        n_("{n} cutter edited"),
-        n_("{n} cutters edited"),
+        n_("{n} tool edited"),
+        n_("{n} tools edited"),
     );
     add(
         count(&|c| matches!(c.area, Area::Stock | Area::Other)),
@@ -1449,7 +1449,7 @@ mod tests {
             1,
             "the circle after it is matched, not changed: {ch:?}"
         );
-        assert_eq!(ch[0].text, "Circle 1 removed");
+        assert_eq!(ch[0].text, "Circle 1 deleted");
         let mut e = d.clone();
         e.loops.push(shapes::new_point([5.0, 5.0], None));
         assert_eq!(label(&d, &e), "Add point");
@@ -1490,7 +1490,7 @@ mod tests {
         );
         let mut h = e.clone();
         shapes::remove_operation(&mut h, id);
-        assert_eq!(label(&e, &h), "Remove Pocket operation");
+        assert_eq!(label(&e, &h), "Delete Pocket operation");
         assert_eq!(
             diff(&e, &h).len(),
             1,

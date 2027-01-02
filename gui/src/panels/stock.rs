@@ -192,7 +192,7 @@ pub(super) fn clamps_card(
                     if small_icon_button(ui, if folded[i] { Icon::ChevR } else { Icon::ChevD }, true, if folded[i] { tr("Show this clamp's settings") } else { tr("Hide this clamp's settings") }).clicked() { folded[i] = !folded[i]; }
                     ui.label(egui::RichText::new(tr_f("Clamp {n}", &[("n", &(i + 1))])).strong());
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if small_icon_button(ui, Icon::Trash, true, tr("Remove this clamp")).clicked() { del = Some(i); }
+                        if small_icon_button(ui, Icon::Trash, true, tr("Delete this clamp")).clicked() { del = Some(i); }
                     });
                 });
                     if folded[i] { ui.weak(tr_f("X {x} · Y {y} · {w} × {h} · rise {rise}", &[("x", &lnum(c.x)), ("y", &lnum(c.y)), ("w", &lnum(c.w)), ("h", &lnum(c.h)), ("rise", &lnum(c.height))])); }

@@ -11,28 +11,6 @@ const UPSTREAM_URL: &str = "https://github.com/tonyrh/putiacnc";
 /// README and the metainfo do.
 pub const FORK_LINE: &str = "A fork of PutiaCNC by tonyrh (github.com/tonyrh/putiacnc), with machine-bound post processors and tool changer support. GPL-3.0-or-later.";
 
-const MARK_WHITE: &[u8] = include_bytes!("../../assets/icons/github-mark-white.png");
-const MARK_DARK: &[u8] = include_bytes!("../../assets/icons/github-mark-dark.png");
-
-/// The GitHub mark in the colour that shows on the current theme (loaded once per colour).
-fn github_mark(ctx: &egui::Context, dark_theme: bool) -> Option<egui::TextureHandle> {
-    let id = egui::Id::unique(("github_mark", dark_theme));
-    if let Some(t) = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)) {
-        return Some(t);
-    }
-    let t = png_texture(
-        ctx,
-        if dark_theme {
-            "github-mark-white"
-        } else {
-            "github-mark-dark"
-        },
-        if dark_theme { MARK_WHITE } else { MARK_DARK },
-    )?;
-    ctx.data_mut(|d| d.insert_temp(id, t.clone()));
-    Some(t)
-}
-
 pub(crate) fn png_texture(
     ctx: &egui::Context,
     name: &str,
@@ -245,9 +223,7 @@ pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
         if fork.clicked() { let _ = open::that_detached(UPSTREAM_URL); }
         ui.add_space(10.0);
         ui.horizontal(|ui| {
-            let mark = github_mark(ctx, ui.visuals().dark_mode);
-            let github = match &mark { Some(t) => egui::Button::image_and_text(egui::Image::new(egui::load::SizedTexture::new(t.id(), egui::vec2(16.0, 16.0))), format!(" {}", tr("Source code"))), None => egui::Button::new(tr("Source code")) };
-            if ui.add(github).on_hover_text(tr("The source code, on GitHub")).clicked() { let _ = open::that_detached(REPO_URL); }
+            if ui.button(tr("Source code")).on_hover_text(tr("The source code, on GitHub")).clicked() { let _ = open::that_detached(REPO_URL); }
             if ui.button(tr("Report a problem")).on_hover_text(tr("Opens the problem form on GitHub (an account is needed to post)")).clicked() { let _ = open::that_detached(format!("{REPO_URL}/issues/new?template=bug_report.yml")); }
             if ui.button(tr("Copy system info")).on_hover_text(tr("Version, system, display and graphics driver, and config folder, for a bug report (no user or computer name)")).clicked() { let t = version_info(ctx, gl_info); ctx.copy_text(t); }
         });
@@ -255,7 +231,7 @@ pub fn window(ctx: &egui::Context, open: &mut bool, gl_info: &str) {
         egui::CollapsingHeader::new(egui::RichText::new(tr("Notices")).small().weak()).default_open(false).show(ui, |ui| {
             ui.add(egui::Label::new(egui::RichText::new(tr("Amana Tool, Bosch, CMT, Diablo, Freud and Whiteside are trademarks of their owners. PatioCNC is not affiliated with or endorsed by them; the names only say which bits the ready-made libraries match. Dimensions come from the makers' published catalogs; feeds, speeds and notes are conservative starting values, not the makers' recommendations.")).small().weak()).wrap());
             ui.add_space(4.0);
-            ui.add(egui::Label::new(egui::RichText::new(tr("Built with Rust and the egui toolkit. The interface fonts are Inter (Rasmus Andersson) and IBM Plex Mono (IBM), under the SIL Open Font License 1.1; the fallback fonts are the ones bundled with egui. The single-line text fonts are the Hershey fonts (created by Dr. A. V. Hershey at the U.S. National Bureau of Standards; data format by James Hurt, Cognition, Inc.). The GitHub logo is from GitHub\u{2019}s Octicons (MIT licence, copyright GitHub Inc.).")).small().weak()).wrap());
+            ui.add(egui::Label::new(egui::RichText::new(tr("Built with Rust and the egui toolkit. The interface fonts are Inter (Rasmus Andersson) and IBM Plex Mono (IBM), under the SIL Open Font License 1.1; the fallback fonts are the ones bundled with egui. The single-line text fonts are the Hershey fonts (created by Dr. A. V. Hershey at the U.S. National Bureau of Standards; data format by James Hurt, Cognition, Inc.).")).small().weak()).wrap());
         });
         ui.add_space(6.0);
         });

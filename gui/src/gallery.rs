@@ -271,7 +271,7 @@ fn panel_parts(ui: &mut Ui) {
     });
     crate::panels::summary_tabs_sample(ui);
     for (level, text) in [
-        (crate::app::Level::Error, "The cutter runs into clamp 1."),
+        (crate::app::Level::Error, "The tool runs into clamp 1."),
         (crate::app::Level::Warning, "2 open shapes are left out."),
         (crate::app::Level::Info, "Helix ramps were used."),
     ] {

@@ -27,11 +27,11 @@ pub struct Material {
 pub const MATERIALS: [Material; 7] = [
     Material { id: "softwood", label: n_("Softwood (pine, spruce)"), look: "wood", chip: 1.0, rpm: (10000.0, 24000.0), plunge: 0.4, so: 45.0, pass: 0.5, notes: &[] },
     Material { id: "hardwood", label: n_("Hardwood (oak, beech, walnut)"), look: "darkwood", chip: 0.75, rpm: (10000.0, 20000.0), plunge: 0.3, so: 35.0, pass: 0.35, notes: &[n_("Hard wood burns when the feed is too slow: do not go below the suggested feed.")] },
-    Material { id: "plywood", label: n_("Plywood"), look: "plywood", chip: 0.85, rpm: (12000.0, 24000.0), plunge: 0.35, so: 40.0, pass: 0.45, notes: &[n_("Glue layers dull a cutter quickly; a downcut or compression bit keeps the top edge clean.")] },
+    Material { id: "plywood", label: n_("Plywood"), look: "plywood", chip: 0.85, rpm: (12000.0, 24000.0), plunge: 0.35, so: 40.0, pass: 0.45, notes: &[n_("Glue layers dull a tool quickly; a downcut or compression bit keeps the top edge clean.")] },
     Material { id: "mdf", label: n_("MDF / chipboard"), look: "mdf", chip: 1.0, rpm: (12000.0, 24000.0), plunge: 0.4, so: 45.0, pass: 0.5, notes: &[n_("MDF dust is fine and unhealthy: use dust extraction and a mask.")] },
-    Material { id: "acrylic", label: n_("Acrylic / plastic"), look: "acrylic", chip: 0.6, rpm: (8000.0, 16000.0), plunge: 0.3, so: 35.0, pass: 0.35, notes: &[n_("Use a single-flute or O-flute cutter and keep it moving: a pause melts the plastic. Blow the chips away.")] },
-    Material { id: "aluminium", label: n_("Aluminium"), look: "metal", chip: 0.3, rpm: (6000.0, 14000.0), plunge: 0.2, so: 25.0, pass: 0.15, notes: &[n_("Use a cutter made for aluminium (1 to 3 flutes, upcut) with lubricant or an air blast. Light cuts only; try it on scrap first.")] },
-    Material { id: "foam", label: n_("Foam / wax"), look: "foam", chip: 1.4, rpm: (12000.0, 24000.0), plunge: 0.5, so: 50.0, pass: 1.0, notes: &[n_("Only sharp cutters; keep the chips clear or they clog the flutes.")] },
+    Material { id: "acrylic", label: n_("Acrylic / plastic"), look: "acrylic", chip: 0.6, rpm: (8000.0, 16000.0), plunge: 0.3, so: 35.0, pass: 0.35, notes: &[n_("Use a single-flute or O-flute bit and keep it moving: a pause melts the plastic. Blow the chips away.")] },
+    Material { id: "aluminium", label: n_("Aluminium"), look: "metal", chip: 0.3, rpm: (6000.0, 14000.0), plunge: 0.2, so: 25.0, pass: 0.15, notes: &[n_("Use a tool made for aluminium (1 to 3 flutes, upcut) with lubricant or an air blast. Light cuts only; try it on scrap first.")] },
+    Material { id: "foam", label: n_("Foam / wax"), look: "foam", chip: 1.4, rpm: (12000.0, 24000.0), plunge: 0.5, so: 50.0, pass: 1.0, notes: &[n_("Only sharp tools; keep the chips clear or they clog the flutes.")] },
 ];
 
 pub fn material(id: &str) -> Option<&'static Material> {
@@ -145,13 +145,13 @@ fn pass_for(m: &Material, t: &Tool, rigid: Rigidity) -> (f64, Vec<String>) {
             if t.pd > 0.0 {
                 most = most.min(t.pd);
             }
-            notes.push(tr("A wide cutter takes shallow passes: the depth is held down, and is never more than the tool's own Max pass.").into());
+            notes.push(tr("A wide tool takes shallow passes: the depth is held down, and is never more than its own Max pass.").into());
         }
         let long = reach(t) / t.dia;
         if long > LONG {
             p *= LONG / long;
             notes.push(tr_f(
-                "This cutter reaches {n} times its diameter and bends easily: the depth per pass is lowered for that.",
+                "This tool reaches {n} times its diameter and bends easily: the depth per pass is lowered for that.",
                 &[("n", &format!("{long:.1}"))],
             ));
         }
@@ -161,7 +161,7 @@ fn pass_for(m: &Material, t: &Tool, rigid: Rigidity) -> (f64, Vec<String>) {
         && matches!(m.id, "softwood" | "hardwood" | "plywood" | "mdf")
         && p < t.dia
     {
-        notes.push(tr("A compression bit keeps the top edge clean only when the pass is deeper than its upcut tip, often about as deep as the cutter is wide. This pass is shallower: measure the tip, and go deeper only if the machine can take it.").into());
+        notes.push(tr("A compression bit keeps the top edge clean only when the pass is deeper than its upcut tip, often about as deep as the tool is wide. This pass is shallower: measure the tip, and go deeper only if the machine can take it.").into());
     }
     (p, notes)
 }
@@ -227,7 +227,7 @@ pub fn suggest(
     }
     // a big cutter above its own speed: the machine cannot turn slower
     if t.dia > 12.0 && t.rpm > 0.0 && rpm > t.rpm + 0.5 {
-        notes.push(tr_f("The machine cannot turn slower than {rpm} rpm, and this cutter is set for {own}: use it only if its maker allows that speed.", &[("rpm", &rpm.round()), ("own", &t.rpm.round())]));
+        notes.push(tr_f("The machine cannot turn slower than {rpm} rpm, and this tool is set for {own}: use it only if its maker allows that speed.", &[("rpm", &rpm.round()), ("own", &t.rpm.round())]));
     }
     // to the ten, but not past the machine's own limit
     let most = |v: Option<f64>| v.filter(|v| *v > 0.0).unwrap_or(f64::MAX);
@@ -237,10 +237,10 @@ pub fn suggest(
     let feed = round_to(feed, 10.0).max(10.0).min(feed_max);
     let plunge = round_to(plunge, 10.0).max(10.0).min(plunge_max).min(feed);
     if feed < 150.0 {
-        notes.push(tr("This feed is very slow: the cutter may rub instead of cutting. A smaller cutter, or a faster spindle if it allows it, helps.").into());
+        notes.push(tr("This feed is very slow: the tool may rub instead of cutting. A smaller tool, or a faster spindle if it allows it, helps.").into());
     }
     if t.name.to_lowercase().contains("downcut") && matches!(m.id, "aluminium" | "acrylic") {
-        notes.push(tr("A downcut bit packs the chips into the slot in this material: an upcut or O-flute cutter clears them better.").into());
+        notes.push(tr("A downcut bit packs the chips into the slot in this material: an upcut or O-flute bit clears them better.").into());
     }
     // a ball or a tapered tip leaves ridges: its own stepover is the finer one, and the material's share of the full width is far too coarse
     let so = match t.shape.as_str() {

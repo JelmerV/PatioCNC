@@ -148,7 +148,7 @@ A feature may not add a permanent control to the canvas or the header, a new kin
    Alt or Ctrl/Cmd suspends snapping for ordinary movement. For centered resizing (`snap::Policy::CentreBox`), Alt sets the
    center anchor and Ctrl/Cmd bypasses snapping. Preserve the existing selection, placement and transform conventions and
    their tests (`gui/src/canvas/handles.rs`, `gui/src/canvas/interact.rs`); any change is an explicit interaction decision.
-   A dialog ends with **Cancel** and then the main button, at the bottom right (`csd::footer`): Enter presses the main
+   A dialog ends with **Cancel** and then the main button, at the bottom right (`csd::footer`), words without an icon: Enter presses the main
    button, Esc closes only the window in front. A tool in the inspector has **Apply** and **Close** at the bottom left.
 3. **On the drawing and by number.** What can be dragged can also be typed, and the typed value shows its unit.
 4. **Say what is happening.** Hover, selection, snapping, a preview, an invalid entry and a running calculation are each
@@ -172,6 +172,9 @@ A feature may not add a permanent control to the canvas or the header, a new kin
    One exception: the lines of the G-code are for the mouse, since Tab would stop at each of thousands. The time slider under the
    replay walks the program with the arrow keys once it is clicked.
    Trying a blocked group, inlay or Modify action by key, palette, click or drag puts the same reason in the message bar.
+11. **One word for one thing.** What cuts is a **tool**, never a "cutter"; a kind of tool keeps its name (end mill, V-bit, downcut bit).
+   **Delete** takes something out of the project or a list. *Remove* is only for what stays elsewhere: a shape taken out of an
+   operation, an array that leaves its originals.
 
 ## Rules for a CAM program
 

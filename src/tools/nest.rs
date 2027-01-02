@@ -113,7 +113,7 @@ const FIELDS: &[FieldSpec] = &[
         key: GAP,
         label: n_("Gap"),
         tip: Some(n_(
-            "Space between neighbouring parts, and between a part and a clamp: leave at least the width of the cutter",
+            "Space between neighbouring parts, and between a part and a clamp: leave at least the width of the tool",
         )),
         kind: SPACE,
         default: DefaultValue::Length(6.0),
@@ -193,7 +193,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     name: n_("Nest on the stock…"),
     title: n_("Nest on the stock"),
     help: n_(
-        "Packs the selected shapes onto the stock to use less material, starting from the lower left corner: by their outlines (a part may go into the space beside or inside another), or in rows of boxes, tallest first. A part moves with everything selected inside its outline; a group or a placed text moves as one part. Leave a gap at least as wide as the cutter. Parts keep the gap's distance from the clamps and from shapes that are not selected. Parts that do not fit stay where they are, or go beside the stock when their place is taken. Holes cut right through a part (a profile as deep as the stock) can take other parts.",
+        "Packs the selected shapes onto the stock to use less material, starting from the lower left corner: by their outlines (a part may go into the space beside or inside another), or in rows of boxes, tallest first. A part moves with everything selected inside its outline; a group or a placed text moves as one part. Leave a gap at least as wide as the tool. Parts keep the gap's distance from the clamps and from shapes that are not selected. Parts that do not fit stay where they are, or go beside the stock when their place is taken. Holes cut right through a part (a profile as deep as the stock) can take other parts.",
     ),
     needs: n_("Select the shapes to nest first"),
     palette: "pack layout",

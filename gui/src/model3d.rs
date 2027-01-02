@@ -134,7 +134,7 @@ pub fn dialog(ctx: &egui::Context, t: &mut ModelTool) -> Option<Action> {
                                     if ui
                                         .selectable_label(t.orient.up == u, n)
                                         .tip(tr(
-                                            "The axis of the model that points towards the cutter",
+                                            "The axis of the model that points towards the tool",
                                         ))
                                         .clicked()
                                     {

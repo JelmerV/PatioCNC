@@ -114,7 +114,9 @@ impl App {
                 self.tp.state.gen_pending = true;
                 self.canvas.fit_pending = true;
                 self.doc.mark_dirty();
-                self.complete_welcome();
+                if self.complete_welcome() {
+                    self.offer_tour();
+                }
             }
             Err(e) => {
                 self.new_project();

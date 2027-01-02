@@ -1,6 +1,6 @@
 # Windows installation and first launch
 
-Proposed for review. The [release checks](product.md#release-checks-after-rename) still apply to today's build. This plan adds a way to evaluate it now and proposes changes for later builds. It does not claim a Windows test pass or schedule a release.
+O1, O2 and O3 are built and on `main` (#383, #384, #394). What is left is the [Windows check](#windows-check) by hand on a real desktop; no Windows test pass is claimed. The [release checks](product.md#release-checks-after-rename) still apply.
 
 **Goal.** From clicking Finish, a curious new user can see the engraved name plate and find its 3D toolpath preview within a minute, without knowing a controller or feed rate. A machine owner can go straight to setup. Someone double-clicking a project gets that project.
 
@@ -27,7 +27,7 @@ Keep examples under Generate → Sample projects everywhere, including tooltips.
 
 ## Ordered increments
 
-Merge O1 before O2. O3 can proceed independently after the plan lands. Run the combined [Windows check](#windows-check) on the candidate containing both O2 and O3. Recheck open PRs and fill in the current base and evidence for each contract when claimed.
+Run the combined [Windows check](#windows-check) on the release candidate.
 
 ### O1 Protect existing setups
 
@@ -51,6 +51,8 @@ Evidence:    Record SHA, focused setup and persistence tests, matrix results and
 
 ### O2 Welcome and setup
 
+**Done** (#383, #394), in `gui/src/setup.rs` and `gui/src/setup/welcome.rs`. *Do not show again*, the offer of the tour beside the first sample, and a start that counts after Welcome was closed came later. The timed task with a new user is part of the Windows check.
+
 Keep the existing preference for suppressing automatic prompts. A successful sample or project open, explicit blank start, explicit “Don't show again” or completed setup suppresses Welcome on subsequent starts. Exploring never counts as permission to replace libraries. Escape or Close dismisses Welcome for this session only. In setup, Back retains choices. Cancel returns to the caller without applying them. Closing a nested picker dismisses that picker first. Reopening from Help stays additive. Show success only after applying the choices and surface any save failure.
 
 Use existing actions and translation keys where possible. On narrow windows collapse the fixed brand panel before sacrificing form width. Keep navigation reachable by keyboard, with visible focus and scrolling for long forms. Check every supported language, light and dark themes and the smallest supported window. Correct the setup screenshot instructions in [testing](../testing.md) to cover all five steps. Roll back the welcome view independently while retaining O1.
@@ -68,6 +70,8 @@ Evidence:    Record SHA, GUI tests, locale checks, screenshots, timing and skips
 ~~~
 
 ### O3 Installer and handoff
+
+**Done** (#383). The interactive launch and its account are still to be tried on Windows.
 
 Use WiX v3 dialog and banner assets and a Finish checkbox for successful fresh, full-UI installs. Launch once as the interactive user with normal privileges, including when another account supplied administrator credentials. Never start the app during silent or passive installs, upgrades, repairs, cancellation, failure or removal. Keep a visible Start menu instruction if launch is declined or unavailable. If a normal-user launch cannot be guaranteed, omit the checkbox and use that instruction alone.
 

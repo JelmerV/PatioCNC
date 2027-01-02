@@ -62,7 +62,7 @@ export const STEPS = b => [
 function notes(b, s) {
   const { o } = b, fit = s === b.fit;
   const what = fit ? [
-    'CLAMP RACK: FIT TEST (cut this first)', `A scrap of ${s.w} x ${s.h} x ${s.t} mm that shows which play suits your sheet and your cutter.`,
+    'CLAMP RACK: FIT TEST (cut this first)', `A scrap of ${s.w} x ${s.h} x ${s.t} mm that shows which play suits your sheet and your tool.`,
     '', 'What is on it', `- Three mortises for the test tenon. One dot: ${s.tries[0]} mm play. Two dots: ${s.tries[1]} mm. Three dots: ${s.tries[2]} mm.`,
     `- Open slots for the bars, from left to right: ${s.used.map(k => lower(k.name)).join(', ')}. The bar should drop in easily, and the fixed jaw should rest on both fingers.`,
     '- A tenon with its wedge hole, and a wedge. The wedge should stop with about 25 mm sticking out below the tenon.',
@@ -75,7 +75,7 @@ function notes(b, s) {
     ...what, '', 'What you need for the whole rack', ...shopping(b).map(l => `- ${l}`), '', 'Putting it together', ...STEPS(b).map((l, i) => `${i + 1}. ${l}`),
     '', 'Before cutting for real',
     `- Measure the sheet at several places. The joints are made for ${s.t} mm: with another thickness make the files again, do not only change the stock.`,
-    `- PatioCNC uses your own machine for this project. It needs at least ${s.w} x ${s.h} mm of travel (File > Machines). The speeds, feeds and passes are a careful start for a stiff router: check them against your cutter and machine.`,
+    `- PatioCNC uses your own machine for this project. It needs at least ${s.w} x ${s.h} mm of travel (File > Machines). The speeds, feeds and passes are a careful start for a stiff router: check them against your tool and machine.`,
     `- Hold the sheet down with vacuum or with screws in the waste, away from the paths. Set X0 Y0 at the lower-left corner and Z0 on the bed under the sheet, and tick "Air cut" in each operation for a first run.`,
     `- Calculated, not tested: with one side full and the other empty the rack can lean ${Math.floor(b.tilt)} degrees before it tips. The masses of the clamps are estimates. Do not let children climb on it.`,
   ].join('\n');

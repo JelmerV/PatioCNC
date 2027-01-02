@@ -149,7 +149,7 @@ impl App {
         let then = self.tp.state.checks.get(i)?.op?;
         let id = self.tp.state.checks.operation(i)?;
         match (drawn.job(&self.doc).ops.iter()).position(|o| o.id == id) {
-            None => Some(tr("operation removed").to_string()),
+            None => Some(tr("operation deleted").to_string()),
             Some(now) if now != then => Some(tr_f("now operation {n}", &[("n", &(now + 1))])),
             Some(_) => None,
         }

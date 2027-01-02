@@ -414,7 +414,7 @@ pub fn set_clamps(
 /// Removes sheet `id`. What lies on it stays in the drawing and is no longer cut ([`Effects::stopped`]), unless one sheet is left: then
 /// everything is cut from that one, also what lay on this one or beside them ([`Effects::shifted`], [`Effects::started`]). When the first is removed the next takes its place, and the drawing moves with it.
 pub fn remove(doc: &mut Document, id: ObjectId) -> Result<Outcome<Effects>, EditError> {
-    stepped(doc, tr("Remove sheet"), |d| {
+    stepped(doc, tr("Delete sheet"), |d| {
         let was = Standings::of(d);
         let k = index(d, id)?;
         let next = d.sheets.first().map(|s| s.id);

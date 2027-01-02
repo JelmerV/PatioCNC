@@ -54,10 +54,10 @@ pub fn add_surfacing(d: &mut ProjectData, s: &SurfaceSpec) -> Result<OperationId
         .tools
         .iter()
         .find(|t| t.id == s.tool)
-        .ok_or(tr("Choose a cutter for the surfacing."))?
+        .ok_or(tr("Choose a tool for the surfacing."))?
         .clone();
     if tool.shape != "flat" {
-        return Err(tr("Surfacing needs a flat cutter.").into());
+        return Err(tr("Surfacing needs a flat end mill.").into());
     }
     if !(s.depth > 0.0 && s.pass > 0.0 && s.stepover > 0.0 && s.stepover <= 100.0) {
         return Err(tr("Check the depth, the pass depth and the stepover.").into());

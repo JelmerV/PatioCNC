@@ -137,7 +137,7 @@ pub fn status_line(ui: &mut egui::Ui, s: &patiocnc_core::op_presets::Status) -> 
         Status::Matches(name) => {
             ui.horizontal_wrapped(|ui| {
                 ui.colored_label(ok, tr_f("✔ Matches preset {name}", &[("name", name)]))
-                    .on_hover_text(tr("Its settings and cutters are the preset's."));
+                    .on_hover_text(tr("Its settings and tools are the preset's."));
                 if ui
                     .small_button(tr("Unlink"))
                     .on_hover_text(tr("Keep the settings but forget the preset"))
@@ -165,7 +165,7 @@ pub fn status_line(ui: &mut egui::Ui, s: &patiocnc_core::op_presets::Status) -> 
                 ));
             });
             ui.horizontal_wrapped(|ui| {
-                if ui.small_button(tr("Reapply preset")).on_hover_text(tr_f("Put the settings and cutters of {name} back on this operation (its shapes, tabs and pause stay)", &[("name", name)])).clicked() { act = Some(Act::Reapply); }
+                if ui.small_button(tr("Reapply preset")).on_hover_text(tr_f("Put the settings and tools of {name} back on this operation (its shapes, tabs and pause stay)", &[("name", name)])).clicked() { act = Some(Act::Reapply); }
                 if ui.small_button(tr("Update preset")).on_hover_text(tr_f("Save this operation's settings into {name}, for the operations made from it later", &[("name", name)])).clicked() { act = Some(Act::Update); }
                 if ui.small_button(tr("Unlink")).on_hover_text(tr("Keep the settings but forget the preset")).clicked() { act = Some(Act::Unlink); }
             });

@@ -157,7 +157,7 @@ fn section(ui: &mut Ui, name: &str, st: &mut State) -> bool {
     };
     let out = Section::new(("gallery-rows", name))
         .value("tool", "Tool", FieldKind::Tool, &mut st.tool, &ctx)
-        .tip("The cutter of this operation")
+        .tip("The tool of this operation")
         .setting(OpKind::Pocket, Setting::Depth, "Depth", &mut st.depth)
         .reset(3.0)
         .setting(

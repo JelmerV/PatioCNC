@@ -442,12 +442,12 @@ const BIT_NOTES: &str = "ROUTER BIT HOLDER\n\
 A rack for 29 router bits, 244 mm wide, cut from one 18 mm board. It stands on the bench, or hangs on two screws on a tool wall.\n\
 \n\
 What is on the stock\n\
-- The shelf: holes 14 mm deep, with a bevelled rim, for 1/8″ (12), 6 mm (5), 1/4″ (5), 8 mm (4) and 1/2″ (3) shanks. The holes are about 0.25 mm wider than the shanks. The spacing leaves room for cutters of about 13, 15, 15, 20 and 26 mm.\n\
+- The shelf: holes 14 mm deep, with a bevelled rim, for 1/8″ (12), 6 mm (5), 1/4″ (5), 8 mm (4) and 1/2″ (3) shanks. The holes are about 0.25 mm wider than the shanks. The spacing leaves room for tools of about 13, 15, 15, 20 and 26 mm.\n\
 - The back board: a groove the shelf fits into, three screw holes, two hanging slots and the title.\n\
 \n\
 Make it yours\n\
 - Number of holes: click the first hole of a size (the left one) and choose Modify > Array and copy. Change Columns, and Pitch X so the row still fits, then press Update.\n\
-- Diameter: change the size of that first hole; the others follow. Bore a test hole first: wood and a worn cutter change the fit.\n\
+- Diameter: change the size of that first hole; the others follow. Bore a test hole first: wood and a worn tool change the fit.\n\
 - Lettering: select a label and press Edit text (Inter SemiBold).\n\
 \n\
 Operations\n\

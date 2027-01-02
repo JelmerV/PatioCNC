@@ -185,7 +185,7 @@ impl App {
                 }
                 let (icon, kind) = kinds[i];
                 let tip = match i {
-                4 => tr("Add a Bore operation: the cutter spirals down inside each selected circle and cuts the hole to size (for holes wider than the tool)").to_string(),
+                4 => tr("Add a Bore operation: the tool spirals down inside each selected circle and cuts the hole to size (for holes wider than it)").to_string(),
                 5 => tr("Add a Chamfer operation: a V-bit breaks the edge of the selected shapes, outside or inside. Run it after the cut that clears that edge, before the part comes loose").to_string(),
                 6 => tr("Add an inlay: a pocket operation and a matching plug operation (a mirrored copy of the selection beside it)").to_string(),
                 7 => tr("Add a Draw operation: a pen follows the outlines of the selected shapes (for a plotter: choose a pen tool)").to_string(),

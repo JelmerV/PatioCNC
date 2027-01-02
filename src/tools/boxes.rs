@@ -54,7 +54,7 @@ const CUTTERS: &[Choice] = &[
         key: corners::FROM_OPERATION,
         label: n_("Operation"),
         tip: Some(n_(
-            "The cutter a new operation starts with: the last operation's tool, else the first cutter of the list",
+            "The tool a new operation starts with: that of the last operation, else the first one in the list",
         )),
     },
     Choice {
@@ -157,7 +157,7 @@ pub(crate) const FIELDS: &[FieldSpec] = &[
         key: DOGBONE,
         label: n_("Dogbones in the slots"),
         tip: Some(n_(
-            "A small round relief in each inside corner so a round cutter leaves room for the square corners",
+            "A small round relief in each inside corner so a round tool leaves room for the square corners",
         )),
         kind: FieldKind::Bool,
         default: DefaultValue::Bool(false),
@@ -173,7 +173,7 @@ pub(crate) const FIELDS: &[FieldSpec] = &[
     },
     FieldSpec {
         key: CUTTER,
-        label: n_("Cutter"),
+        label: n_("Diameter from"),
         tip: None,
         kind: FieldKind::Choice(CUTTERS),
         default: DefaultValue::Choice(corners::FROM_OPERATION),
@@ -194,7 +194,7 @@ pub(crate) const FIELDS: &[FieldSpec] = &[
         key: DIAMETER,
         label: n_("Diameter"),
         tip: Some(n_(
-            "Also used when the project has no cutter yet, or no tool is chosen",
+            "Also used when the project has no tool yet, or none is chosen",
         )),
         kind: FieldKind::Length {
             min: 0.1,
@@ -325,10 +325,7 @@ impl TypedTool for Boxes {
             if stood_in {
                 notes.push(ToolNote::warning(
                     NO_CUTTER,
-                    tr_f(
-                        "The project has no cutter yet: using {d} mm.",
-                        &[("d", &dia)],
-                    ),
+                    tr_f("The project has no tool yet: using {d} mm.", &[("d", &dia)]),
                 ));
             }
             (dia, *relief)

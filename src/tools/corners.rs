@@ -72,7 +72,7 @@ const CORNERS: &[Choice] = &[
         key: DOGBONE,
         label: n_("Dogbone"),
         tip: Some(n_(
-            "Cut a small round relief into each inside corner so a square part fits a pocket the round cutter made",
+            "Cut a small round relief into each inside corner so a square part fits a pocket the round tool made",
         )),
     },
 ];
@@ -83,7 +83,7 @@ pub(super) const CUTTERS: &[Choice] = &[
         key: FROM_OPERATION,
         label: n_("Operation"),
         tip: Some(n_(
-            "Take the diameter from the tool of the operation these shapes are cut in, so the reliefs always match the cutter",
+            "Take the diameter from the tool of the operation these shapes are cut in, so the reliefs always match it",
         )),
     },
     Choice {
@@ -173,7 +173,7 @@ const FIELDS: &[FieldSpec] = &[
     },
     FieldSpec {
         key: CUTTER,
-        label: n_("Cutter"),
+        label: n_("Diameter from"),
         tip: None,
         kind: FieldKind::Choice(CUTTERS),
         default: DefaultValue::Choice(FROM_OPERATION),
@@ -194,7 +194,7 @@ const FIELDS: &[FieldSpec] = &[
         key: DIAMETER,
         label: n_("Diameter"),
         tip: Some(n_(
-            "The size you type. Operation and Tool use it too while the shapes are in no operation with a cutter, or no tool is chosen",
+            "The size you type. Operation and Tool use it too while the shapes are in no operation with a tool, or none is chosen",
         )),
         kind: FieldKind::Length {
             min: 0.1,
@@ -243,7 +243,7 @@ pub const DESCRIPTOR: ToolDescriptor = ToolDescriptor {
     id: ID,
     name: n_("Fillet and chamfer…"),
     title: n_("Fillet and chamfer"),
-    help: n_("Smooth curves, circles and ellipses are left alone; a curved shape becomes a polyline when its corners change. While you are editing the points of a shape, it rounds or bevels only the corners you selected. A dogbone is a small round notch in each inside corner, as wide as the cutter, so a square corner can fit. Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the cutter, use the Corners option on a Profile or Pocket operation instead."),
+    help: n_("Smooth curves, circles and ellipses are left alone; a curved shape becomes a polyline when its corners change. While you are editing the points of a shape, it rounds or bevels only the corners you selected. A dogbone is a small round notch in each inside corner, as wide as the tool, so a square corner can fit. Dogbones here change the drawing itself (useful for a DXF sent elsewhere). For a non-destructive relief that follows the tool, use the Corners option on a Profile or Pocket operation instead."),
     needs: n_("Select an outline with sharp corners (a circle or an ellipse has none)"),
     palette: "round bevel corners dogbone",
     order: 30,
@@ -455,12 +455,12 @@ pub(super) fn cutter_dia(ctx: &ToolContext, from: &CutterFrom, typed: f64) -> (f
         (d, true) => match from {
             CutterFrom::Tool(_) => ToolNote::warning(
                 NO_TOOL,
-                tr_f("No cutter is chosen: using {d} mm.", &[("d", &d)]),
+                tr_f("No tool is chosen: using {d} mm.", &[("d", &d)]),
             ),
             _ => ToolNote::warning(
                 NO_CUTTER,
                 tr_f(
-                    "Not in an operation with a cutter yet: using {d} mm.",
+                    "Not in an operation with a tool yet: using {d} mm.",
                     &[("d", &d)],
                 ),
             ),
@@ -580,7 +580,7 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
     else {
         return Planned::nothing(ToolNote::warning(
             NO_RELIEF_CORNERS,
-            tr("There are no sharp inside corners that need a relief for this cutter."),
+            tr("There are no sharp inside corners that need a relief for this tool."),
         ));
     };
     let plain = texts(d, refs.iter().copied());
@@ -601,7 +601,7 @@ pub fn dogbones(ctx: &ToolContext, dia: f64, cut: Cut, relief: Relief, undercut:
         notes.push(ToolNote::warning(
             UNDERCUT_LIMITED,
             tr_f(
-                "A {d} mm cutter allows an undercut of about {m} mm at a square corner: a larger one does no more.",
+                "A {d} mm tool allows an undercut of about {m} mm at a square corner: a larger one does no more.",
                 &[("d", &dia), ("m", &((most * 100.0).round() / 100.0))],
             ),
         ));

@@ -108,9 +108,9 @@ fn fields_section(
                 };
                 let tip = mixed_tip(d, &s, name_of);
                 let why = tools.is_empty().then(|| {
-                    multiop::tools_note(d, ids).map(tr).unwrap_or(tr(
-                        "No cutter in the tool list can do all of these operations",
-                    ))
+                    multiop::tools_note(d, ids)
+                        .map(tr)
+                        .unwrap_or(tr("No tool in the list can do all of these operations"))
                 });
                 let mixed = (!s.is_mixed()).then(|| s.first().clone());
                 rows.push(Row::Tool {

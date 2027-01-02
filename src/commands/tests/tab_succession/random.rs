@@ -491,11 +491,16 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
                 for l in &d.data().loops {
                     let now = after.loops.iter().find(|x| x.id == l.id);
                     let of = plan.edits.iter().find(|e| match e {
-                        PlanEdit::Remove { id, .. } | PlanEdit::Replace { id, .. } => *id == l.id,
+                        PlanEdit::Remove { id, .. }
+                        | PlanEdit::Replace { id, .. }
+                        | PlanEdit::Beside { id, .. } => *id == l.id,
                         _ => false,
                     });
                     match (now, of) {
-                        (Some(_), None | Some(PlanEdit::Replace { .. })) => {
+                        (
+                            Some(_),
+                            None | Some(PlanEdit::Replace { .. } | PlanEdit::Beside { .. }),
+                        ) => {
                             let same = now.is_some_and(|n| n.pts == l.pts);
                             assert!(same || moves || of.is_some(), "{id:?}: {:?}", l.id);
                         }
@@ -521,8 +526,7 @@ fn every_tool_says_what_became_of_the_shapes_it_changes() {
     }
     assert!(into > 0);
     assert_eq!(joined.into_iter().collect::<Vec<_>>(), ["corners"]);
-    let known = ["combine", "offset"];
-    assert_eq!(remade.into_iter().collect::<Vec<_>>(), known);
+    assert_eq!(remade.into_iter().collect::<Vec<_>>(), ["combine"]);
 }
 
 fn set(form: &'static [crate::settings::FieldSpec], with: &[(&'static str, FieldValue)]) -> Values {

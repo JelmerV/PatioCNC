@@ -528,31 +528,31 @@ mod offset_tests {
     }
 
     #[test]
-    fn offsets_get_fresh_ids_and_leave_vanishing_shapes_alone() {
+    fn offsets_take_the_place_of_their_shape_and_leave_vanishing_ones_alone() {
         let mut a = app_with_shapes();
         let (id0, id1) = (a.doc.data().loops[0].id, a.doc.data().loops[1].id);
+        let ops = a.doc.data().loops[0].ops.clone();
         a.doc.set_selection([id0, id1].into_iter().collect());
         // neither the circle (r = 4) nor the rectangle (10 high) can shrink by 5.5: both stay as they were
         let note = a.offset_selection(-5.5, false).unwrap();
         assert!(note.contains("too small"), "{note}");
         assert_eq!(a.doc.data().loops.len(), 3);
         assert!(a.doc.data().loops[0].rc.is_some(), "untouched original");
-        // Shrinking by 1 succeeds. Only the new, unassigned shape is selected.
+        // Shrinking by 1 succeeds. The result is the same shape, with its operations.
         a.doc.set_selection([id0].into_iter().collect());
         assert!(a.offset_selection(-1.0, false).is_none());
         let loops = &a.doc.data().loops;
         assert_eq!(loops.len(), 3);
-        assert!(loops.iter().all(|l| l.id != id0));
-        assert_eq!(a.doc.selection().len(), 1);
+        assert_eq!(a.doc.selection(), &[id0].into_iter().collect());
         let result = loops
             .iter()
             .find(|l| a.doc.selection().contains(&l.id))
             .unwrap();
-        assert!(result.ops.is_empty());
+        assert_eq!(result.ops, ops);
         let b = shapes::bbox(result).unwrap();
         assert!((b[0] - 1.0).abs() < 0.02 && (b[2] - 19.0).abs() < 0.02);
         a.do_undo();
-        assert_eq!(a.doc.data().loops[0].id, id0);
+        assert!(a.doc.data().loops[0].rc.is_some(), "as it was");
     }
 }
 

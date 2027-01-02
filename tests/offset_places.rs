@@ -318,3 +318,85 @@ fn a_plug_put_elsewhere_keeps_its_tabs_and_start() {
         }
     }
 }
+
+/// Outlines that say a point again, or end 0.001 mm beside where they begin: each tab goes to the point beside it, on every side.
+#[test]
+fn points_that_are_there_twice_change_nothing() {
+    let (a, b, c, e) = ([0.0, 0.0], [60.0, 0.0], [60.0, 40.0], [0.0, 40.0]);
+    let all: [&[P]; 5] = [
+        &[a, b, c, e],
+        &[a, b, c, e, a],
+        &[a, a, b, c, c, c, e],
+        &[a, b, c, e, a, a],
+        &[a, b, c, e, [0.001, 0.0]],
+    ];
+    for points in all {
+        for by in [3.0, -3.0] {
+            let at = [
+                [20.0, 0.0],
+                [60.0, 10.0],
+                [50.0, 40.0],
+                [0.0, 30.0],
+                [0.0, 5.0],
+            ];
+            let (mut d, id) = document(polygon(points), [0.0, 12.0], &at);
+            modify::offset(&mut d, &[id].into_iter().collect(), by, false).expect("an offset");
+            assert_eq!(d.data().loops.len(), 1);
+            let want = [
+                [20.0, -by],
+                [60.0 + by, 10.0],
+                [50.0, 40.0 + by],
+                [-by, 30.0],
+                [-by, 5.0],
+            ];
+            let tabs = tabs_at(&d);
+            assert_eq!(tabs.len(), 5, "{points:?}");
+            for (t, w) in tabs.iter().zip(want) {
+                assert!(
+                    (t.1[0] - w[0]).hypot(t.1[1] - w[1]) < 0.02,
+                    "{points:?} {by}: {tabs:?}"
+                );
+            }
+            let s = start(&d, id).expect("a start");
+            assert!(
+                (s[0] + by).hypot(s[1] - 12.0) < 0.02,
+                "{points:?} {by}: {s:?}"
+            );
+            assert_eq!(d.take_follow_note(), None, "{points:?} {by}");
+        }
+    }
+}
+
+/// An outline that runs through one spot twice: the tab on either pass stays on its own.
+#[test]
+fn tabs_on_a_bow_tie_stay_on_their_pass() {
+    let bow = polygon(&[[0.0, 0.0], [40.0, 40.0], [40.0, 0.0], [0.0, 40.0]]);
+    // just before and after the crossing, on each pass
+    let at = [
+        [19.0, 19.0],
+        [21.5, 21.5],
+        [22.0, 18.0],
+        [18.0, 22.0],
+        [40.0, 30.0],
+    ];
+    // the sides end where the offsets of the two passes cross
+    let end = 3.0 * std::f64::consts::SQRT_2;
+    let ends = [
+        [20.0 - end, 20.0],
+        [20.0 + end, 20.0],
+        [20.0, 20.0 - end],
+        [20.0, 20.0 + end],
+    ];
+    for from in at {
+        let (mut d, id) = document(bow.clone(), [0.0, 20.0], &[from]);
+        modify::offset(&mut d, &[id].into_iter().collect(), 3.0, false).expect("an offset");
+        assert_eq!(d.take_follow_note(), None);
+        let t = tabs_at(&d)[0].1;
+        if from[0] == 40.0 {
+            assert!(close(t, [43.0, 30.0]), "{t:?}");
+        } else {
+            assert!(ends.iter().any(|e| close(t, *e)), "{t:?}");
+            assert!((t[0] - from[0]).hypot(t[1] - from[1]) < 4.7, "{t:?}");
+        }
+    }
+}

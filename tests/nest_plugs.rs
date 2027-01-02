@@ -254,10 +254,9 @@ fn what_belongs_together_stays_together() {
         } else if r.below(4) == 0 {
             put(&mut d, &PlugPlace::Sheet(FIRST));
         }
-        // (moving it can make its shapes anew)
-        let has = everything(&d);
+        // (known: one that is not linked and beside its pocket can be taken from the outline around it)
         let mut tied = vec![vec![plate, pocket]];
-        if has.contains(&plug) {
+        if linked || fixed {
             let mut own = vec![plug];
             let b = bbox(&placed(&d)[&plug]);
             match r.below(3) {
